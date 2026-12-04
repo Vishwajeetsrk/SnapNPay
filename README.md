@@ -2,7 +2,7 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="./assets/brand/logo-dark.svg">
-  <img alt="SnapNPay — Guardians of Dreams" src="./assets/brand/logo-light.svg" width="520">
+  <img alt="SnapNPay — Guardians of Dreams" src="./assets/brand/logo-light.svg" width="520" height="137">
 </picture>
 
 <p>
@@ -15,7 +15,7 @@
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-245F30?style=for-the-badge" alt="MIT License"></a>
   <img src="https://img.shields.io/badge/Google_Apps_Script-V8_Web_Portal-34A853?style=for-the-badge&logo=google&logoColor=white" alt="Google Apps Script V8">
   <img src="https://img.shields.io/badge/Expo_SDK_52-Android_%26_iOS-174422?style=for-the-badge&logo=expo&logoColor=white" alt="Expo React Native">
-  <img src="https://img.shields.io/badge/Node.js_%E2%89%A522.18-TypeScript_API-245F30?style=for-the-badge&logo=typescript&logoColor=white" alt="Node.js TypeScript Backend">
+  <img src="https://img.shields.io/badge/Node.js_26.x-TypeScript_API-245F30?style=for-the-badge&logo=typescript&logoColor=white" alt="Node.js 26.x TypeScript Backend">
   <img src="https://img.shields.io/badge/Verified_Tests-51%2F51_Passing-2E7D32?style=for-the-badge&logo=checkmarx&logoColor=white" alt="Tests Passing">
 </p>
 
@@ -88,7 +88,7 @@ flowchart LR
 | <img src="./assets/brand/icon.svg" width="18" height="18" align="absmiddle"> **Web Portal** | Google Apps Script V8 + HTML5/CSS/JS (`web/Index.html`) | Zero-install browser access with Workspace SSO, single-RPC submission, image compression, inline 1-click **Fix Automatically**, clickable Sheet/Drive chips, Admin Control Center | [USER_GUIDE.md](./USER_GUIDE.md) • [SETUP.md](./SETUP.md) |
 | **Android App** | Expo SDK `52` + React Native `0.76.9` + `@react-native-google-signin/google-signin` | Native Google Sign-In, offline encrypted queue (`AsyncStorage` + `SecureStore`), camera/PDF picker, clickable Excel Sheet & Drive folder buttons, Admin duplicate repair | [mobile/](./mobile) • [SETUP_AND_DEPLOYMENT.md](./docs/mobile-architecture/SETUP_AND_DEPLOYMENT.md) |
 | **iOS App** | Expo SDK `52` (`bundleIdentifier: org.godreams.snapnpay`) + EAS Build | Native Google Sign-In (`iosUrlScheme` injected dynamically via `mobile/app.config.js`), camera/photo library receipt capture, `ITSAppUsesNonExemptEncryption: false` configured for App Store/TestFlight | [INSTALLATION_AND_FOLDER_GUIDE.md](./INSTALLATION_AND_FOLDER_GUIDE.md) |
-| **REST Backend** | Node.js `>=22.18` + TypeScript `5.7` + Zod `3.24` (`backend/`) | Rate limiting, Google ID token validation, RBAC, HMAC-SHA256 bridge client (`apps_script` driver), in-memory dev driver (`memory`), or PostgreSQL schema (`postgres`) | [backend/](./backend) • [SNAPNPAY_MOBILE_ARCHITECTURE.md](./docs/mobile-architecture/SNAPNPAY_MOBILE_ARCHITECTURE.md) |
+| **REST Backend** | Node.js `26.x` + TypeScript `5.7` + Zod `3.24` (`backend/`) | Rate limiting, Google ID token validation, RBAC, HMAC-SHA256 bridge client (`apps_script` driver), in-memory dev driver (`memory`), or PostgreSQL schema (`postgres`) | [backend/](./backend) • [SNAPNPAY_MOBILE_ARCHITECTURE.md](./docs/mobile-architecture/SNAPNPAY_MOBILE_ARCHITECTURE.md) |
 
 ---
 
@@ -131,7 +131,7 @@ SnapNPay supports **zero-cost AI receipt checks** without blocking everyday subm
 | :--- | :--- |
 | **Apps Script Runtime** | Google Apps Script V8 (`SpreadsheetApp`, `DriveApp`, `MailApp`, `UrlFetchApp`, `LockService`, `CacheService`, `PropertiesService`) |
 | **Web Portal UI** | Vanilla HTML5, CSS Design Tokens (`#347A3D`, `#245F30`, `#174422`, `#FFFCF8`, `#FF8A45`), `Manrope` + `DM Sans`, Canvas image compression & logo cropper |
-| **REST API (`backend/`)** | Node.js `>=22.18.0`, TypeScript `^5.7.2`, Zod `^3.24.0`, native `node:http` & `node:crypto` HMAC-SHA256 |
+| **REST API (`backend/`)** | Node.js `26.x`, TypeScript `^5.7.2`, Zod `^3.24.0`, native `node:http` & `node:crypto` HMAC-SHA256 |
 | **Mobile (`mobile/`)** | Expo `~52.0.0`, React `18.3.1`, React Native `0.76.9`, `expo-router ~4.0.22`, `@tanstack/react-query ^5.62.0`, `@react-native-google-signin/google-signin ^17.0.0`, `react-hook-form ^7.54.0`, `zod ^3.24.0`, `expo-secure-store`, `expo-image-picker`, `expo-document-picker` |
 | **Testing & CI Tooling** | Built-in Node test runner (`node --test`), Apps Script VM mock harness (`tests/gas_harness.js`), custom JS/HTML syntax validator (`scripts/check-syntax.js`), `@google/clasp`, EAS CLI |
 
