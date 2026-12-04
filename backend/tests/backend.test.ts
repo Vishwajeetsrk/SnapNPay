@@ -43,6 +43,15 @@ test('Backend API: Auth, RBAC isolation, Idempotent Submit, File Magic-Bytes, Pa
   assert.equal(noAuthRes.status, 401);
   assert.equal(noAuthRes.json.errorCode, 'SNP-AUTH-001');
 
+  const badJsonRes = await fetch(`${baseUrl}/api/auth/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: '{"email":',
+  });
+  assert.equal(badJsonRes.status, 400);
+  const badJson = (await badJsonRes.json()) as { errorCode?: string };
+  assert.equal(badJson.errorCode, 'SNP-VALID-001');
+
   // 1. Personal gmail blocked by work-domain check
   const personalLogin = await apiJson(baseUrl, '/api/auth/login', 'POST', { email: 'user@gmail.com' });
   assert.equal(personalLogin.status, 403);

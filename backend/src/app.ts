@@ -31,7 +31,11 @@ async function readJsonBody(req: http.IncomingMessage): Promise<Record<string, u
   }
   const raw = Buffer.concat(chunks).toString('utf8').trim();
   if (!raw) return {};
-  return JSON.parse(raw) as Record<string, unknown>;
+  try {
+    return JSON.parse(raw) as Record<string, unknown>;
+  } catch {
+    throw new ValidationError('Request body must be valid JSON.');
+  }
 }
 
 export function createAppServer(
