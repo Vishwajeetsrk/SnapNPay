@@ -206,6 +206,15 @@ function validateBrandingPayload_(entries, environment) {
       });
     }
   }
+  if (e.email_logo_url !== undefined && String(e.email_logo_url).trim() !== '') {
+    const rawEmailLogo = String(e.email_logo_url).trim();
+    if (!isSafeLogoUrl_(rawEmailLogo)) {
+      errors.push({
+        field: 'email_logo_url',
+        message: 'Email Logo must be an https:// URL or an uploaded PNG/JPG/WebP image under 45 KB.'
+      });
+    }
+  }
   return { ok: errors.length === 0, errors: errors, warnings: warnings };
 }
 
@@ -238,7 +247,16 @@ const INTEGRATIONS_DEFAULTS = {
   notify_admin_on_mismatch: 'TRUE',
   notify_on_failure: 'TRUE',
   ocr_provider_name: 'MANUAL',
-  ocr_timeout_ms: '15000'
+  ocr_timeout_ms: '15000',
+  email_header_color: '#174422',
+  email_button_color: '#347A3D',
+  email_accent_color: '#FF8A45',
+  email_surface_color: '#FFFCF8',
+  email_layout_style: 'MODERN_CARD',
+  email_show_logo: 'TRUE',
+  email_logo_url: '',
+  email_footer_text: 'Retrying failed uploads or sheet syncs from SnapNPay never creates duplicate rows or duplicate Reimbursement IDs.',
+  email_show_quick_links: 'TRUE'
 };
 
 const ENVIRONMENT_DEFAULTS = {

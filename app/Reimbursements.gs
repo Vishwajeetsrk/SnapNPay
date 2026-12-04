@@ -1738,6 +1738,7 @@ function getLazyAdminData(section, options) {
       section: 'TEMPLATES',
       emailTemplates: Object.keys(emailTemplates).map(function(k) { return emailTemplates[k]; }),
       organization: rt.organization,
+      integrations: rt.integrations,
       environment: rt.environment,
       hasAdminRecipient: hasValidNotificationRecipient_(rt, ss)
     };
@@ -2887,6 +2888,88 @@ function adminArchiveRegistryRows(beforeDateIso) {
     }
     return res;
   });
+}
+
+function adminSaveEmailDesign(payload) {
+  const auth = requireAdmin_();
+  const p = payload || {};
+  const allowedLayouts = { MODERN_CARD: true, BANNER_HEADER: true, COMPACT_EXEC: true };
+  const intEntries = {};
+  ['email_header_color', 'email_button_color', 'email_accent_color', 'email_surface_color'].forEach(function(k) {
+    if (p[k] !== undefined && String(p[k]).trim() !== '') {
+      intEntries[k] = String(p[k]).trim().toUpperCase();
+    }
+  });
+  if (p.email_layout_style !== undefined) {
+    const ls = String(p.email_layout_style || '').trim().toUpperCase();
+    intEntries.email_layout_style = allowedLayouts[ls] ? ls : 'MODERN_CARD';
+  }
+  if (p.email_show_logo !== undefined) {
+    intEntries.email_show_logo = toBool_(p.email_show_logo) ? 'TRUE' : 'FALSE';
+  }
+  if (p.email_show_quick_links !== undefined) {
+    intEntries.email_show_quick_links = toBool_(p.email_show_quick_links) ? 'TRUE' : 'FALSE';
+  }
+  if (p.email_logo_url !== undefined) {
+    intEntries.email_logo_url = String(p.email_logo_url || '').trim();
+  }
+  if (p.email_footer_text !== undefined) {
+    intEntries.email_footer_text = String(p.email_footer_text || '').trim();
+  }
+  const saved = saveConfigSectionsBatched_(auth, { integrations: intEntries });
+  const rtFresh = getRuntimeSettings_(auth.spreadsheet, true);
+  appendAudit_(
+    'SYSTEM-EMAIL',
+    auth.user.email,
+    'EMAIL_DESIGN_UPDATED',
+    '',
+    rtFresh.integrations.email_layout_style || 'MODERN_CARD',
+    'Updated email theme, logo & layout design',
+    auth.spreadsheet
+  );
+  return {
+    ok: true,
+    integrations: rtFresh.integrations,
+    previewHtml: adminPreviewEmailHtml('SUBMISSION_SYNCED')
+  };
+}
+
+function adminPreviewEmailHtml(sampleMode, overrideDesignOpt) {
+  const auth = requireAdmin_();
+  const ss = auth.spreadsheet;
+  const baseRt = auth.runtime;
+  const rt = overrideDesignOpt
+    ? Object.assign({}, baseRt, { integrations: Object.assign({}, baseRt.integrations, overrideDesignOpt) })
+    : baseRt;
+  const key = String(sampleMode || 'SUBMISSION_SYNCED').toUpperCase();
+  const isFail = key === 'SUBMISSION_FAILED';
+  const context = {
+    appName: rt.app.appName,
+    organizationName: rt.organization.organization_name,
+    organizationShortName: rt.organization.organization_short_name,
+    supportEmail: rt.organization.support_email,
+    environment: rt.environment.environment,
+    employeeName: auth.user.name || 'Employee Name',
+    employeeEmail: auth.user.email,
+    reimbursementId: isFail ? 'RNP-SAMPLE-ERR01' : 'RNP-SAMPLE-OK01',
+    status: isFail ? 'FAILED_RETRYABLE' : 'SYNCED',
+    amount: (rt.organization.currency_symbol || '₹') + '450.00',
+    ocrAmount: isFail ? '' : (rt.organization.currency_symbol || '₹') + '450.00',
+    difference: isFail ? 'N/A' : (rt.organization.currency_symbol || '₹') + '0.00',
+    amountCheck: isFail ? 'PENDING' : 'MATCH',
+    sheetName: auth.user.sheetName || 'Employee',
+    targetRow: isFail ? '' : 5,
+    billUrls: 'https://drive.google.com/open?id=SAMPLE_BILL',
+    gpayUrl: 'https://drive.google.com/open?id=SAMPLE_ATTACHMENT',
+    errorCode: isFail ? 'SNP-REGISTRY-ROW-DUPLICATE' : '',
+    failedStage: isFail ? 'Save to Sheet' : '',
+    howToFix: isFail ? 'Click Fix Automatically in My Submissions or Admin Entries & Audit.' : '',
+    details: isFail
+      ? 'Row 4 was already assigned to an earlier reimbursement. Retry will place this entry cleanly on Row 5.'
+      : 'Recorded safely in Employee Sheet Row 5 with clickable bill and comment links.'
+  };
+  const links = buildEmailLinksContext_(auth.user, context, rt, ss);
+  return buildBrandedNotificationHtml_(key, context, links, rt, { useInlineCid: false });
 }
 
 function adminSendTestEmail() {

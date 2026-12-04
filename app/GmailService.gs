@@ -118,13 +118,41 @@ function buildEmailLinksContext_(user, context, rt, spreadsheet) {
   };
 }
 
-function buildBrandedNotificationHtml_(templateKey, context, links, rt) {
+function resolveEmailInlineLogo_(logoRaw, showLogo, useInlineCid) {
+  if (!showLogo) return { imgSrc: '', inlineImages: null };
+  const s = String(logoRaw || '').trim();
+  if (!s) return { imgSrc: '', inlineImages: null };
+  if (/^https:\/\//i.test(s)) return { imgSrc: s, inlineImages: null };
+
+  // Gmail blocks data:image/* URIs in HTML img tags, so attach raster uploads via inline CID blobs.
+  const m = s.match(/^data:(image\/(?:png|jpeg|jpg|webp|gif));base64,([A-Za-z0-9+/=\s]+)$/i);
+  if (!m) return { imgSrc: '', inlineImages: null };
+
+  const mime = m[1].toLowerCase() === 'image/jpg' ? 'image/jpeg' : m[1].toLowerCase();
+  if (useInlineCid !== false && typeof Utilities !== 'undefined' && typeof Utilities.base64Decode === 'function' && typeof Utilities.newBlob === 'function') {
+    try {
+      const ext = mime.split('/')[1] || 'png';
+      const bytes = Utilities.base64Decode(m[2].replace(/\s+/g, ''));
+      const blob = Utilities.newBlob(bytes, mime, 'org-logo.' + ext);
+      return { imgSrc: 'cid:orgLogo', inlineImages: { orgLogo: blob } };
+    } catch (ignore) {}
+  }
+  return { imgSrc: s, inlineImages: null };
+}
+
+function buildEmailVisualOutput_(templateKey, context, links, rt, opts) {
   const org = (rt && rt.organization) || {};
-  const primary = sanitizeColor(org.brand_primary_color, '#347A3D');
+  const integ = (rt && rt.integrations) || {};
+  const cfgOpts = opts || {};
+
+  const primary = sanitizeColor(integ.email_button_color || org.brand_primary_color, '#347A3D');
   const darkGreen = sanitizeColor(org.brand_primary_dark, '#245F30');
-  const deepGreen = sanitizeColor(org.brand_primary_deep, '#174422');
-  const warmBg = sanitizeColor(org.brand_surface_color, '#FFFCF8');
-  const orange = sanitizeColor(org.brand_accent_color, '#FF8A45');
+  const deepGreen = sanitizeColor(integ.email_header_color || org.brand_primary_deep, '#174422');
+  const warmBg = sanitizeColor(integ.email_surface_color || org.brand_surface_color, '#FFFCF8');
+  const orange = sanitizeColor(integ.email_accent_color || org.brand_accent_color, '#FF8A45');
+  const layoutStyle = String(integ.email_layout_style || 'MODERN_CARD').trim().toUpperCase();
+  const showLogo = integ.email_show_logo === undefined || integ.email_show_logo === '' ? true : toBool_(integ.email_show_logo);
+  const showQuickLinks = integ.email_show_quick_links === undefined || integ.email_show_quick_links === '' ? true : toBool_(integ.email_show_quick_links);
 
   const orgName = org.organization_name && org.organization_name !== 'Organization'
     ? org.organization_name
@@ -132,8 +160,8 @@ function buildBrandedNotificationHtml_(templateKey, context, links, rt) {
   const shortCode = (org.organization_short_name && org.organization_short_name !== 'Org'
     ? org.organization_short_name
     : 'GoD').slice(0, 3).toUpperCase();
-  const logoRaw = String(org.organization_logo || '').trim();
-  const canImgLogo = /^https:\/\//i.test(logoRaw) || /^data:image\/(png|jpeg|jpg|webp|gif);base64,/i.test(logoRaw);
+  const logoCandidate = String(integ.email_logo_url || org.organization_logo || '').trim();
+  const logoResolved = resolveEmailInlineLogo_(logoCandidate, showLogo, cfgOpts.useInlineCid !== false);
 
   const statusRaw = String(context.status || templateKey || 'INFO').toUpperCase();
   let statusBg = '#EFF6FF';
@@ -151,9 +179,11 @@ function buildBrandedNotificationHtml_(templateKey, context, links, rt) {
     headline = 'Submission Needs Attention (Retry Available)';
   }
 
-  const brandVisual = canImgLogo
-    ? '<img src="' + escapeHtmlEmail_(logoRaw) + '" alt="' + escapeHtmlEmail_(orgName) + '" width="44" height="44" style="display:block;width:44px;height:44px;border-radius:10px;object-fit:contain;background:#FFFCF8;border:1px solid #DDE8DC">'
-    : '<div style="width:44px;height:44px;border-radius:10px;background:' + primary + ';color:#FFFFFF;font-family:\'Manrope\',Arial,sans-serif;font-weight:800;font-size:15px;line-height:44px;text-align:center">' + escapeHtmlEmail_(shortCode) + '</div>';
+  const brandVisual = !showLogo
+    ? ''
+    : (logoResolved.imgSrc
+      ? '<img src="' + escapeHtmlEmail_(logoResolved.imgSrc) + '" alt="' + escapeHtmlEmail_(orgName) + '" width="46" height="46" style="display:block;width:46px;height:46px;border-radius:10px;object-fit:contain;background:#FFFCF8;border:1px solid #DDE8DC;padding:3px">'
+      : '<div style="width:46px;height:46px;border-radius:10px;background:' + primary + ';color:#FFFFFF;font-family:\'Manrope\',Arial,sans-serif;font-weight:800;font-size:15px;line-height:46px;text-align:center;border:1px solid rgba(255,255,255,0.28)">' + escapeHtmlEmail_(shortCode) + '</div>');
 
   const metaRows = [];
   if (context.reimbursementId) metaRows.push(['Reimbursement ID', context.reimbursementId]);
@@ -173,17 +203,18 @@ function buildBrandedNotificationHtml_(templateKey, context, links, rt) {
     ]);
   }
 
+  const rowPad = layoutStyle === 'COMPACT_EXEC' ? '6px 10px' : '9px 12px';
   const rowsHtml = metaRows.map(function(pair) {
     return '<tr>' +
-      '<td style="padding:8px 12px;border-bottom:1px solid #EDF3ED;color:#426448;font-size:13px;font-weight:600;width:38%;vertical-align:top">' + escapeHtmlEmail_(pair[0]) + '</td>' +
-      '<td style="padding:8px 12px;border-bottom:1px solid #EDF3ED;color:#17231A;font-size:13.5px;font-weight:600;vertical-align:top">' + escapeHtmlEmail_(pair[1]) + '</td>' +
+      '<td style="padding:' + rowPad + ';border-bottom:1px solid #EDF3ED;color:#426448;font-size:12.5px;font-weight:700;width:38%;vertical-align:top">' + escapeHtmlEmail_(pair[0]) + '</td>' +
+      '<td style="padding:' + rowPad + ';border-bottom:1px solid #EDF3ED;color:#17231A;font-size:13px;font-weight:600;vertical-align:top">' + escapeHtmlEmail_(pair[1]) + '</td>' +
       '</tr>';
   }).join('');
 
   const detailText = String(context.details || '').trim();
   const fixText = String(context.howToFix || '').trim();
   const detailBlock = (detailText || fixText)
-    ? '<div style="margin-top:14px;padding:12px 14px;border-radius:10px;background:' + warmBg + ';border:1px solid #DDE8DC;border-left:4px solid ' + (statusRaw.indexOf('FAIL') !== -1 ? orange : primary) + ';color:#18221B;font-size:13.5px;line-height:1.55">' +
+    ? '<div style="margin-top:14px;padding:12px 14px;border-radius:10px;background:' + warmBg + ';border:1px solid #DDE8DC;border-left:4px solid ' + (statusRaw.indexOf('FAIL') !== -1 ? orange : primary) + ';color:#18221B;font-size:13px;line-height:1.55">' +
       (detailText ? '<div style="font-weight:700;color:' + deepGreen + ';margin-bottom:4px">' + (statusRaw.indexOf('FAIL') !== -1 ? 'What Happened (Error Details)' : 'Details') + '</div><div>' + escapeHtmlEmail_(detailText).replace(/\n/g, '<br>') + '</div>' : '') +
       (fixText ? '<div style="font-weight:700;color:' + deepGreen + ';margin-top:' + (detailText ? '10px' : '0') + ';margin-bottom:4px">How to Fix</div><div>' + escapeHtmlEmail_(fixText).replace(/\n/g, '<br>') + '</div>' : '') +
       '</div>'
@@ -193,26 +224,28 @@ function buildBrandedNotificationHtml_(templateKey, context, links, rt) {
   const btnStyleSecondary = 'display:inline-block;padding:9px 14px;margin:4px 6px 4px 0;background:#FFFFFF;color:' + darkGreen + ';border:1px solid #DDE8DC;text-decoration:none;border-radius:8px;font-weight:700;font-size:13px';
 
   const actionButtons = [];
-  if (links.portalUrl) {
-    actionButtons.push('<a href="' + escapeHtmlEmail_(links.portalUrl) + '" style="' + btnStylePrimary + '">Open SnapNPay Portal</a>');
-  }
-  if (links.sheetUrl) {
-    actionButtons.push('<a href="' + escapeHtmlEmail_(links.sheetUrl) + '" style="' + btnStyleSecondary + '">Open Google Sheet</a>');
-  }
-  if (links.driveFolderUrl) {
-    actionButtons.push('<a href="' + escapeHtmlEmail_(links.driveFolderUrl) + '" style="' + btnStyleSecondary + '">Open Drive Folder</a>');
-  }
-  links.billLinks.forEach(function(url, idx) {
-    const lbl = links.billLinks.length > 1 ? 'View Bill ' + (idx + 1) : 'View Uploaded Bill';
-    actionButtons.push('<a href="' + escapeHtmlEmail_(url) + '" style="' + btnStyleSecondary + '">' + escapeHtmlEmail_(lbl) + '</a>');
-  });
-  if (links.attachUrl) {
-    actionButtons.push('<a href="' + escapeHtmlEmail_(links.attachUrl) + '" style="' + btnStyleSecondary + '">View Comment Attachment</a>');
+  if (showQuickLinks) {
+    if (links.portalUrl) {
+      actionButtons.push('<a href="' + escapeHtmlEmail_(links.portalUrl) + '" style="' + btnStylePrimary + '">Open SnapNPay Portal</a>');
+    }
+    if (links.sheetUrl) {
+      actionButtons.push('<a href="' + escapeHtmlEmail_(links.sheetUrl) + '" style="' + btnStyleSecondary + '">Open Google Sheet</a>');
+    }
+    if (links.driveFolderUrl) {
+      actionButtons.push('<a href="' + escapeHtmlEmail_(links.driveFolderUrl) + '" style="' + btnStyleSecondary + '">Open Drive Folder</a>');
+    }
+    links.billLinks.forEach(function(url, idx) {
+      const lbl = links.billLinks.length > 1 ? 'View Bill ' + (idx + 1) : 'View Uploaded Bill';
+      actionButtons.push('<a href="' + escapeHtmlEmail_(url) + '" style="' + btnStyleSecondary + '">' + escapeHtmlEmail_(lbl) + '</a>');
+    });
+    if (links.attachUrl) {
+      actionButtons.push('<a href="' + escapeHtmlEmail_(links.attachUrl) + '" style="' + btnStyleSecondary + '">View Comment Attachment</a>');
+    }
   }
 
   const actionsHtml = actionButtons.length
     ? '<div style="margin-top:16px;padding-top:12px;border-top:1px solid #EDF3ED">' +
-      '<div style="font-size:12px;font-weight:700;color:#426448;text-transform:uppercase;letter-spacing:0.4px;margin-bottom:8px">Quick Links</div>' +
+      '<div style="font-size:11.5px;font-weight:700;color:#426448;text-transform:uppercase;letter-spacing:0.4px;margin-bottom:8px">Quick Links</div>' +
       actionButtons.join('') +
       '</div>'
     : '';
@@ -221,22 +254,35 @@ function buildBrandedNotificationHtml_(templateKey, context, links, rt) {
     ? ' • Support: <a href="mailto:' + escapeHtmlEmail_(context.supportEmail) + '" style="color:' + primary + ';text-decoration:none">' + escapeHtmlEmail_(context.supportEmail) + '</a>'
     : '';
   const siteLabel = links.websiteUrl.replace(/^https?:\/\//i, '').replace(/\/$/, '');
+  const footerNote = String(integ.email_footer_text || 'Retrying failed uploads or sheet syncs from SnapNPay never creates duplicate rows or duplicate Reimbursement IDs.').trim();
+  const cardRadius = layoutStyle === 'COMPACT_EXEC' ? '8px' : '16px';
+  const accentStrip = layoutStyle === 'BANNER_HEADER'
+    ? '<div style="height:5px;background:' + orange + '"></div>'
+    : '';
 
-  return '<!DOCTYPE html><html><body style="margin:0;padding:18px;background:' + warmBg + ';font-family:\'DM Sans\',\'Manrope\',\'Segoe UI\',Arial,sans-serif;color:#18221B">' +
-    '<div style="max-width:600px;margin:0 auto;background:#FFFFFF;border:1px solid #DDE8DC;border-radius:16px;overflow:hidden">' +
-      '<div style="padding:18px 20px;background:' + deepGreen + ';color:#FFFFFF">' +
+  const headerHtml = layoutStyle === 'BANNER_HEADER'
+    ? '<div style="padding:20px;background:' + deepGreen + ';color:#FFFFFF;text-align:center">' +
+        (brandVisual ? '<div style="display:inline-block;margin-bottom:8px">' + brandVisual + '</div>' : '') +
+        '<div style="font-family:\'Manrope\',Arial,sans-serif;font-size:21px;font-weight:800;line-height:1.2;color:#FFFFFF">' + escapeHtmlEmail_(context.appName || 'SnapNPay') + '</div>' +
+        '<div style="font-size:12.5px;color:#DDE8DC;margin-top:4px">' + escapeHtmlEmail_(orgName) + ' • <a href="' + escapeHtmlEmail_(links.websiteUrl) + '" style="color:#FFFCF8;text-decoration:underline">' + escapeHtmlEmail_(siteLabel) + '</a> • <span style="background:' + primary + ';padding:2px 8px;border-radius:999px;font-size:11px;font-weight:700">' + escapeHtmlEmail_(context.environment || 'DEV') + '</span></div>' +
+      '</div>' + accentStrip
+    : '<div style="padding:' + (layoutStyle === 'COMPACT_EXEC' ? '14px 18px' : '18px 20px') + ';background:' + deepGreen + ';color:#FFFFFF">' +
         '<table role="presentation" width="100%" cellspacing="0" cellpadding="0"><tr>' +
-          '<td style="width:54px;vertical-align:middle">' + brandVisual + '</td>' +
+          (brandVisual ? '<td style="width:58px;vertical-align:middle">' + brandVisual + '</td>' : '') +
           '<td style="vertical-align:middle">' +
             '<div style="font-family:\'Manrope\',Arial,sans-serif;font-size:19px;font-weight:800;line-height:1.2;color:#FFFFFF">' + escapeHtmlEmail_(context.appName || 'SnapNPay') + '</div>' +
             '<div style="font-size:12.5px;color:#DDE8DC;margin-top:2px">' + escapeHtmlEmail_(orgName) + ' • <a href="' + escapeHtmlEmail_(links.websiteUrl) + '" style="color:#FFFCF8;text-decoration:underline">' + escapeHtmlEmail_(siteLabel) + '</a></div>' +
           '</td>' +
           '<td style="text-align:right;vertical-align:middle">' +
-            '<span style="display:inline-block;padding:4px 10px;border-radius:999px;background:#245F30;color:#FFFCF8;font-size:11px;font-weight:700;letter-spacing:0.5px">' + escapeHtmlEmail_(context.environment || 'DEV') + '</span>' +
+            '<span style="display:inline-block;padding:4px 10px;border-radius:999px;background:' + primary + ';color:#FFFCF8;font-size:11px;font-weight:700;letter-spacing:0.5px">' + escapeHtmlEmail_(context.environment || 'DEV') + '</span>' +
           '</td>' +
         '</tr></table>' +
-      '</div>' +
-      '<div style="padding:20px">' +
+      '</div>';
+
+  const html = '<!DOCTYPE html><html><body style="margin:0;padding:18px;background:' + warmBg + ';font-family:\'DM Sans\',\'Manrope\',\'Segoe UI\',Arial,sans-serif;color:#18221B">' +
+    '<div style="max-width:620px;margin:0 auto;background:#FFFFFF;border:1px solid #DDE8DC;border-radius:' + cardRadius + ';overflow:hidden">' +
+      headerHtml +
+      '<div style="padding:' + (layoutStyle === 'COMPACT_EXEC' ? '16px 18px' : '20px') + '">' +
         '<div style="margin-bottom:14px">' +
           '<span style="display:inline-block;padding:4px 10px;border-radius:999px;background:' + statusBg + ';color:' + statusFg + ';border:1px solid ' + statusBorder + ';font-size:11.5px;font-weight:700">' + escapeHtmlEmail_(statusRaw) + '</span>' +
           '<h2 style="margin:10px 0 0;font-family:\'Manrope\',Arial,sans-serif;font-size:18px;font-weight:800;color:' + deepGreen + '">' + escapeHtmlEmail_(headline) + '</h2>' +
@@ -244,13 +290,19 @@ function buildBrandedNotificationHtml_(templateKey, context, links, rt) {
         (rowsHtml ? '<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border-collapse:collapse;border:1px solid #DDE8DC;border-radius:10px;overflow:hidden">' + rowsHtml + '</table>' : '') +
         detailBlock +
         actionsHtml +
-        '<p style="margin:16px 0 0;font-size:12px;color:#5C6B61;line-height:1.5">Retrying failed uploads or sheet syncs from SnapNPay never creates duplicate rows or duplicate Reimbursement IDs.</p>' +
+        (footerNote ? '<p style="margin:16px 0 0;font-size:12px;color:#5C6B61;line-height:1.5">' + escapeHtmlEmail_(footerNote) + '</p>' : '') +
       '</div>' +
       '<div style="padding:12px 20px;background:#F6F8F6;border-top:1px solid #DDE8DC;font-size:11.5px;color:#426448">' +
         escapeHtmlEmail_(orgName) + ' • <a href="' + escapeHtmlEmail_(links.websiteUrl) + '" style="color:' + primary + ';text-decoration:none;font-weight:600">' + escapeHtmlEmail_(links.websiteUrl) + '</a>' + supportText +
       '</div>' +
     '</div>' +
   '</body></html>';
+
+  return { html: html, inlineImages: logoResolved.inlineImages };
+}
+
+function buildBrandedNotificationHtml_(templateKey, context, links, rt, opts) {
+  return buildEmailVisualOutput_(templateKey, context, links, rt, opts).html;
 }
 
 function sendTemplatedNotification_(templateKey, user, vars, runtime, ss) {
@@ -329,14 +381,18 @@ function sendTemplatedNotification_(templateKey, user, vars, runtime, ss) {
       (plainExtras.length ? '\n\n' + plainExtras.join('\n') : '') +
       '\n\n' + plainLinks.join('\n');
 
-    const htmlBody = buildBrandedNotificationHtml_(key, context, links, rt);
-
-    MailApp.sendEmail({
+    const visual = buildEmailVisualOutput_(key, context, links, rt, { useInlineCid: true });
+    const mailPayload = {
       to: recipients.join(','),
       subject: subject,
       body: body,
-      htmlBody: htmlBody
-    });
+      htmlBody: visual.html
+    };
+    if (visual.inlineImages) {
+      mailPayload.inlineImages = visual.inlineImages;
+    }
+
+    MailApp.sendEmail(mailPayload);
     return { ok: true, recipients: recipients };
   } catch (err) {
     console.error(err);

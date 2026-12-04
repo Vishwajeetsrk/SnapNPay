@@ -1847,3 +1847,40 @@ test('56. Admin AI controls support free Gemini API key (masked), async adminRun
   assert.equal(h.api.findRegistryById_('RNP-20250501-OLD1', h.mainSs), null);
   assert.ok(h.api.findRegistryById_('RNP-20250501-FAIL1', h.mainSs), 'Unsynced rows must never be archived');
 });
+
+test('57. Admin Email Designer controls colors, layout, custom footer, preview HTML, and attaches raster logos via Gmail inlineImages CID', () => {
+  const h = setupStandardEnvironment();
+  h.setActiveUser('admin@example.org');
+
+  const saved = h.api.adminSaveEmailDesign({
+    email_header_color: '#112233',
+    email_button_color: '#225544',
+    email_accent_color: '#EE6622',
+    email_surface_color: '#FAF7F0',
+    email_layout_style: 'BANNER_HEADER',
+    email_logo_url: VALID_PNG_DATAURL,
+    email_show_logo: 'TRUE',
+    email_show_quick_links: 'TRUE',
+    email_footer_text: 'Custom Finance Desk Footer'
+  });
+  assert.equal(saved.ok, true);
+  assert.equal(saved.integrations.email_header_color, '#112233');
+  assert.equal(saved.integrations.email_layout_style, 'BANNER_HEADER');
+
+  const previewFail = h.api.adminPreviewEmailHtml('SUBMISSION_FAILED');
+  assert.match(previewFail, /#112233/);
+  assert.match(previewFail, /#225544/);
+  assert.match(previewFail, /#EE6622/);
+  assert.match(previewFail, /Custom Finance Desk Footer/);
+  assert.match(previewFail, /What Happened \(Error Details\)/);
+  assert.match(previewFail, /How to Fix/);
+
+  h.api.adminSaveConfigSection('integrations', { admin_notification_emails: 'admin@example.org' });
+  const mailCountBefore = h.sentEmails.length;
+  const sent = h.api.adminSendTestEmail();
+  assert.equal(sent.ok, true);
+  assert.equal(h.sentEmails.length, mailCountBefore + 1);
+  const lastMail = h.sentEmails[h.sentEmails.length - 1];
+  assert.match(lastMail.htmlBody, /src="cid:orgLogo"/, 'Gmail requires cid:orgLogo instead of data: URI');
+  assert.ok(lastMail.inlineImages && lastMail.inlineImages.orgLogo, 'MailApp must receive inlineImages.orgLogo Blob');
+});

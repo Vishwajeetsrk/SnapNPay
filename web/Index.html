@@ -2080,6 +2080,86 @@
 
         <!-- 4. Emails -->
         <div id="admTemplatesPanel" class="admin-panel hidden">
+          <div class="section-card">
+            <div class="section-head">
+              <span class="section-title">Email Design, Logo &amp; Color Controls</span>
+              <div style="display:flex;gap:8px;flex-wrap:wrap">
+                <button id="emailPrevSyncBtn" type="button" class="btn-secondary">Preview Synced</button>
+                <button id="emailPrevFailBtn" type="button" class="btn-secondary">Preview Error Alert</button>
+                <button id="emailSendTestNowBtn" type="button" class="btn-secondary">Send Test Email</button>
+              </div>
+            </div>
+            <div class="grid-2">
+              <div class="field">
+                <label for="eml_layout_style">Email Design Layout</label>
+                <select id="eml_layout_style">
+                  <option value="MODERN_CARD">Modern Card (Rounded Header + Quick Action Buttons)</option>
+                  <option value="BANNER_HEADER">Banner Header (Centered Logo + Accent Strip)</option>
+                  <option value="COMPACT_EXEC">Compact Executive Table (Finance Dense)</option>
+                </select>
+              </div>
+              <div class="field">
+                <label>Display Toggles</label>
+                <div class="chip-row" style="padding-top:6px">
+                  <label class="check-pill"><input id="eml_show_logo" type="checkbox" checked> Show Logo in Email</label>
+                  <label class="check-pill"><input id="eml_show_quick_links" type="checkbox" checked> Show Sheet/Drive/Bill Buttons</label>
+                </div>
+              </div>
+              <div class="field">
+                <label for="eml_header_color">Header Background Color</label>
+                <div class="inline-row">
+                  <input id="eml_headerPicker" type="color" value="#174422" style="width:52px;padding:3px">
+                  <input id="eml_header_color" value="#174422" placeholder="#174422">
+                </div>
+              </div>
+              <div class="field">
+                <label for="eml_button_color">Primary Button Color</label>
+                <div class="inline-row">
+                  <input id="eml_buttonPicker" type="color" value="#347A3D" style="width:52px;padding:3px">
+                  <input id="eml_button_color" value="#347A3D" placeholder="#347A3D">
+                </div>
+              </div>
+              <div class="field">
+                <label for="eml_accent_color">Error / Accent Stripe Color</label>
+                <div class="inline-row">
+                  <input id="eml_accentPicker" type="color" value="#FF8A45" style="width:52px;padding:3px">
+                  <input id="eml_accent_color" value="#FF8A45" placeholder="#FF8A45">
+                </div>
+              </div>
+              <div class="field">
+                <label for="eml_surface_color">Email Background Canvas</label>
+                <div class="inline-row">
+                  <input id="eml_surfacePicker" type="color" value="#FFFCF8" style="width:52px;padding:3px">
+                  <input id="eml_surface_color" value="#FFFCF8" placeholder="#FFFCF8">
+                </div>
+              </div>
+            </div>
+            <div class="grid-2">
+              <div class="field">
+                <label for="eml_logo_url">Email Logo (HTTPS URL or Upload PNG/JPG/WebP — blank inherits Org Logo)</label>
+                <input id="eml_logo_url" placeholder="https://... or upload image (attached inline for Gmail)">
+                <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px">
+                  <button id="uploadEmailLogoBtn" type="button" class="btn-secondary">Upload Logo</button>
+                  <button id="clearEmailLogoBtn" type="button" class="btn-secondary">Use Org Default</button>
+                  <input id="eml_logoFileInput" type="file" accept="image/png,image/jpeg,image/webp,image/gif" class="hidden">
+                  <img id="eml_logoPreview" alt="Email logo preview" style="height:32px;width:32px;border-radius:6px;border:1px solid var(--color-border);object-fit:contain;display:none;background:#fff;padding:2px">
+                </div>
+              </div>
+              <div class="field">
+                <label for="eml_footer_text">Email Footer Note</label>
+                <textarea id="eml_footer_text" style="min-height:76px" placeholder="Retrying failed uploads or sheet syncs from SnapNPay never creates duplicate rows..."></textarea>
+              </div>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px">
+              <button id="saveEmailDesignBtn" type="button" class="btn-save">Save Email Design &amp; Colors</button>
+              <button id="resetEmailDesignBtn" type="button" class="btn-secondary">Reset Signature Green Colors</button>
+            </div>
+            <div style="border:1px solid var(--color-border);border-radius:12px;overflow:hidden;background:#FFFCF8">
+              <div style="padding:8px 12px;background:#F6F8F6;border-bottom:1px solid var(--color-border);font-size:12px;font-weight:700;color:var(--color-primary-deep)" id="emailPreviewCaption">Live Branded HTML Email Preview (Synced / Error)</div>
+              <iframe id="emailHtmlPreviewFrame" sandbox="" title="Branded Email Preview" style="width:100%;height:430px;border:0;background:#FFFCF8"></iframe>
+            </div>
+          </div>
+
           <div id="emailTemplateCards" style="margin-bottom:14px"></div>
           <div class="section-card">
             <div class="section-head">
@@ -4358,6 +4438,77 @@
         wrap.appendChild(card);
       });
       if ((data.emailTemplates || []).length) loadTemplateToEditor(data.emailTemplates[0]);
+      hydrateEmailDesignControls(data.integrations || {}, data.organization || {});
+      refreshEmailHtmlPreview('SUBMISSION_SYNCED');
+    }
+
+    function bindEmailColorPair(pickerId, inputId) {
+      const p = document.getElementById(pickerId);
+      const t = document.getElementById(inputId);
+      if (!p || !t) return;
+      p.addEventListener('input', () => { t.value = p.value.toUpperCase(); });
+      t.addEventListener('input', () => {
+        const s = safeCssHex(t.value.trim());
+        if (s && s.length === 7) p.value = s;
+      });
+    }
+    bindEmailColorPair('eml_headerPicker', 'eml_header_color');
+    bindEmailColorPair('eml_buttonPicker', 'eml_button_color');
+    bindEmailColorPair('eml_accentPicker', 'eml_accent_color');
+    bindEmailColorPair('eml_surfacePicker', 'eml_surface_color');
+
+    function hydrateEmailDesignControls(integ, org) {
+      const hdr = safeCssHex(integ.email_header_color || (org && org.brand_primary_deep) || '#174422') || '#174422';
+      const btn = safeCssHex(integ.email_button_color || (org && org.brand_primary_color) || '#347A3D') || '#347A3D';
+      const acc = safeCssHex(integ.email_accent_color || (org && org.brand_accent_color) || '#FF8A45') || '#FF8A45';
+      const srf = safeCssHex(integ.email_surface_color || (org && org.brand_surface_color) || '#FFFCF8') || '#FFFCF8';
+      document.getElementById('eml_header_color').value = hdr; document.getElementById('eml_headerPicker').value = hdr;
+      document.getElementById('eml_button_color').value = btn; document.getElementById('eml_buttonPicker').value = btn;
+      document.getElementById('eml_accent_color').value = acc; document.getElementById('eml_accentPicker').value = acc;
+      document.getElementById('eml_surface_color').value = srf; document.getElementById('eml_surfacePicker').value = srf;
+      setSelectValueSafely('eml_layout_style', integ.email_layout_style || 'MODERN_CARD');
+      document.getElementById('eml_show_logo').checked = integ.email_show_logo === undefined || integ.email_show_logo === '' ? true : String(integ.email_show_logo).toUpperCase() === 'TRUE';
+      document.getElementById('eml_show_quick_links').checked = integ.email_show_quick_links === undefined || integ.email_show_quick_links === '' ? true : String(integ.email_show_quick_links).toUpperCase() === 'TRUE';
+      document.getElementById('eml_logo_url').value = integ.email_logo_url || '';
+      document.getElementById('eml_footer_text').value = integ.email_footer_text || 'Retrying failed uploads or sheet syncs from SnapNPay never creates duplicate rows or duplicate Reimbursement IDs.';
+      updateEmailLogoPreviewThumb();
+    }
+
+    function updateEmailLogoPreviewThumb() {
+      const val = document.getElementById('eml_logo_url').value.trim();
+      const img = document.getElementById('eml_logoPreview');
+      if (isSafeLogoUrlClient(val)) {
+        img.src = val;
+        img.style.display = 'inline-block';
+      } else {
+        img.style.display = 'none';
+      }
+    }
+
+    function collectEmailDesignForm() {
+      return {
+        email_layout_style: document.getElementById('eml_layout_style').value,
+        email_header_color: document.getElementById('eml_header_color').value.trim(),
+        email_button_color: document.getElementById('eml_button_color').value.trim(),
+        email_accent_color: document.getElementById('eml_accent_color').value.trim(),
+        email_surface_color: document.getElementById('eml_surface_color').value.trim(),
+        email_show_logo: document.getElementById('eml_show_logo').checked ? 'TRUE' : 'FALSE',
+        email_show_quick_links: document.getElementById('eml_show_quick_links').checked ? 'TRUE' : 'FALSE',
+        email_logo_url: document.getElementById('eml_logo_url').value.trim(),
+        email_footer_text: document.getElementById('eml_footer_text').value.trim()
+      };
+    }
+
+    function refreshEmailHtmlPreview(sampleMode) {
+      const cap = document.getElementById('emailPreviewCaption');
+      const frame = document.getElementById('emailHtmlPreviewFrame');
+      if (!frame) return;
+      if (cap) cap.textContent = sampleMode === 'SUBMISSION_FAILED'
+        ? 'Live HTML Preview — Detailed Failure Alert Email'
+        : 'Live HTML Preview — Expense Synced Confirmation Email';
+      google.script.run
+        .withSuccessHandler(html => { if (frame) frame.srcdoc = html || ''; })
+        .adminPreviewEmailHtml(sampleMode || 'SUBMISSION_SYNCED', collectEmailDesignForm());
     }
 
     function loadTemplateToEditor(t) {
@@ -5390,6 +5541,95 @@
       google.script.run.withSuccessHandler(() => { setBtnLoading(btn, false); Toast.show('success', 'Template saved ✓'); loadAdminSection('TEMPLATES'); })
         .withFailureHandler(err => { setBtnLoading(btn, false); ErrorCard('adminStatusBox', 'Save Failed', err && err.message ? err.message : String(err), 'SNP-TPL-SAVE'); })
         .adminSaveEmailTemplate({ templateKey: key, recipientsRule: rec.join(',') || 'EMPLOYEE', subjectTemplate: document.getElementById('tpl_subject').value, bodyTemplate: document.getElementById('tpl_body').value, enabled: document.getElementById('tpl_enabled').checked });
+    });
+
+    document.getElementById('eml_logo_url').addEventListener('input', updateEmailLogoPreviewThumb);
+    document.getElementById('uploadEmailLogoBtn').addEventListener('click', () => document.getElementById('eml_logoFileInput').click());
+    document.getElementById('clearEmailLogoBtn').addEventListener('click', () => {
+      document.getElementById('eml_logo_url').value = '';
+      updateEmailLogoPreviewThumb();
+      refreshEmailHtmlPreview('SUBMISSION_SYNCED');
+    });
+    document.getElementById('eml_logoFileInput').addEventListener('change', e => {
+      const file = e.target.files && e.target.files[0];
+      e.target.value = '';
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        const img = new Image();
+        img.onload = () => {
+          const maxSide = 128;
+          let w = img.naturalWidth || 96;
+          let h = img.naturalHeight || 96;
+          if (w > maxSide || h > maxSide) {
+            const sc = maxSide / Math.max(w, h);
+            w = Math.round(w * sc); h = Math.round(h * sc);
+          }
+          const c = document.createElement('canvas'); c.width = w; c.height = h;
+          const ctx = c.getContext('2d');
+          ctx.drawImage(img, 0, 0, w, h);
+          const pngUrl = c.toDataURL('image/png');
+          if (pngUrl.length > 44000) {
+            Toast.show('warn', 'Logo image too large; please pick a smaller PNG/JPG.');
+            return;
+          }
+          document.getElementById('eml_logo_url').value = pngUrl;
+          updateEmailLogoPreviewThumb();
+          refreshEmailHtmlPreview('SUBMISSION_SYNCED');
+        };
+        img.src = reader.result;
+      };
+      reader.readAsDataURL(file);
+    });
+    document.getElementById('emailPrevSyncBtn').addEventListener('click', () => refreshEmailHtmlPreview('SUBMISSION_SYNCED'));
+    document.getElementById('emailPrevFailBtn').addEventListener('click', () => refreshEmailHtmlPreview('SUBMISSION_FAILED'));
+    document.getElementById('emailSendTestNowBtn').addEventListener('click', () => {
+      const btn = document.getElementById('emailSendTestNowBtn');
+      btn.disabled = true; btn.textContent = 'Sending…';
+      google.script.run
+        .withSuccessHandler(res => {
+          btn.disabled = false; btn.textContent = 'Send Test Email';
+          if (res && res.ok) Toast.show('success', 'Branded test email sent to ' + ((res.recipients || []).join(', ') || 'recipient') + '.');
+          else Toast.show('warn', (res && res.error) || 'Could not send test email.');
+        })
+        .withFailureHandler(err => {
+          btn.disabled = false; btn.textContent = 'Send Test Email';
+          Toast.show('error', err && err.message ? err.message : String(err));
+        })
+        .adminSendTestEmail();
+    });
+    document.getElementById('resetEmailDesignBtn').addEventListener('click', () => {
+      hydrateEmailDesignControls({
+        email_header_color: '#174422',
+        email_button_color: '#347A3D',
+        email_accent_color: '#FF8A45',
+        email_surface_color: '#FFFCF8',
+        email_layout_style: 'MODERN_CARD',
+        email_show_logo: 'TRUE',
+        email_show_quick_links: 'TRUE'
+      }, {});
+      refreshEmailHtmlPreview('SUBMISSION_SYNCED');
+    });
+    document.getElementById('saveEmailDesignBtn').addEventListener('click', () => {
+      const btn = document.getElementById('saveEmailDesignBtn');
+      setAdminConfigSaveBusy(btn, true, 'Saving Design…');
+      google.script.run
+        .withSuccessHandler(res => {
+          setAdminConfigSaveBusy(btn, false);
+          Toast.show('success', 'Email design, logo & colors saved ✓');
+          if (res && res.previewHtml) {
+            const frame = document.getElementById('emailHtmlPreviewFrame');
+            if (frame) frame.srcdoc = res.previewHtml;
+          }
+          if (adminSectionsCache.TEMPLATES && res && res.integrations) {
+            adminSectionsCache.TEMPLATES.integrations = res.integrations;
+          }
+        })
+        .withFailureHandler(err => {
+          setAdminConfigSaveBusy(btn, false);
+          Toast.show('error', err && err.message ? err.message : String(err));
+        })
+        .adminSaveEmailDesign(collectEmailDesignForm());
     });
 
     let admSearchT = null;
