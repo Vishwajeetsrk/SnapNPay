@@ -1,7 +1,8 @@
 import http from 'node:http';
-import type { BackendEnv } from './config/env.ts';
+import { loadEnv, type BackendEnv } from './config/env.ts';
 import { AuthError, authenticateRequest, isPrivilegedRole } from './middleware/auth.ts';
 import { RateLimiter } from './middleware/rateLimit.ts';
+import { createRepository } from './repositories/index.ts';
 import type { IDataRepository } from './repositories/types.ts';
 import { AdminService } from './services/adminService.ts';
 import { AuthService, type GoogleTokenVerifier } from './services/authService.ts';
@@ -349,3 +350,8 @@ export function createAppServer(
     }
   });
 }
+
+// Vercel's Node builder uses this file as the function entry point and requires
+// a default export (a Node server or handler). Keep it in sync with server.ts.
+const vercelEnv = loadEnv();
+export default createAppServer(vercelEnv, createRepository(vercelEnv));
