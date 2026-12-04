@@ -360,6 +360,10 @@ export function createAppServer(
         sendJson(res, err.status, { ok: false, errorCode: err.code, message: err.message, details: err.details, requestId }, requestId);
         return;
       }
+      console.error(
+        `[snapnpay] Unhandled error requestId=${requestId} method=${req.method} url=${req.url}`,
+        err instanceof Error ? err.stack || err.message : err
+      );
       sendJson(res, 500, { ok: false, errorCode: 'SNP-SYS-500', message: 'Internal server error.', requestId }, requestId);
     }
   });
