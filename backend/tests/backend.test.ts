@@ -31,6 +31,18 @@ test('Backend API: Auth, RBAC isolation, Idempotent Submit, File Magic-Bytes, Pa
   const { server, baseUrl } = await startTestServer();
   t.after(() => new Promise<void>((resolve) => server.close(() => resolve())));
 
+  // 0. Public service index/health work without auth; data routes still require it
+  const rootRes = await apiJson(baseUrl, '/');
+  assert.equal(rootRes.status, 200);
+  assert.equal(rootRes.json.service, 'snapnpay-backend');
+
+  const healthRes = await apiJson(baseUrl, '/health');
+  assert.equal(healthRes.status, 200);
+
+  const noAuthRes = await apiJson(baseUrl, '/api/bootstrap');
+  assert.equal(noAuthRes.status, 401);
+  assert.equal(noAuthRes.json.errorCode, 'SNP-AUTH-001');
+
   // 1. Personal gmail blocked by work-domain check
   const personalLogin = await apiJson(baseUrl, '/api/auth/login', 'POST', { email: 'user@gmail.com' });
   assert.equal(personalLogin.status, 403);

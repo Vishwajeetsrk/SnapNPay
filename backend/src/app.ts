@@ -68,6 +68,20 @@ export function createAppServer(
         return;
       }
 
+      // Public service index: keeps the deployment root from returning an auth error.
+      // Every data route below still requires a Bearer token.
+      if (method === 'GET' && path === '/') {
+        sendJson(res, 200, {
+          ok: true,
+          service: 'snapnpay-backend',
+          environment: env.environment,
+          health: '/health',
+          login: 'POST /api/auth/login',
+          auth: 'Send "Authorization: Bearer <token>" for all /api routes except /api/auth/login.',
+        });
+        return;
+      }
+
       // Public Login / Google Token Exchange
       if (method === 'POST' && path === '/api/auth/login') {
         const body = await readJsonBody(req);
