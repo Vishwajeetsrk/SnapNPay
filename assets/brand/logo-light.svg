@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 420" fill="none">
+  <rect x="24" y="24" width="372" height="372" rx="88" fill="#FFFCF8" stroke="#DDE8DC" stroke-width="10"/>
+  <g transform="translate(46, 46) scale(0.64)">
+    <path d="M188 148C252 96 340 104 396 154L240 278L188 148Z" stroke="#111111" stroke-width="28" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+    <path d="M396 154L194 318C164 342 122 336 106 310C94 290 104 264 126 254" stroke="#111111" stroke-width="28" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+    <path d="M402 186C442 248 430 336 374 388L282 284L402 186Z" fill="#FFB800" stroke="#111111" stroke-width="28" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+  <text x="448" y="205" fill="#174422" font-family="Manrope, DM Sans, system-ui, -apple-system, sans-serif" font-size="124" font-weight="800" letter-spacing="-2">SnapNPay</text>
+  <text x="454" y="288" fill="#426448" font-family="DM Sans, system-ui, -apple-system, sans-serif" font-size="48" font-weight="600">Guardians of Dreams • godreams.org</text>
+</svg>

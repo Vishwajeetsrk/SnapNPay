@@ -1,0 +1,5 @@
+**/**
+!appsscript.json
+!app/*.gs
+!apps-script/*.gs
+!web/*.html

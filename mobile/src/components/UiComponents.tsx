@@ -1,0 +1,248 @@
+import React from 'react';
+import { ActivityIndicator, Image, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import { GoogleGLogo } from './BrandMark';
+import { DEFAULT_MOBILE_THEME as T } from '../constants/theme';
+import type { StructuredAuthError } from '../services/authService';
+
+export function Card({ children, title }: { children: React.ReactNode; title?: string }) {
+  return (
+    <View style={styles.card}>
+      {title ? <Text style={styles.cardTitle}>{title}</Text> : null}
+      {children}
+    </View>
+  );
+}
+
+export function PrimaryButton({
+  label,
+  onPress,
+  loading,
+  disabled,
+  iconName,
+  variant = 'primary',
+}: {
+  label: string;
+  onPress: () => void;
+  loading?: boolean;
+  disabled?: boolean;
+  iconName?: keyof typeof Ionicons.glyphMap;
+  variant?: 'primary' | 'secondary' | 'danger';
+}) {
+  const bg = variant === 'danger' ? T.danger : variant === 'secondary' ? '#fff' : T.primary;
+  const color = variant === 'secondary' ? T.primary : '#fff';
+  return (
+    <Pressable
+      accessibilityRole="button"
+      onPress={onPress}
+      disabled={disabled || loading}
+      style={[
+        styles.btn,
+        { backgroundColor: bg, borderColor: variant === 'secondary' ? T.border : bg },
+        (disabled || loading) && { opacity: 0.6 },
+      ]}
+    >
+      {loading ? (
+        <ActivityIndicator color={color} />
+      ) : (
+        <View style={styles.btnInner}>
+          {iconName ? <Ionicons name={iconName} size={18} color={color} /> : null}
+          <Text style={[styles.btnText, { color }]}>{label}</Text>
+        </View>
+      )}
+    </Pressable>
+  );
+}
+
+export function StatusBadge({ status }: { status: string }) {
+  const s = (status || 'PENDING').toUpperCase();
+  const isOk = s === 'SYNCED' || s === 'MATCH' || s === 'UPLOADED' || s === 'PASS';
+  const isWarn = s === 'NEEDS_JUSTIFICATION' || s === 'MISMATCH' || s === 'WARNING';
+  const isErr = s.includes('FAIL') || s === 'CRITICAL';
+  const bg = isOk ? '#DCFCE7' : isWarn ? '#FEF3C7' : isErr ? '#FEE2E2' : '#F3F4F6';
+  const fg = isOk ? '#166534' : isWarn ? '#92400E' : isErr ? '#991B1B' : '#374151';
+  return (
+    <View style={[styles.badge, { backgroundColor: bg }]}>
+      <Text style={[styles.badgeText, { color: fg }]}>{s}</Text>
+    </View>
+  );
+}
+
+export function GoogleSignInButton({
+  label = 'Continue with Google',
+  onPress,
+  loading,
+  disabled,
+}: {
+  label?: string;
+  onPress: () => void;
+  loading?: boolean;
+  disabled?: boolean;
+}) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      onPress={onPress}
+      disabled={disabled || loading}
+      style={[styles.googleBtn, (disabled || loading) && { opacity: 0.6 }]}
+    >
+      {loading ? (
+        <ActivityIndicator color="#1F2937" />
+      ) : (
+        <View style={styles.googleInner}>
+          <GoogleGLogo size={20} />
+          <Text style={styles.googleText}>{label}</Text>
+        </View>
+      )}
+    </Pressable>
+  );
+}
+
+export function StructuredErrorCard({
+  error,
+  onRetry,
+}: {
+  error: StructuredAuthError;
+  onRetry?: () => void;
+}) {
+  return (
+    <View style={styles.errCard} accessibilityRole="alert">
+      <View style={styles.errHead}>
+        <Ionicons name="alert-circle" size={18} color={T.danger} />
+        <Text style={styles.errTitle}>{error.title}</Text>
+      </View>
+      <Text style={styles.errLine}>
+        <Text style={styles.errKey}>WHAT HAPPENED: </Text>
+        {error.whatHappened}
+      </Text>
+      <Text style={styles.errLine}>
+        <Text style={styles.errKey}>WHY: </Text>
+        {error.why}
+      </Text>
+      <Text style={styles.errLine}>
+        <Text style={styles.errKey}>WHAT YOU CAN DO: </Text>
+        {error.whatYouCanDo}
+      </Text>
+      <Text style={styles.errLine}>
+        <Text style={styles.errKey}>CAN I RETRY: </Text>
+        {error.canRetry ? 'Yes, you can retry now.' : 'Contact your Admin first.'}
+      </Text>
+      <Text style={styles.errCode}>
+        Error: {error.errorCode}
+        {error.requestId ? ` • Ref: ${error.requestId}` : ''}
+      </Text>
+      {error.canRetry && onRetry ? (
+        <View style={{ marginTop: 10 }}>
+          <PrimaryButton label="Try Again" iconName="refresh-outline" variant="secondary" onPress={onRetry} />
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
+export function ProfileBadge({
+  name,
+  email,
+  avatarUrl,
+}: {
+  name?: string;
+  email?: string;
+  avatarUrl?: string;
+}) {
+  const display = (name || email || 'User').trim();
+  const firstWord = display.split(/\s+/)[0] || display;
+  return (
+    <View style={styles.profileRow}>
+      <Text style={styles.profileName} numberOfLines={1}>
+        {firstWord}
+      </Text>
+      {avatarUrl ? (
+        <Image source={{ uri: avatarUrl }} style={styles.avatarImg} />
+      ) : (
+        <View style={styles.avatarFallback}>
+          <Ionicons name="person-circle-outline" size={24} color="#fff" />
+        </View>
+      )}
+    </View>
+  );
+}
+
+export function EmptyState({ title, subtitle }: { title: string; subtitle?: string }) {
+  return (
+    <View style={styles.empty}>
+      <Text style={styles.emptyTitle}>{title}</Text>
+      {subtitle ? <Text style={styles.emptySub}>{subtitle}</Text> : null}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  card: {
+    backgroundColor: T.surface,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: T.border,
+    padding: 16,
+    marginBottom: 14,
+  },
+  cardTitle: { fontSize: 16, fontWeight: '700', color: T.deepGreen, marginBottom: 10 },
+  btn: {
+    minHeight: 46,
+    borderRadius: 10,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+  },
+  btnInner: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  btnText: { fontSize: 15, fontWeight: '700' },
+  badge: { borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4, alignSelf: 'flex-start' },
+  badgeText: { fontSize: 12, fontWeight: '700' },
+  googleBtn: {
+    minHeight: 50,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#DADCE0',
+    backgroundColor: '#FFFFFF',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    shadowColor: '#000',
+    shadowOpacity: 0.05,
+    shadowOffset: { width: 0, height: 2 },
+    shadowRadius: 4,
+    elevation: 1,
+  },
+  googleInner: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  googleText: { fontSize: 15, fontWeight: '700', color: '#1F2937' },
+  errCard: {
+    marginTop: 14,
+    backgroundColor: '#FFF5F5',
+    borderWidth: 1,
+    borderColor: '#FECACA',
+    borderRadius: 12,
+    padding: 14,
+  },
+  errHead: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 6 },
+  errTitle: { fontSize: 14, fontWeight: '800', color: '#991B1B' },
+  errLine: { fontSize: 12.5, color: '#7F1D1D', lineHeight: 18, marginTop: 3 },
+  errKey: { fontWeight: '800' },
+  errCode: { fontSize: 11.5, fontWeight: '700', color: '#991B1B', marginTop: 8 },
+  profileRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  profileName: { fontSize: 15, fontWeight: '700', color: T.deepGreen, maxWidth: 140 },
+  avatarImg: { width: 34, height: 34, borderRadius: 17, borderWidth: 1, borderColor: T.border },
+  avatarFallback: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: T.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  empty: { padding: 24, alignItems: 'center' },
+  emptyTitle: { fontSize: 15, fontWeight: '700', color: T.deepGreen },
+  emptySub: { fontSize: 13, color: T.muted, marginTop: 4, textAlign: 'center' },
+});

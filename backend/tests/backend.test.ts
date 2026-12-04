@@ -1,0 +1,253 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import type http from 'node:http';
+import { createAppServer } from '../src/app.ts';
+import { loadEnv } from '../src/config/env.ts';
+import { MemoryRepository } from '../src/repositories/memoryRepository.ts';
+
+async function startTestServer() {
+  const env = loadEnv();
+  const repo = new MemoryRepository();
+  const server = createAppServer(env, repo);
+  await new Promise<void>((resolve) => server.listen(0, resolve));
+  const addr = server.address() as { port: number };
+  const baseUrl = `http://127.0.0.1:${addr.port}`;
+  return { server, baseUrl, repo };
+}
+
+async function apiJson(baseUrl: string, path: string, method = 'GET', body?: unknown, token?: string) {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (token) headers.Authorization = `Bearer ${token}`;
+  const res = await fetch(`${baseUrl}${path}`, {
+    method,
+    headers,
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+  });
+  const json = await res.json();
+  return { status: res.status, json };
+}
+
+test('Backend API: Auth, RBAC isolation, Idempotent Submit, File Magic-Bytes, Pagination & Dropdown Usage Guard', async (t) => {
+  const { server, baseUrl } = await startTestServer();
+  t.after(() => new Promise<void>((resolve) => server.close(() => resolve())));
+
+  // 1. Personal gmail blocked by work-domain check
+  const personalLogin = await apiJson(baseUrl, '/api/auth/login', 'POST', { email: 'user@gmail.com' });
+  assert.equal(personalLogin.status, 403);
+  assert.equal(personalLogin.json.errorCode, 'SNP-AUTH-003');
+
+  // 2. Authorized employee & admin logins
+  const aliceLogin = await apiJson(baseUrl, '/api/auth/login', 'POST', { email: 'alice@example.org' });
+  assert.equal(aliceLogin.status, 200);
+  const aliceToken = aliceLogin.json.token as string;
+
+  const adminLogin = await apiJson(baseUrl, '/api/auth/login', 'POST', { email: 'admin@example.org' });
+  assert.equal(adminLogin.status, 200);
+  const adminToken = adminLogin.json.token as string;
+
+  // 3. Employee blocked from admin routes
+  const empAdminHit = await apiJson(baseUrl, '/api/admin/users', 'GET', undefined, aliceToken);
+  assert.equal(empAdminHit.status, 403);
+
+  // 4. Spoofed MIME/signature file upload rejected
+  const badPdf = await apiJson(
+    baseUrl,
+    '/api/documents/upload',
+    'POST',
+    {
+      filename: 'fake.pdf',
+      mimeType: 'application/pdf',
+      base64Content: Buffer.from('NOT A REAL PDF').toString('base64'),
+    },
+    aliceToken
+  );
+  assert.equal(badPdf.status, 400);
+
+  // 5. Valid PNG upload succeeds
+  const pngBytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00]);
+  const goodUpload = await apiJson(
+    baseUrl,
+    '/api/documents/upload',
+    'POST',
+    {
+      filename: 'bill.png',
+      mimeType: 'image/png',
+      base64Content: pngBytes.toString('base64'),
+    },
+    aliceToken
+  );
+  assert.equal(goodUpload.status, 201);
+  assert.ok(goodUpload.json.document.driveFileId.startsWith('DRV_'));
+
+  // 6. Idempotent expense submission (double submit returns same ID)
+  const payload = {
+    clientRequestId: 'MOB-REQ-001',
+    expenseDate: '2026-12-03',
+    expenseType: 'Intracity',
+    location: 'BLR',
+    expenseDetails: 'Metro from Office to CCI',
+    enteredAmount: 140,
+    driveFileId: goodUpload.json.document.driveFileId,
+    driveUrl: goodUpload.json.document.driveUrl,
+  };
+  const sub1 = await apiJson(baseUrl, '/api/records', 'POST', payload, aliceToken);
+  const sub2 = await apiJson(baseUrl, '/api/records', 'POST', payload, aliceToken);
+  assert.equal(sub1.status, 201);
+  assert.equal(sub2.status, 200);
+  assert.equal(sub1.json.record.reimbursementId, sub2.json.record.reimbursementId);
+
+  // 7. Data isolation: Bob cannot read Alice's record
+  const bobLogin = await apiJson(baseUrl, '/api/auth/login', 'POST', { email: 'bob@example.org' });
+  const bobReadAlice = await apiJson(
+    baseUrl,
+    `/api/records/${sub1.json.record.reimbursementId}`,
+    'GET',
+    undefined,
+    bobLogin.json.token
+  );
+  assert.equal(bobReadAlice.status, 403);
+
+  // 8. Admin health check + historical dropdown delete guard
+  const health = await apiJson(baseUrl, '/api/admin/health', 'GET', undefined, adminToken);
+  assert.equal(health.status, 200);
+  assert.equal(health.json.health.status, 'PASS');
+
+  const delUsed = await apiJson(baseUrl, '/api/admin/lists/LST-1', 'DELETE', undefined, adminToken);
+  assert.equal(delUsed.status, 400);
+
+  // 9. Document detail & ownership guard, justify, retry, reorder, export, audit, push-token
+  const bobReadDoc = await apiJson(
+    baseUrl,
+    `/api/documents/${goodUpload.json.document.documentId}`,
+    'GET',
+    undefined,
+    bobLogin.json.token
+  );
+  assert.equal(bobReadDoc.status, 403);
+
+  const aliceReadDoc = await apiJson(
+    baseUrl,
+    `/api/documents/${goodUpload.json.document.documentId}`,
+    'GET',
+    undefined,
+    aliceToken
+  );
+  assert.equal(aliceReadDoc.status, 200);
+
+  const pushRes = await apiJson(baseUrl, '/api/notifications/push-token', 'POST', { expoPushToken: 'ExponentPushToken[test]' }, aliceToken);
+  assert.equal(pushRes.status, 200);
+
+  const justRes = await apiJson(baseUrl, `/api/records/${sub1.json.record.reimbursementId}/justify`, 'POST', { comments: 'Clarified bill' }, aliceToken);
+  assert.equal(justRes.status, 200);
+
+  const retryRes = await apiJson(baseUrl, `/api/records/${sub1.json.record.reimbursementId}/retry`, 'POST', {}, aliceToken);
+  assert.equal(retryRes.status, 200);
+
+  const expCsv = await apiJson(baseUrl, '/api/admin/lists/export?format=CSV', 'GET', undefined, adminToken);
+  assert.equal(expCsv.status, 200);
+  assert.ok(expCsv.json.content.includes('Field,Value'));
+
+  const auditRes = await apiJson(baseUrl, '/api/admin/audit?page=1&pageSize=20', 'GET', undefined, adminToken);
+  assert.equal(auditRes.status, 200);
+  assert.ok(auditRes.json.items.length >= 2);
+});
+
+test('Backend Auth: Google ID token audience, expiry, issuer, and expired JWT checks', async (t) => {
+  const env = {
+    ...loadEnv(),
+    environment: 'PRODUCTION' as const,
+    googleClientId: 'expected-web-id,expected-android-id,expected-ios-id',
+  };
+  const repo = new MemoryRepository();
+  const mockVerifier = async (token: string) => {
+    const now = Math.floor(Date.now() / 1000);
+    if (token === 'wrong-aud') return { email: 'alice@example.org', emailVerified: true, aud: 'wrong-client', iss: 'https://accounts.google.com', exp: now + 300 };
+    if (token === 'expired') return { email: 'alice@example.org', emailVerified: true, aud: 'expected-web-id', iss: 'https://accounts.google.com', exp: now - 10 };
+    if (token === 'wrong-hd') return { email: 'alice@example.org', emailVerified: true, aud: 'expected-web-id', iss: 'https://accounts.google.com', exp: now + 300, hd: 'other.com' };
+    if (token === 'valid-android') return { email: 'alice@example.org', emailVerified: true, aud: 'expected-android-id', iss: 'https://accounts.google.com', exp: now + 300 };
+    return { email: 'alice@example.org', emailVerified: true, aud: 'expected-web-id', iss: 'https://accounts.google.com', exp: now + 300 };
+  };
+  const server = createAppServer(env, repo, mockVerifier);
+  await new Promise<void>((resolve) => server.listen(0, resolve));
+  const addr = server.address() as { port: number };
+  const baseUrl = `http://127.0.0.1:${addr.port}`;
+  t.after(() => new Promise<void>((resolve) => server.close(() => resolve())));
+
+  // Production blocks raw email login without idToken
+  const noTok = await apiJson(baseUrl, '/api/auth/login', 'POST', { email: 'alice@example.org' });
+  assert.equal(noTok.status, 401);
+
+  // Wrong Google audience blocked
+  const badAud = await apiJson(baseUrl, '/api/auth/login', 'POST', { idToken: 'wrong-aud' });
+  assert.equal(badAud.status, 401);
+  assert.equal(badAud.json.errorCode, 'SNP-AUTH-G05');
+
+  // Expired Google token blocked
+  const expTok = await apiJson(baseUrl, '/api/auth/login', 'POST', { idToken: 'expired' });
+  assert.equal(expTok.status, 401);
+  assert.equal(expTok.json.errorCode, 'SNP-AUTH-G04');
+
+  // Valid Google ID token succeeds & issues JWT (Web and Android client IDs)
+  const okRes = await apiJson(baseUrl, '/api/auth/login', 'POST', { idToken: 'valid' });
+  assert.equal(okRes.status, 200);
+  assert.ok(okRes.json.token);
+
+  const okAndroidRes = await apiJson(baseUrl, '/api/auth/login', 'POST', { idToken: 'valid-android' });
+  assert.equal(okAndroidRes.status, 200);
+  assert.ok(okAndroidRes.json.token);
+
+  // /api/users/me works with issued Bearer JWT
+  const meOk = await apiJson(baseUrl, '/api/users/me', 'GET', undefined, okAndroidRes.json.token);
+  assert.equal(meOk.status, 200);
+  assert.equal(meOk.json.user.email, 'alice@example.org');
+
+  // Wrong hosted domain (hd) blocked with requestId
+  const badHd = await apiJson(baseUrl, '/api/auth/login', 'POST', { idToken: 'wrong-hd' });
+  assert.equal(badHd.status, 403);
+  assert.equal(badHd.json.errorCode, 'SNP-AUTH-003');
+  assert.ok(badHd.json.requestId);
+
+  // Tampered JWT blocked
+  const badJwt = await apiJson(baseUrl, '/api/users/me', 'GET', undefined, 'bad.jwt.token');
+  assert.equal(badJwt.status, 401);
+  assert.ok(badJwt.json.requestId);
+});
+
+test('Backend Env: PRODUCTION fails closed on missing or placeholder credentials', (t) => {
+  const keys = [
+    'ENVIRONMENT',
+    'JWT_SECRET',
+    'BRIDGE_SHARED_SECRET',
+    'ALLOWED_DOMAINS',
+    'GOOGLE_CLIENT_ID',
+    'DB_DRIVER',
+    'APPS_SCRIPT_BRIDGE_URL',
+  ] as const;
+  const saved = Object.fromEntries(keys.map((k) => [k, process.env[k]]));
+  t.after(() => {
+    for (const k of keys) {
+      if (saved[k] === undefined) delete process.env[k];
+      else process.env[k] = saved[k];
+    }
+  });
+
+  process.env.ENVIRONMENT = 'PRODUCTION';
+  process.env.JWT_SECRET = 'replace-with-32-char-random-secret';
+  process.env.GOOGLE_CLIENT_ID = '';
+  process.env.ALLOWED_DOMAINS = 'example.org';
+  process.env.DB_DRIVER = 'apps_script';
+  process.env.BRIDGE_SHARED_SECRET = 'snapnpay-dev-bridge-secret';
+  process.env.APPS_SCRIPT_BRIDGE_URL = 'https://script.google.com/macros/s/YOUR_DEPLOYMENT_ID/exec';
+
+  assert.throws(() => loadEnv(), /Invalid PRODUCTION configuration/);
+
+  process.env.JWT_SECRET = 'a'.repeat(64);
+  process.env.BRIDGE_SHARED_SECRET = 'b'.repeat(64);
+  process.env.GOOGLE_CLIENT_ID = 'real-client.apps.googleusercontent.com';
+  process.env.ALLOWED_DOMAINS = 'godreams.org';
+  process.env.APPS_SCRIPT_BRIDGE_URL = 'https://script.google.com/macros/s/AKfycbRealDeployment/exec';
+
+  const prodEnv = loadEnv();
+  assert.equal(prodEnv.environment, 'PRODUCTION');
+  assert.equal(prodEnv.googleClientId, 'real-client.apps.googleusercontent.com');
+});

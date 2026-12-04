@@ -1,0 +1,856 @@
+/**
+ * SnapNPay - Workbook Compatibility & Registry Service
+ *
+ * GOLD RULES:
+ * - G05: Never overwrite existing employee records.
+ * - G06: Blank-row verification checks full primary-table width and avoids subtotal/summary blocks.
+ * - G07: Header-driven mapping; never assume fixed column letters.
+ * - G08: Never write finance-owned fields or formulas.
+ * - G09: Never append metadata outside primary table blindly; keep metadata in SnapNPay_Registry.
+ */
+
+const PRIMARY_END_CANDIDATES = [
+  'difference',
+  'total claimed amount',
+  'total expense claim',
+  'advance (inr)',
+  'advance amount (inr)',
+  'claimed / reimbursed amount (inr)',
+  'claimed amount (inr)',
+  'project/admin'
+];
+
+function normalizeHeaderMap_(sheet) {
+  const lastColumn = Math.max(1, sheet.getLastColumn());
+  const headerRows = sheet.getRange(1, 1, 2, lastColumn).getValues();
+  const row1 = headerRows[0] || [];
+  const row2 = headerRows[1] || [];
+
+  const map = {};
+  const row1Map = {};
+  row2.forEach(function(value, idx) {
+    const key = normalizeHeader_(value);
+    if (key && map[key] === undefined) map[key] = idx + 1;
+  });
+  row1.forEach(function(value, idx) {
+    const key = normalizeHeader_(value);
+    if (key && row1Map[key] === undefined) row1Map[key] = idx + 1;
+  });
+
+  return { map: map, row1Map: row1Map, headerRow: row2, row1: row1 };
+}
+
+function firstColumn_(map, aliases) {
+  for (let i = 0; i < aliases.length; i++) {
+    const idx = map[normalizeHeader_(aliases[i])];
+    if (idx) return idx;
+  }
+  return null;
+}
+
+function getPrimaryEndColumn_(headerMap, row1Map, headerRow) {
+  let max = 0;
+  PRIMARY_END_CANDIDATES.forEach(function(alias) {
+    const norm = normalizeHeader_(alias);
+    if (headerMap[norm]) {
+      max = Math.max(max, headerMap[norm]);
+    } else if (row1Map && row1Map[norm]) {
+      // Handle summary-header layout where N1:P1 holds headers and N2:P2 holds summary formulas.
+      const colIdx = row1Map[norm];
+      const r2Val = headerRow ? headerRow[colIdx - 1] : '';
+      if (r2Val === '' || r2Val === null || typeof r2Val === 'number') {
+        max = Math.max(max, colIdx);
+      }
+    }
+  });
+  return max || 15;
+}
+
+function findNextBlankPrimaryRow_(sheet, primaryEndColumn, minDataRow) {
+  const floorRow = Math.max(3, Number(minDataRow || 4));
+  const lastRow = Math.max(sheet.getLastRow(), 2);
+  if (lastRow < floorRow) return floorRow;
+
+  const rowCount = lastRow - floorRow + 1;
+  const range = sheet.getRange(floorRow, 1, rowCount, primaryEndColumn);
+  const values = range.getValues();
+  const formulas = typeof range.getFormulas === 'function' ? range.getFormulas() : null;
+
+  // Scan bottom-up so historical "Raised on ..." subtotal blocks and pre-filled gap rows
+  // (e.g. rows 4-8 or rows 253-291) are never written above.
+  for (let i = values.length - 1; i >= 0; i--) {
+    const row = values[i];
+    const fRow = formulas ? formulas[i] : null;
+    const occupied = row.some(function(v, colIdx) {
+      const f = fRow ? fRow[colIdx] : '';
+      return (v !== '' && v !== null && v !== undefined) || (f !== '' && f !== null && f !== undefined);
+    });
+    if (occupied) {
+      return floorRow + i + 1;
+    }
+  }
+  return floorRow;
+}
+
+function extractAllowedValidationValues_(dv) {
+  if (!dv || typeof dv.getCriteriaType !== 'function') return null;
+  const type = String(dv.getCriteriaType());
+  const args = typeof dv.getCriteriaValues === 'function' ? dv.getCriteriaValues() : [];
+
+  if (type === 'VALUE_IN_LIST' && Array.isArray(args[0])) {
+    return args[0].map(function(v) { return String(v); });
+  }
+  if (type === 'VALUE_IN_RANGE' && args[0] && typeof args[0].getValues === 'function') {
+    const matrix = args[0].getValues();
+    const flat = [];
+    matrix.forEach(function(r) {
+      r.forEach(function(v) {
+        if (v !== '' && v !== null && v !== undefined) flat.push(String(v));
+      });
+    });
+    return flat;
+  }
+  return null;
+}
+
+function resolveValidationValue_(dv, value, fieldName) {
+  const allowed = extractAllowedValidationValues_(dv);
+  if (!allowed || !allowed.length) return value;
+
+  const targetStr = String(value);
+  if (allowed.indexOf(targetStr) !== -1) return value;
+
+  const trimmedTarget = targetStr.trim().toLowerCase();
+  for (let i = 0; i < allowed.length; i++) {
+    if (allowed[i].trim().toLowerCase() === trimmedTarget) {
+      return allowed[i];
+    }
+  }
+
+  // Legacy travel label compatibility (e.g. "Intercity" -> "Intercity Travel" when sheet DV enforces legacy label).
+  if (fieldName === 'Type of Expense') {
+    const legacyCandidate = (trimmedTarget + ' travel');
+    for (let j = 0; j < allowed.length; j++) {
+      if (allowed[j].trim().toLowerCase() === legacyCandidate) {
+        return allowed[j];
+      }
+    }
+  }
+  return value;
+}
+
+function resolveCellCompatibleValue_(range, value, fieldName) {
+  if (typeof range.getDataValidation !== 'function') return value;
+  return resolveValidationValue_(range.getDataValidation(), value, fieldName);
+}
+
+function writeBillsCell_(cell, billUrls) {
+  const urls = (billUrls || []).filter(Boolean);
+  if (!urls.length) return;
+
+  const labels = urls.length === 1
+    ? ['Bill']
+    : urls.map(function(_, idx) { return 'Bill ' + (idx + 1); });
+  const joined = labels.join('\n');
+
+  if (typeof SpreadsheetApp !== 'undefined' && typeof SpreadsheetApp.newRichTextValue === 'function') {
+    const builder = SpreadsheetApp.newRichTextValue().setText(joined);
+    let offset = 0;
+    labels.forEach(function(lbl, idx) {
+      const start = joined.indexOf(lbl, offset);
+      if (start >= 0) {
+        builder.setLinkUrl(start, start + lbl.length, urls[idx]);
+        offset = start + lbl.length;
+      }
+    });
+    cell.setRichTextValue(builder.build());
+  } else {
+    cell.setValue(urls.join('\n'));
+  }
+}
+
+function writeCommentsCell_(cell, fullText, attachmentUrl) {
+  const text = String(fullText || '');
+  const url = String(attachmentUrl || '').trim();
+  const label = 'View Attachment';
+  if (!url || typeof SpreadsheetApp === 'undefined' || typeof SpreadsheetApp.newRichTextValue !== 'function') {
+    cell.setValue(text);
+    return;
+  }
+  const idx = text.lastIndexOf(label);
+  if (idx < 0) {
+    cell.setValue(text);
+    return;
+  }
+  const builder = SpreadsheetApp.newRichTextValue().setText(text);
+  builder.setLinkUrl(idx, idx + label.length, url);
+  cell.setRichTextValue(builder.build());
+}
+
+function findSheetByNameCompat_(ss, targetName) {
+  const raw = String(targetName || '');
+  if (!raw.trim()) return null;
+  const exact = ss.getSheetByName(raw);
+  if (exact) return exact;
+
+  const trimmedLower = raw.trim().toLowerCase();
+  if (typeof ss.getSheets === 'function') {
+    const sheets = ss.getSheets();
+    for (let i = 0; i < sheets.length; i++) {
+      if (String(sheets[i].getName() || '').trim().toLowerCase() === trimmedLower) {
+        return sheets[i];
+      }
+    }
+  }
+  return null;
+}
+
+function getOccupiedRegistryRowsForSheet_(ss, sheetName) {
+  const occupied = {};
+  const regSh = ss && typeof ss.getSheetByName === 'function' ? ss.getSheetByName(SHEETS.REGISTRY) : null;
+  if (!regSh || regSh.getLastRow() < 2) return occupied;
+  const target = String(sheetName || '').trim().toLowerCase();
+  if (!target) return occupied;
+  const lastCol = Math.max(REGISTRY_HEADERS.length, regSh.getLastColumn());
+  const rows = regSh.getRange(2, 1, regSh.getLastRow() - 1, lastCol).getValues();
+  rows.forEach(function(r) {
+    const recSheet = String(r[4] || '').trim().toLowerCase();
+    const recRow = Number(r[31]);
+    const recId = String(r[0] || '').trim();
+    if (recSheet === target && Number.isInteger(recRow) && recRow > 0 && recId) {
+      occupied[recRow] = recId;
+    }
+  });
+  return occupied;
+}
+
+function validateRegistryRowUniqueness(ss) {
+  const spreadsheet = ss || getMainSpreadsheet_();
+  const regSh = spreadsheet.getSheetByName(SHEETS.REGISTRY);
+  if (!regSh || regSh.getLastRow() < 2) {
+    return { ok: true, duplicates: [] };
+  }
+  const lastCol = Math.max(REGISTRY_HEADERS.length, regSh.getLastColumn());
+  const rows = regSh.getRange(2, 1, regSh.getLastRow() - 1, lastCol).getValues();
+  const map = {};
+  rows.forEach(function(r) {
+    const id = String(r[0] || '').trim();
+    const email = String(r[2] || '').trim().toLowerCase();
+    const sheetName = String(r[4] || '').trim();
+    const targetRow = Number(r[31]);
+    if (!id || !sheetName || !Number.isInteger(targetRow) || targetRow <= 0) return;
+    const key = sheetName.toLowerCase() + '||' + targetRow;
+    if (!map[key]) {
+      map[key] = { sheetName: sheetName, sheetRow: targetRow, records: [] };
+    }
+    map[key].records.push({ reimbursementId: id, email: email, status: String(r[23] || '') });
+  });
+
+  const duplicates = Object.keys(map)
+    .map(function(k) { return map[k]; })
+    .filter(function(entry) { return entry.records.length > 1; });
+
+  if (!duplicates.length) return { ok: true, duplicates: [] };
+  return {
+    ok: false,
+    errorCode: 'SNP-REGISTRY-ROW-DUPLICATE',
+    severity: 'CRITICAL',
+    message: 'Two reimbursement records point to the same spreadsheet row.',
+    duplicates: duplicates
+  };
+}
+
+function validateDataIntegrity_(ss) {
+  const spreadsheet = ss || getMainSpreadsheet_();
+  const rowCheck = validateRegistryRowUniqueness(spreadsheet);
+  const regSh = spreadsheet.getSheetByName(SHEETS.REGISTRY);
+  const anomalies = [];
+  if (!regSh || regSh.getLastRow() < 2) {
+    return { ok: rowCheck.ok, rowCheck: rowCheck, anomalies: anomalies };
+  }
+  const lastCol = Math.max(REGISTRY_HEADERS.length, regSh.getLastColumn());
+  const rows = regSh.getRange(2, 1, regSh.getLastRow() - 1, lastCol).getValues();
+  const seenIds = {};
+  const seenReqIds = {};
+  rows.forEach(function(r, idx) {
+    const id = String(r[0] || '').trim();
+    const reqId = String(r[1] || '').trim();
+    const sheetName = String(r[4] || '').trim();
+    const driveId = String(r[5] || '').trim();
+    const status = String(r[23] || '').trim().toUpperCase();
+    const targetRow = Number(r[31]);
+    if (id) {
+      if (seenIds[id]) anomalies.push({ type: 'DUPLICATE_REIMBURSEMENT_ID', id: id, row: idx + 2 });
+      seenIds[id] = true;
+    }
+    if (reqId) {
+      if (seenReqIds[reqId]) anomalies.push({ type: 'DUPLICATE_CLIENT_REQUEST_ID', clientRequestId: reqId, row: idx + 2 });
+      seenReqIds[reqId] = true;
+    }
+    if ((status === 'SYNCED' || status === 'SYNCED_NOTIFICATION_FAILED') && (!sheetName || !targetRow || !driveId)) {
+      anomalies.push({ type: 'ORPHANED_SYNCED_RECORD', id: id, status: status, sheetName: sheetName, targetRow: targetRow, driveId: driveId });
+    }
+  });
+  return {
+    ok: rowCheck.ok && anomalies.length === 0,
+    rowCheck: rowCheck,
+    anomalies: anomalies
+  };
+}
+
+function extractRichTextLinkUrls_(cell) {
+  if (!cell || typeof cell.getRichTextValue !== 'function') return [];
+  const rtv = cell.getRichTextValue();
+  if (!rtv) return [];
+  const urls = [];
+  const wholeUrl = typeof rtv.getLinkUrl === 'function' ? String(rtv.getLinkUrl() || '').trim() : '';
+  if (wholeUrl) urls.push(wholeUrl);
+  if (typeof rtv.getRuns === 'function') {
+    const runs = rtv.getRuns() || [];
+    runs.forEach(function(run) {
+      const u = run && typeof run.getLinkUrl === 'function' ? String(run.getLinkUrl() || '').trim() : '';
+      if (u && urls.indexOf(u) === -1) urls.push(u);
+    });
+  }
+  return urls;
+}
+
+function findWritableTransactionRow_SAFE_(sheet, primaryEnd, minDataRow, rt, occupiedMap) {
+  const plan = findWritableTransactionRow(sheet, primaryEnd, minDataRow, rt);
+  if (!plan.ok || plan.mode === 'BLOCKED') return plan;
+  if ((plan.mode === 'USE_BLANK' || plan.mode === 'APPEND') && occupiedMap && occupiedMap[plan.row]) {
+    let candidate = plan.row + 1;
+    while (occupiedMap[candidate] && candidate < plan.row + 500) candidate++;
+    if (plan.summaryRow && candidate >= plan.summaryRow) {
+      return Object.assign({}, plan, {
+        mode: 'INSERT_BEFORE',
+        row: plan.summaryRow
+      });
+    }
+    return Object.assign({}, plan, { row: candidate });
+  }
+  return plan;
+}
+
+function appendToEmployeeSheet_(user, payload, reimbursementId, billUrls, amountResult, gpayUrl, runtime, ss) {
+  const spreadsheet = ss || getMainSpreadsheet_();
+  const rt = runtime || getRuntimeSettings_(spreadsheet);
+  let sheet = findSheetByNameCompat_(spreadsheet, user.sheetName);
+  if (!sheet && typeof ensureEmployeeTabReady_ === 'function') {
+    sheet = ensureEmployeeTabReady_(user, rt, spreadsheet).sheet;
+  }
+  if (!sheet) throw new Error('Employee sheet "' + user.sheetName + '" does not exist.');
+
+  if (typeof classifySheet_ === 'function') {
+    const tplMeta = typeof detectTemplateSheet_ === 'function' ? detectTemplateSheet_(spreadsheet, rt) : null;
+    const activeSet = {};
+    activeSet[String(user.sheetName || '').trim().toLowerCase()] = true;
+    const cls = classifySheet_(sheet, tplMeta, activeSet, rt);
+    if (cls === 'CLOSED_ARCHIVE' || cls === 'NON_REIMBURSEMENT') {
+      throw new Error('Target sheet "' + sheet.getName() + '" is classified as ' + cls + ' and cannot receive new reimbursements.');
+    }
+  }
+
+  const headerInfo = normalizeHeaderMap_(sheet);
+  const map = headerInfo.map;
+  const primaryEnd = getPrimaryEndColumn_(map, headerInfo.row1Map, headerInfo.headerRow);
+  const occupiedMap = getOccupiedRegistryRowsForSheet_(spreadsheet, sheet.getName());
+  let targetRow;
+  if (typeof findWritableTransactionRow === 'function') {
+    const plan = findWritableTransactionRow_SAFE_(sheet, primaryEnd, rt.app.minEmployeeDataRow, rt, occupiedMap);
+    if (!plan.ok || plan.mode === 'BLOCKED') {
+      throw new Error(plan.errorCode + ': ' + (plan.reason || 'Potential existing finance/summary row detected.'));
+    }
+    targetRow = plan.mode === 'INSERT_BEFORE'
+      ? insertSafeTransactionRow(sheet, plan.row, plan.templateRow, primaryEnd)
+      : plan.row;
+  } else {
+    targetRow = findNextBlankPrimaryRow_(sheet, primaryEnd, rt.app.minEmployeeDataRow);
+  }
+  if (occupiedMap[targetRow]) {
+    throw new Error('SNP-REGISTRY-ROW-DUPLICATE: Row ' + targetRow + ' is already assigned to ' + occupiedMap[targetRow] + '.');
+  }
+
+  const rowRangeForDv = sheet.getRange(targetRow, 1, 1, Math.max(1, primaryEnd));
+  const rowValidations = typeof rowRangeForDv.getDataValidations === 'function'
+    ? (rowRangeForDv.getDataValidations()[0] || [])
+    : [];
+
+  const write = function(aliases, value, fieldLabel) {
+    const col = firstColumn_(map, aliases);
+    if (!col || value === undefined || value === null || value === '') return;
+    const range = sheet.getRange(targetRow, col);
+    const dv = rowValidations[col - 1] !== undefined ? rowValidations[col - 1] : null;
+    const compatible = dv
+      ? resolveValidationValue_(dv, value, fieldLabel || aliases[0])
+      : value;
+    range.setValue(compatible);
+  };
+
+  const expenseDate = payload.parsedDate || parseLocalDate_(payload.date);
+  write(['Date', 'Date of Expense'], expenseDate);
+  write(['Type of Expense'], payload.expenseType, 'Type of Expense');
+  write(['Location'], payload.location, 'Location');
+  if (payload.cciName) write(['CCI Name'], payload.cciName, 'CCI Name');
+  if (payload.modeOfTransport) write(['Mode of Transport'], payload.modeOfTransport, 'Mode of Transport');
+  write(['Expense Details'], payload.expenseDetails);
+
+  const billsCol = firstColumn_(map, ['Bills']);
+  if (billsCol) {
+    writeBillsCell_(sheet.getRange(targetRow, billsCol), billUrls);
+  }
+
+  write(['Amount (INR)'], payload.amount);
+  if (payload.projectAdmin) write(['Project/Admin'], payload.projectAdmin, 'Project/Admin');
+  if (firstColumn_(map, ['Name'])) write(['Name'], user.name);
+
+  const symbol = rt.organization.currency_symbol || '₹';
+  const statusLabel = amountResult && amountResult.status ? amountResult.status : 'PENDING';
+  const attachedBillsCount = (billUrls || []).filter(Boolean).length;
+  const billFilePart = attachedBillsCount > 0
+    ? 'Bill File: ' + (attachedBillsCount === 1 ? 'Attached' : attachedBillsCount + ' attached')
+    : 'Bill File: None';
+
+  const ocrAmountLabel = formatOptionalMoney_(amountResult && amountResult.billAmount, symbol, '');
+  const reason = amountResult && amountResult.reason ? amountResult.reason : '';
+  const provider = amountResult && amountResult.provider ? amountResult.provider : '';
+  const effectiveOcrMode = rt && rt.app && rt.app.ocrMode ? rt.app.ocrMode : '';
+
+  let ocrDetailPart = '';
+  if (ocrAmountLabel) {
+    const diffLabel = formatOptionalMoney_(amountResult && amountResult.difference, symbol, '');
+    ocrDetailPart = 'OCR Bill: ' + ocrAmountLabel + (diffLabel ? ' | Diff: ' + diffLabel : '');
+  } else if (reason === 'OCR_DISABLED' || provider === 'OFF' || (!reason && effectiveOcrMode === 'OFF')) {
+    ocrDetailPart = 'OCR Amount: Disabled';
+  } else if (reason === 'MANUAL_MODE' || provider === 'MANUAL' || (!reason && effectiveOcrMode === 'MANUAL')) {
+    ocrDetailPart = 'OCR Amount: Manual Review';
+  } else {
+    ocrDetailPart = 'OCR Amount: Unreadable (Manual Review)';
+  }
+
+  let systemTag = '[SnapNPay ' + reimbursementId + '] Amount Check: ' + statusLabel +
+    ' | Entered: ' + formatMoney_(payload.amount, symbol) +
+    ' | ' + billFilePart +
+    ' | ' + ocrDetailPart;
+  if (gpayUrl) systemTag += ' | Attached: View Attachment';
+
+  const commentsCol = firstColumn_(map, ['Comments']);
+  if (commentsCol) {
+    writeCommentsCell_(sheet.getRange(targetRow, commentsCol), appendSystemComment_(payload.comments, systemTag), gpayUrl);
+  }
+
+  // Direct getRange().getValues() read-back below flushes written cells on this sheet without blocking on full-workbook recalculation.
+  const amtCol = firstColumn_(map, ['Amount (INR)']);
+  const verifyWidth = Math.max(1, primaryEnd);
+  const writtenRow = sheet.getRange(targetRow, 1, 1, verifyWidth).getValues()[0];
+  if (commentsCol && String(writtenRow[commentsCol - 1] || '').indexOf(reimbursementId) === -1) {
+    if (typeof appendNote_ === 'function') {
+      appendNote_({
+        severity: 'CRITICAL',
+        category: 'SHEET_ERROR',
+        reimbursementId: reimbursementId,
+        employeeEmail: user.email,
+        sheetName: sheet.getName(),
+        sheetRow: targetRow,
+        operation: 'SHEET_WRITE_VERIFICATION_FAILED',
+        errorCode: 'SNP-SHEET-VERIFY-001',
+        message: 'Read-back verification failed: ReimbursementId missing on written row.',
+        suggestedFix: 'Inspect employee sheet row ' + targetRow + ' and SnapNPay_Registry.'
+      }, spreadsheet);
+    }
+    throw new Error('SNP-SHEET-VERIFY-001: SHEET_WRITE_VERIFICATION_FAILED');
+  }
+  if (amtCol && Math.abs(Number(writtenRow[amtCol - 1]) - Number(payload.amount)) > 0.01) {
+    if (typeof appendNote_ === 'function') {
+      appendNote_({
+        severity: 'CRITICAL',
+        category: 'SHEET_ERROR',
+        reimbursementId: reimbursementId,
+        employeeEmail: user.email,
+        sheetName: sheet.getName(),
+        sheetRow: targetRow,
+        operation: 'SHEET_WRITE_VERIFICATION_FAILED',
+        errorCode: 'SNP-SHEET-VERIFY-001',
+        message: 'Read-back verification failed: Amount mismatch on written row.',
+        suggestedFix: 'Inspect employee sheet row ' + targetRow + ' and SnapNPay_Registry.'
+      }, spreadsheet);
+    }
+    throw new Error('SNP-SHEET-VERIFY-001: SHEET_WRITE_VERIFICATION_FAILED');
+  }
+
+  if (billsCol && (billUrls || []).filter(Boolean).length > 0) {
+    const billsCell = sheet.getRange(targetRow, billsCol);
+    const writtenBillVal = String(writtenRow[billsCol - 1] || '');
+    const billRichUrls = extractRichTextLinkUrls_(billsCell);
+    if (!writtenBillVal && billRichUrls.length === 0) {
+      throw new Error('SNP-SHEET-VERIFY-001: SHEET_BILLS_LINK_VERIFICATION_FAILED');
+    }
+  }
+
+  if (commentsCol && gpayUrl) {
+    const commentsCell = sheet.getRange(targetRow, commentsCol);
+    const commentRichUrls = extractRichTextLinkUrls_(commentsCell);
+    if (typeof SpreadsheetApp !== 'undefined' && typeof SpreadsheetApp.newRichTextValue === 'function' && commentRichUrls.length === 0) {
+      throw new Error('SNP-SHEET-VERIFY-001: SHEET_COMMENT_ATTACHMENT_LINK_FAILED');
+    }
+  }
+
+  return targetRow;
+}
+
+function getRegistrySheetAndHeaders_(ss) {
+  const spreadsheet = ss || getMainSpreadsheet_();
+  const sh = spreadsheet.getSheetByName(SHEETS.REGISTRY);
+  if (!sh) throw new Error('SnapNPay_Registry sheet missing.');
+  const lastCol = Math.max(REGISTRY_HEADERS.length, sh.getLastColumn());
+  const headers = sh.getRange(1, 1, 1, lastCol).getValues()[0];
+  const hMap = buildHeaderIndexMap_(headers);
+  return { sheet: sh, lastCol: lastCol, headers: headers, hMap: hMap };
+}
+
+function rowToRegistryRecord_(row, hMap, rowNumber) {
+  const get = function(headerName) {
+    const idx = hMap[normalizeHeader_(headerName)];
+    return idx !== undefined ? row[idx] : '';
+  };
+  return {
+    rowNumber: rowNumber,
+    reimbursementId: String(get('ReimbursementId') || ''),
+    clientRequestId: String(get('ClientRequestId') || ''),
+    email: normalizeEmail_(get('Email')),
+    name: String(get('Name') || ''),
+    sheetName: String(get('SheetName') || ''),
+    driveFileId: String(get('DriveFileId') || ''),
+    driveUrl: String(get('DriveURL') || ''),
+    gpayFileId: String(get('GPayFileId') || ''),
+    gpayUrl: String(get('GPayURL') || ''),
+    expenseDate: get('ExpenseDate'),
+    expenseType: String(get('ExpenseType') || ''),
+    location: String(get('Location') || ''),
+    cciName: String(get('CCIName') || ''),
+    modeOfTransport: String(get('ModeOfTransport') || ''),
+    expenseDetails: String(get('ExpenseDetails') || ''),
+    projectAdmin: String(get('ProjectAdmin') || ''),
+    enteredAmount: get('EnteredAmount') === '' ? 0 : Number(get('EnteredAmount')),
+    ocrAmount: get('OCRAmount') === '' ? null : Number(get('OCRAmount')),
+    difference: get('Difference') === '' ? null : Number(get('Difference')),
+    amountCheck: String(get('AmountCheck') || ''),
+    ocrProvider: String(get('OCRProvider') || ''),
+    ocrConfidence: get('OCRConfidence') === '' ? null : Number(get('OCRConfidence')),
+    comments: String(get('Comments') || ''),
+    status: String(get('Status') || ''),
+    errorCode: String(get('ErrorCode') || ''),
+    errorMessage: String(get('ErrorMessage') || ''),
+    createdAt: get('CreatedAt'),
+    updatedAt: get('UpdatedAt'),
+    appVersion: String(get('AppVersion') || ''),
+    configVersion: String(get('ConfigVersion') || ''),
+    environment: String(get('Environment') || ''),
+    targetRow: get('TargetRow') === '' ? '' : Number(get('TargetRow')),
+    retryCount: get('RetryCount') === '' ? 0 : Number(get('RetryCount'))
+  };
+}
+
+function buildRegistryRowArray_(record, lastCol, hMap) {
+  const fieldPairs = {
+    ReimbursementId: record.reimbursementId || '',
+    ClientRequestId: record.clientRequestId || '',
+    Email: record.email || '',
+    Name: record.name || '',
+    SheetName: record.sheetName || '',
+    DriveFileId: record.driveFileId || '',
+    DriveURL: record.driveUrl || '',
+    GPayFileId: record.gpayFileId || '',
+    GPayURL: record.gpayUrl || '',
+    ExpenseDate: record.expenseDate || '',
+    ExpenseType: record.expenseType || '',
+    Location: record.location || '',
+    CCIName: record.cciName || '',
+    ModeOfTransport: record.modeOfTransport || '',
+    ExpenseDetails: record.expenseDetails || '',
+    ProjectAdmin: record.projectAdmin || '',
+    EnteredAmount: record.enteredAmount === undefined ? '' : record.enteredAmount,
+    OCRAmount: record.ocrAmount === null || record.ocrAmount === undefined ? '' : record.ocrAmount,
+    Difference: record.difference === null || record.difference === undefined ? '' : record.difference,
+    AmountCheck: record.amountCheck || '',
+    OCRProvider: record.ocrProvider || '',
+    OCRConfidence: record.ocrConfidence === null || record.ocrConfidence === undefined ? '' : record.ocrConfidence,
+    Comments: record.comments || '',
+    Status: record.status || '',
+    ErrorCode: record.errorCode || '',
+    ErrorMessage: record.errorMessage || '',
+    CreatedAt: record.createdAt || nowIso_(),
+    UpdatedAt: record.updatedAt || nowIso_(),
+    AppVersion: record.appVersion || '',
+    ConfigVersion: record.configVersion || '',
+    Environment: record.environment || '',
+    TargetRow: record.targetRow || '',
+    RetryCount: record.retryCount === undefined ? 0 : record.retryCount
+  };
+
+  const row = new Array(lastCol).fill('');
+  Object.keys(fieldPairs).forEach(function(colName) {
+    const idx = hMap[normalizeHeader_(colName)];
+    if (idx !== undefined) row[idx] = fieldPairs[colName];
+  });
+  return row;
+}
+
+function findRegistryRecord_(predicate, ss) {
+  const reg = getRegistrySheetAndHeaders_(ss);
+  if (reg.sheet.getLastRow() < 2) return null;
+  const values = reg.sheet.getRange(2, 1, reg.sheet.getLastRow() - 1, reg.lastCol).getValues();
+  for (let i = 0; i < values.length; i++) {
+    const rec = rowToRegistryRecord_(values[i], reg.hMap, i + 2);
+    if (predicate(rec)) return rec;
+  }
+  return null;
+}
+
+function findRegistryByClientRequestId_(clientRequestId, ss) {
+  const target = String(clientRequestId || '').trim();
+  if (!target) return null;
+  return findRegistryRecord_(function(rec) {
+    return rec.clientRequestId === target;
+  }, ss);
+}
+
+function findRegistryById_(reimbursementId, ss) {
+  const target = String(reimbursementId || '').trim();
+  if (!target) return null;
+  return findRegistryRecord_(function(rec) {
+    return rec.reimbursementId === target;
+  }, ss);
+}
+
+function listRegistryRecords_(filterFn, limit, ss) {
+  const reg = getRegistrySheetAndHeaders_(ss);
+  if (reg.sheet.getLastRow() < 2) return [];
+  const values = reg.sheet.getRange(2, 1, reg.sheet.getLastRow() - 1, reg.lastCol).getValues();
+  const out = [];
+  for (let i = values.length - 1; i >= 0; i--) {
+    const rec = rowToRegistryRecord_(values[i], reg.hMap, i + 2);
+    if (!filterFn || filterFn(rec)) {
+      out.push(rec);
+      if (limit && out.length >= limit) break;
+    }
+  }
+  return out;
+}
+
+function registerSubmissionIfNew_(record, ss) {
+  return withScriptLock_(function() {
+    const existing = findRegistryByClientRequestId_(record.clientRequestId, ss);
+    if (existing) {
+      return {
+        duplicate: true,
+        record: existing,
+        row: existing.rowNumber,
+        reimbursementId: existing.reimbursementId,
+        status: existing.status
+      };
+    }
+
+    const reg = getRegistrySheetAndHeaders_(ss);
+    const rowArr = buildRegistryRowArray_(record, reg.lastCol, reg.hMap);
+    reg.sheet.appendRow(rowArr);
+    const rowNumber = reg.sheet.getLastRow();
+    return {
+      duplicate: false,
+      row: rowNumber,
+      reimbursementId: record.reimbursementId,
+      status: record.status
+    };
+  });
+}
+
+function updateRegistryById_(reimbursementId, patch, ss) {
+  return withScriptLock_(function() {
+    const reg = getRegistrySheetAndHeaders_(ss);
+    const found = findRegistryById_(reimbursementId, ss);
+    if (!found) throw new Error('Reimbursement ID not found for registry update: ' + reimbursementId);
+
+    const rowRange = reg.sheet.getRange(found.rowNumber, 1, 1, reg.lastCol);
+    const rowValues = rowRange.getValues()[0].slice();
+
+    Object.keys(patch || {}).forEach(function(key) {
+      const idx = reg.hMap[normalizeHeader_(key)];
+      if (idx !== undefined) {
+        rowValues[idx] = patch[key];
+      }
+    });
+    const updatedIdx = reg.hMap['updatedat'];
+    if (updatedIdx !== undefined) {
+      rowValues[updatedIdx] = nowIso_();
+    }
+    rowRange.setValues([rowValues]);
+    return found.rowNumber;
+  });
+}
+
+function extractSnapNPayIdFromRowValues_(vals) {
+  const arr = vals || [];
+  for (let i = 0; i < arr.length; i++) {
+    const s = String(arr[i] || '');
+    const m = s.match(/\[SnapNPay\s+(RNP-[A-Z0-9-]+)\]/i);
+    if (m && m[1]) return m[1].toUpperCase();
+  }
+  return '';
+}
+
+function inspectEmployeeSheetRowOwner_(ss, sheetName, targetRow, cacheOpt) {
+  const spreadsheet = ss || getMainSpreadsheet_();
+  const cleanName = String(sheetName || '').trim();
+  const rowNum = Number(targetRow || 0);
+  if (!cleanName || !Number.isInteger(rowNum) || rowNum <= 0) {
+    return { sheetExists: false, rowEmpty: true, embeddedId: '', amount: null };
+  }
+  const cacheKey = cleanName.toLowerCase();
+  let sheetData = cacheOpt && cacheOpt[cacheKey] ? cacheOpt[cacheKey] : null;
+  if (!sheetData) {
+    const sh = findSheetByNameCompat_(spreadsheet, cleanName);
+    if (!sh) {
+      sheetData = { exists: false };
+    } else {
+      const headerInfo = normalizeHeaderMap_(sh);
+      const primaryEnd = getPrimaryEndColumn_(headerInfo.map, headerInfo.row1Map, headerInfo.headerRow);
+      const lastRow = sh.getLastRow();
+      const commentsCol = firstColumn_(headerInfo.map, ['Comments']);
+      const amtCol = firstColumn_(headerInfo.map, ['Amount (INR)']);
+      const values = lastRow >= 1 ? sh.getRange(1, 1, lastRow, Math.max(1, primaryEnd)).getValues() : [];
+      sheetData = {
+        exists: true,
+        lastRow: lastRow,
+        primaryEnd: primaryEnd,
+        commentsCol: commentsCol,
+        amtCol: amtCol,
+        values: values
+      };
+    }
+    if (cacheOpt) cacheOpt[cacheKey] = sheetData;
+  }
+
+  if (!sheetData.exists) {
+    return { sheetExists: false, rowEmpty: true, embeddedId: '', amount: null };
+  }
+  if (rowNum > sheetData.lastRow || !sheetData.values[rowNum - 1]) {
+    return { sheetExists: true, rowEmpty: true, embeddedId: '', amount: null };
+  }
+
+  const rVals = sheetData.values[rowNum - 1];
+  const rowEmpty = !rVals.some(function(v) { return String(v === undefined || v === null ? '' : v).trim() !== ''; });
+  const embeddedId = extractSnapNPayIdFromRowValues_(rVals);
+  const amt = sheetData.amtCol && rVals[sheetData.amtCol - 1] !== '' && rVals[sheetData.amtCol - 1] !== undefined
+    ? Number(rVals[sheetData.amtCol - 1])
+    : null;
+  return {
+    sheetExists: true,
+    rowEmpty: rowEmpty,
+    embeddedId: embeddedId,
+    amount: isNaN(amt) ? null : amt
+  };
+}
+
+function verifyRegistryAgainstSheets(ss) {
+  const spreadsheet = ss || getMainSpreadsheet_();
+  const regSh = spreadsheet.getSheetByName(SHEETS.REGISTRY);
+  if (!regSh || regSh.getLastRow() < 2) {
+    return { ok: true, duplicates: [], missingInSheet: [], orphanMap: {}, checkedSyncedCount: 0 };
+  }
+  const reg = getRegistrySheetAndHeaders_(spreadsheet);
+  const rows = regSh.getRange(2, 1, regSh.getLastRow() - 1, reg.lastCol).getValues();
+  const records = rows.map(function(r, idx) { return rowToRegistryRecord_(r, reg.hMap, idx + 2); })
+    .filter(function(rec) { return Boolean(rec.reimbursementId); });
+
+  const sheetCache = {};
+  const bySlot = {};
+  const syncedWithRow = [];
+
+  records.forEach(function(rec) {
+    const rNum = Number(rec.targetRow || 0);
+    if (!rec.sheetName || !Number.isInteger(rNum) || rNum <= 0) return;
+    const key = rec.sheetName.trim().toLowerCase() + '||' + rNum;
+    if (!bySlot[key]) bySlot[key] = { sheetName: rec.sheetName, sheetRow: rNum, records: [] };
+    bySlot[key].records.push(rec);
+    const st = String(rec.status || '').toUpperCase();
+    if (st === 'SYNCED' || st === 'SYNCED_NOTIFICATION_FAILED') {
+      syncedWithRow.push(rec);
+    }
+  });
+
+  const duplicates = [];
+  const orphanMap = {};
+  Object.keys(bySlot).forEach(function(key) {
+    const slot = bySlot[key];
+    if (slot.records.length < 2) return;
+    const inspection = inspectEmployeeSheetRowOwner_(spreadsheet, slot.sheetName, slot.sheetRow, sheetCache);
+    let keeper = null;
+    if (inspection.embeddedId) {
+      keeper = slot.records.find(function(r) { return r.reimbursementId.toUpperCase() === inspection.embeddedId; }) || null;
+    }
+    if (!keeper && !inspection.rowEmpty) {
+      keeper = slot.records.find(function(r) {
+        return inspection.amount !== null && Math.abs(Number(r.enteredAmount || 0) - inspection.amount) < 0.01;
+      }) || slot.records[0];
+    }
+    const displaced = slot.records.filter(function(r) { return !keeper || r.reimbursementId !== keeper.reimbursementId; });
+    displaced.forEach(function(r) {
+      orphanMap[r.reimbursementId] = {
+        reimbursementId: r.reimbursementId,
+        sheetName: slot.sheetName,
+        sheetRow: slot.sheetRow,
+        reason: inspection.rowEmpty
+          ? ('Row ' + slot.sheetRow + ' is empty on Excel sheet "' + slot.sheetName + '".')
+          : ('Row ' + slot.sheetRow + ' on Excel sheet "' + slot.sheetName + '" holds ' + (keeper ? keeper.reimbursementId : 'another entry') + ', not ' + r.reimbursementId + '.'),
+        keeperId: keeper ? keeper.reimbursementId : ''
+      };
+    });
+    duplicates.push({
+      sheetName: slot.sheetName,
+      sheetRow: slot.sheetRow,
+      keeperId: keeper ? keeper.reimbursementId : '',
+      excelEmbeddedId: inspection.embeddedId || '',
+      rowEmpty: inspection.rowEmpty,
+      displacedIds: displaced.map(function(r) { return r.reimbursementId; }),
+      records: slot.records.map(function(r) {
+        return {
+          reimbursementId: r.reimbursementId,
+          email: r.email,
+          amount: r.enteredAmount,
+          status: r.status,
+          inExcel: Boolean(keeper && keeper.reimbursementId === r.reimbursementId && !inspection.rowEmpty)
+        };
+      })
+    });
+  });
+
+  const missingInSheet = [];
+  syncedWithRow.forEach(function(rec) {
+    if (orphanMap[rec.reimbursementId]) return;
+    const inspection = inspectEmployeeSheetRowOwner_(spreadsheet, rec.sheetName, rec.targetRow, sheetCache);
+    if (!inspection.sheetExists || inspection.rowEmpty ||
+      (inspection.embeddedId && inspection.embeddedId !== rec.reimbursementId.toUpperCase())) {
+      const entry = {
+        reimbursementId: rec.reimbursementId,
+        sheetName: rec.sheetName,
+        sheetRow: rec.targetRow,
+        keeperId: inspection.embeddedId || '',
+        reason: !inspection.sheetExists
+          ? ('Sheet tab "' + rec.sheetName + '" does not exist.')
+          : inspection.rowEmpty
+            ? ('Marked Synced at Row ' + rec.targetRow + ', but Row ' + rec.targetRow + ' on sheet "' + rec.sheetName + '" is blank in Excel.')
+            : ('Marked Synced at Row ' + rec.targetRow + ', but Excel Row ' + rec.targetRow + ' contains ' + inspection.embeddedId + '.')
+      };
+      missingInSheet.push(entry);
+      orphanMap[rec.reimbursementId] = entry;
+    }
+  });
+
+  return {
+    ok: duplicates.length === 0 && missingInSheet.length === 0,
+    duplicates: duplicates,
+    missingInSheet: missingInSheet,
+    orphanMap: orphanMap,
+    checkedSyncedCount: syncedWithRow.length
+  };
+}

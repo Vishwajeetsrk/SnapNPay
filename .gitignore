@@ -1,0 +1,28 @@
+# Secrets & local credentials (NEVER commit)
+.clasprc.json
+.clasp.json
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+*.jks
+*.keystore
+*.p8
+*.p12
+*.mobileprovision
+*credentials*.json
+*service-account*.json
+google-services.json
+GoogleService-Info.plist
+/app.json
+prd/
+
+# Dependencies & OS/IDE clutter
+node_modules/
+.expo/
+.DS_Store
+Thumbs.db
+*.log
+tmp/
+temp/

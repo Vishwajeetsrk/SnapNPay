@@ -1,0 +1,692 @@
+/**
+ * SnapNPay - Sheet Structure Analyzer, Template Detector, Formula & Repair Engine
+ *
+ * Non-destructive by default (dryRun: true).
+ * Never overwrites existing employee transaction rows or finance-owned columns.
+ */
+
+const FALLBACK_TEMPLATE_SCHEMA_ = {
+  version: '1.0',
+  row1: ['To be filled by the Team', '', '', '', '', '', '', '', '', 'To be filled by Finance', '', '', '', 'Summary', '', ''],
+  row2: [
+    'Date',
+    'Type of Expense',
+    'Location',
+    'Expense Details',
+    'Bills',
+    'Amount (INR)',
+    'Total Expense Claim Amount (INR)',
+    'Comments',
+    'Project/Admin',
+    'Date of Claim',
+    'Claimed Amount (INR)',
+    '',
+    '',
+    'Total Expense Claim',
+    'Total Claimed Amount',
+    'Difference'
+  ],
+  teamColumns: [1, 2, 3, 4, 5, 6, 7, 8, 9],
+  financeColumns: [10, 11],
+  summaryColumns: [14, 15, 16],
+  formulas: [
+    { row: 3, col: 14, formula: '=SUM(G:G)', label: 'Total Expense Claim (N3)' },
+    { row: 3, col: 15, formula: '=SUM(K:K)', label: 'Total Claimed Amount (O3)' },
+    { row: 3, col: 16, formula: '=N3-O3', label: 'Difference (P3)' }
+  ]
+};
+
+const HEADER_TO_LIST_FIELD_ = [
+  { headerAliases: ['type of expense'], listField: 'Type of expense' },
+  { headerAliases: ['location'], listField: 'Location' },
+  { headerAliases: ['cci name'], listField: 'CCI Name' },
+  { headerAliases: ['mode of transport'], listField: 'Mode of transport' },
+  { headerAliases: ['project/admin'], listField: 'Project/Admin' }
+];
+
+function normalizeFormula_(formula) {
+  return String(formula || '')
+    .trim()
+    .replace(/^=/, '')
+    .replace(/\s+/g, '')
+    .toUpperCase();
+}
+
+function getFallbackTemplateMetadata_(rt) {
+  const formulas = FALLBACK_TEMPLATE_SCHEMA_.formulas.slice();
+  return {
+    found: true,
+    source: 'FALLBACK_SCHEMA',
+    version: (rt && rt.app && rt.app.fallbackTemplateVersion) || '1.0',
+    templateName: 'FALLBACK_SCHEMA_v' + ((rt && rt.app && rt.app.fallbackTemplateVersion) || '1.0'),
+    frozenRows: 2,
+    sectionRow: FALLBACK_TEMPLATE_SCHEMA_.row1.slice(),
+    headers: FALLBACK_TEMPLATE_SCHEMA_.row2.slice(),
+    teamColumns: FALLBACK_TEMPLATE_SCHEMA_.teamColumns.slice(),
+    financeColumns: FALLBACK_TEMPLATE_SCHEMA_.financeColumns.slice(),
+    summaryColumns: FALLBACK_TEMPLATE_SCHEMA_.summaryColumns.slice(),
+    formulas: formulas,
+    columnWidths: {},
+    hasCci: false,
+    hasModeOfTransport: false
+  };
+}
+
+function extractTemplateMetadataFromSheet_(tplSheet) {
+  const lastCol = Math.max(1, tplSheet.getLastColumn());
+  const rows = tplSheet.getRange(1, 1, Math.min(3, Math.max(2, tplSheet.getLastRow())), lastCol).getValues();
+  const row1 = rows[0] || [];
+  const row2 = rows[1] || [];
+  const formulasRow3 = tplSheet.getLastRow() >= 3 && typeof tplSheet.getRange(3, 1, 1, lastCol).getFormulas === 'function'
+    ? tplSheet.getRange(3, 1, 1, lastCol).getFormulas()[0]
+    : [];
+
+  const hMap = buildHeaderIndexMap_(row2);
+  const teamCols = [];
+  const financeCols = [];
+  const summaryCols = [];
+
+  row2.forEach(function(h, idx) {
+    const norm = normalizeHeader_(h);
+    const colNum = idx + 1;
+    if (!norm) return;
+    if (/date of claim|claimed.*amount|reimbursed|advance|finance/.test(norm)) {
+      financeCols.push(colNum);
+    } else if (/total expense claim$|total claimed amount|difference/.test(norm)) {
+      summaryCols.push(colNum);
+    } else {
+      teamCols.push(colNum);
+    }
+  });
+
+  const formulas = [];
+  formulasRow3.forEach(function(f, idx) {
+    if (f && String(f).trim()) {
+      const cleanFormula = String(f).trim();
+      formulas.push({
+        row: 3,
+        col: idx + 1,
+        formula: cleanFormula.indexOf('=') === 0 ? cleanFormula : ('=' + cleanFormula),
+        label: String(row2[idx] || ('Col ' + (idx + 1))) + ' (Row 3)'
+      });
+    }
+  });
+
+  const widths = {};
+  if (typeof tplSheet.getColumnWidth === 'function') {
+    for (let c = 1; c <= lastCol; c++) {
+      try {
+        widths[c] = tplSheet.getColumnWidth(c);
+      } catch (ignore) {}
+    }
+  }
+
+  return {
+    found: true,
+    source: 'WORKBOOK_TEMPLATE',
+    templateName: tplSheet.getName(),
+    frozenRows: typeof tplSheet.getFrozenRows === 'function' ? tplSheet.getFrozenRows() : 2,
+    sectionRow: row1,
+    headers: row2,
+    teamColumns: teamCols,
+    financeColumns: financeCols,
+    summaryColumns: summaryCols,
+    formulas: formulas,
+    columnWidths: widths,
+    hasCci: hMap['cci name'] !== undefined,
+    hasModeOfTransport: hMap['mode of transport'] !== undefined
+  };
+}
+
+function detectTemplateSheet_(ss, rt, forceRefresh) {
+  const spreadsheet = ss || getMainSpreadsheet_();
+  const runtime = rt || getRuntimeSettings_(spreadsheet);
+  const targetName = (runtime.app && runtime.app.canonicalTemplateName) || 'New Template';
+  const cacheKey = CACHE_KEYS_.TEMPLATE_PREFIX + normalizeHeader_(targetName);
+
+  if (!forceRefresh) {
+    const cached = cacheGetJson_(cacheKey);
+    if (cached && cached.found) return cached;
+  }
+
+  const tpl = findSheetByNameCompat_(spreadsheet, targetName) || findSheetByNameCompat_(spreadsheet, 'Template');
+  if (tpl) {
+    const meta = extractTemplateMetadataFromSheet_(tpl);
+    return cachePutJson_(cacheKey, meta, 600);
+  }
+
+  appendNote_({
+    severity: NOTE_SEVERITY.WARNING,
+    category: NOTE_CATEGORY.CONFIG_TEMPLATE_MISSING,
+    operation: 'detectTemplateSheet',
+    errorCode: 'CONFIG_TEMPLATE_MISSING',
+    sheetName: targetName,
+    message: 'Configured canonical template "' + targetName + '" was not found.',
+    details: runtime.app.fallbackTemplateEnabled
+      ? 'Using FALLBACK_TEMPLATE_SCHEMA v' + runtime.app.fallbackTemplateVersion
+      : 'Auto sheet creation blocked because FALLBACK_TEMPLATE_ENABLED=false.'
+  }, spreadsheet);
+
+  if (runtime.app && runtime.app.fallbackTemplateEnabled) {
+    return getFallbackTemplateMetadata_(runtime);
+  }
+  return {
+    found: false,
+    blocked: true,
+    source: 'MISSING',
+    templateName: targetName,
+    headers: [],
+    formulas: []
+  };
+}
+
+function classifySheet_(sheet, templateMeta, activeUserSheetsSet, rt) {
+  if (!sheet) return 'MISSING';
+  const name = String(sheet.getName() || '');
+  const trimmedLower = name.trim().toLowerCase();
+
+  if (name.indexOf('SnapNPay_') === 0) return 'SYSTEM';
+  const writableLegacy = (rt && rt.app && rt.app.writableLegacySheets) || [];
+  const explicitlyWritable = writableLegacy.indexOf(trimmedLower) !== -1;
+
+  if (!explicitlyWritable && /\b(closed|archive|archived|old)\b/i.test(name)) {
+    return 'CLOSED_ARCHIVE';
+  }
+  if (templateMeta && templateMeta.templateName && trimmedLower === String(templateMeta.templateName).trim().toLowerCase()) {
+    return 'NON_REIMBURSEMENT';
+  }
+
+  const isMappedUser = activeUserSheetsSet && Boolean(activeUserSheetsSet[trimmedLower]);
+  if (!isMappedUser && !explicitlyWritable && /\b(advance only|summary|master|helper|lists|dashboard|test)\b/i.test(name)) {
+    return 'NON_REIMBURSEMENT';
+  }
+
+  const headerInfo = normalizeHeaderMap_(sheet);
+  const map = headerInfo.map;
+  const hasDate = Boolean(firstColumn_(map, ['Date', 'Date of Expense']));
+  const hasAmount = Boolean(firstColumn_(map, ['Amount (INR)', 'Amount']));
+  const hasTypeOrDetails = Boolean(firstColumn_(map, ['Type of Expense', 'Expense Details', 'Bills']));
+  if (!hasDate || !hasAmount || !hasTypeOrDetails) {
+    return 'NON_REIMBURSEMENT';
+  }
+
+  const tplHasCci = templateMeta && templateMeta.hasCci;
+  const tplHasMode = templateMeta && templateMeta.hasModeOfTransport;
+  const sheetHasCci = Boolean(firstColumn_(map, ['CCI Name']));
+  const sheetHasMode = Boolean(firstColumn_(map, ['Mode of Transport']));
+
+  if ((!tplHasCci || sheetHasCci) && (!tplHasMode || sheetHasMode)) {
+    return 'CANONICAL';
+  }
+  return 'LEGACY';
+}
+
+function applyHeaderRangeStyle_(sheet, rowNum, cols, bgColor, textColor) {
+  if (!cols || !cols.length) return;
+  cols.forEach(function(col) {
+    const cell = sheet.getRange(rowNum, col);
+    if (typeof cell.setBackground === 'function' && bgColor) cell.setBackground(bgColor);
+    if (typeof cell.setFontColor === 'function' && textColor) cell.setFontColor(textColor);
+    if (typeof cell.setFontWeight === 'function') cell.setFontWeight('bold');
+  });
+}
+
+function applyTeamHeaderFormatting(sheet, teamCols, rt) {
+  const color = (rt && rt.app && rt.app.teamHeaderColor) || DEFAULTS.TEAM_HEADER_COLOR;
+  applyHeaderRangeStyle_(sheet, 1, teamCols, color, '#174422');
+  applyHeaderRangeStyle_(sheet, 2, teamCols, color, '#174422');
+}
+
+function applyFinanceHeaderFormatting(sheet, financeCols, rt) {
+  const color = (rt && rt.app && rt.app.financeHeaderColor) || DEFAULTS.FINANCE_HEADER_COLOR;
+  applyHeaderRangeStyle_(sheet, 1, financeCols, color, '#1F2937');
+  applyHeaderRangeStyle_(sheet, 2, financeCols, color, '#1F2937');
+}
+
+function applyConsistentNumberFormats_(sheet, headerMap, startRow, numRows, currencySymbol) {
+  const sym = currencySymbol || '₹';
+  const moneyFmt = sym + '#,##0.00';
+  const dateCol = firstColumn_(headerMap, ['Date', 'Date of Expense']);
+  if (dateCol && typeof sheet.getRange(startRow, dateCol, numRows, 1).setNumberFormat === 'function') {
+    sheet.getRange(startRow, dateCol, numRows, 1).setNumberFormat('dd-MM-yyyy');
+  }
+
+  ['Amount (INR)', 'Total Expense Claim Amount (INR)', 'Claimed / Reimbursed Amount (INR)', 'Claimed Amount (INR)', 'Advance (INR)'].forEach(function(colName) {
+    const c = firstColumn_(headerMap, [colName]);
+    if (c && typeof sheet.getRange(startRow, c, numRows, 1).setNumberFormat === 'function') {
+      sheet.getRange(startRow, c, numRows, 1).setNumberFormat(moneyFmt);
+    }
+  });
+}
+
+function ensureSheetFormulas(sheet, templateMeta, options) {
+  const opts = options || {};
+  const dryRun = opts.dryRun !== false;
+  const rt = opts.runtime || {};
+  const autoRepair = Boolean(opts.forceFormulaRepair || (rt.app && rt.app.autoRepairFormulas));
+  const ss = opts.ss || null;
+
+  const expected = (templateMeta && templateMeta.formulas && templateMeta.formulas.length)
+    ? templateMeta.formulas
+    : FALLBACK_TEMPLATE_SCHEMA_.formulas;
+
+  const missing = [];
+  const modified = [];
+  const repaired = [];
+
+  expected.forEach(function(def) {
+    const cell = sheet.getRange(def.row, def.col);
+    const current = typeof cell.getFormula === 'function' ? String(cell.getFormula() || '') : '';
+    const normCur = normalizeFormula_(current);
+    const normExp = normalizeFormula_(def.formula);
+
+    if (!normCur) {
+      missing.push(def);
+      if (!dryRun) {
+        cell.setFormula(def.formula);
+        repaired.push(def.label || ('R' + def.row + 'C' + def.col));
+      }
+      if (ss) {
+        appendNote_({
+          severity: NOTE_SEVERITY.WARNING,
+          category: NOTE_CATEGORY.FORMULA_MISSING,
+          sheetName: sheet.getName(),
+          sheetRow: def.row,
+          operation: 'ensureSheetFormulas',
+          errorCode: 'FORMULA_MISSING',
+          message: 'Missing formula at ' + (def.label || ('R' + def.row + 'C' + def.col)),
+          details: dryRun ? 'Detected in dry-run.' : 'Formula restored: ' + def.formula,
+          resolved: !dryRun
+        }, ss);
+      }
+    } else if (normCur !== normExp) {
+      modified.push({
+        label: def.label,
+        row: def.row,
+        col: def.col,
+        expected: def.formula,
+        actual: current
+      });
+      if (ss) {
+        appendNote_({
+          severity: NOTE_SEVERITY.WARNING,
+          category: NOTE_CATEGORY.FORMULA_MISSING,
+          sheetName: sheet.getName(),
+          sheetRow: def.row,
+          operation: 'ensureSheetFormulas',
+          errorCode: 'FORMULA_MODIFIED',
+          message: 'Formula differs from template at ' + (def.label || ('R' + def.row + 'C' + def.col)),
+          details: 'Expected=' + def.formula + ', Actual=' + current + (autoRepair && !dryRun ? ' (auto-repaired)' : ' (preserved)'),
+          resolved: Boolean(autoRepair && !dryRun)
+        }, ss);
+      }
+      if (!dryRun && autoRepair) {
+        cell.setFormula(def.formula);
+        repaired.push(def.label || ('R' + def.row + 'C' + def.col));
+      }
+    }
+  });
+
+  return { missing: missing, modified: modified, repaired: repaired };
+}
+
+function ensureSheetDropdowns_(sheet, headerMap, listsData, startRow, numRows, options) {
+  const opts = options || {};
+  const dryRun = opts.dryRun !== false;
+  const lists = (listsData && listsData.lists) || {};
+  const missing = [];
+  const repaired = [];
+
+  HEADER_TO_LIST_FIELD_.forEach(function(item) {
+    const col = firstColumn_(headerMap, item.headerAliases);
+    if (!col) return;
+    const values = lists[item.listField];
+    if (!values || !values.length) return;
+
+    const checkRange = sheet.getRange(startRow, col, 1, 1);
+    const existingDv = typeof checkRange.getDataValidation === 'function' ? checkRange.getDataValidation() : null;
+    const existingAllowed = extractAllowedValidationValues_(existingDv);
+
+    if (!existingAllowed || !existingAllowed.length) {
+      missing.push(item.listField);
+      if (!dryRun && typeof SpreadsheetApp !== 'undefined' && typeof SpreadsheetApp.newDataValidation === 'function') {
+        const rule = SpreadsheetApp.newDataValidation().requireValueInList(values, true).setAllowInvalid(false).build();
+        sheet.getRange(startRow, col, numRows, 1).setDataValidation(rule);
+        repaired.push(item.listField);
+      } else if (!dryRun && typeof sheet.getRange(startRow, col, numRows, 1).setDataValidation === 'function') {
+        // Allows harness/mock DataValidation testing without SpreadsheetApp.newDataValidation
+        const mockRule = {
+          getCriteriaType: function() { return 'VALUE_IN_LIST'; },
+          getCriteriaValues: function() { return [values.slice()]; }
+        };
+        sheet.getRange(startRow, col, numRows, 1).setDataValidation(mockRule);
+        repaired.push(item.listField);
+      }
+    }
+  });
+
+  return { missing: missing, repaired: repaired };
+}
+
+function inspectSheetProtections_(sheet) {
+  if (typeof sheet.getProtections !== 'function' || typeof SpreadsheetApp === 'undefined' || !SpreadsheetApp.ProtectionType) {
+    return { supported: false, count: 0, financeProtected: false };
+  }
+  try {
+    const protections = sheet.getProtections(SpreadsheetApp.ProtectionType.RANGE) || [];
+    return {
+      supported: true,
+      count: protections.length,
+      financeProtected: protections.length > 0
+    };
+  } catch (e) {
+    return { supported: false, count: 0, financeProtected: false };
+  }
+}
+
+function ensureSheetStructure(sheet, templateSheet, options) {
+  const opts = options || {};
+  const dryRun = opts.dryRun !== false;
+  const ss = opts.ss || getMainSpreadsheet_();
+  const rt = opts.runtime || getRuntimeSettings_(ss);
+  const templateMeta = opts.templateMeta || (templateSheet ? extractTemplateMetadataFromSheet_(templateSheet) : detectTemplateSheet_(ss, rt));
+  let listsData = opts.listsData || null;
+  if (!listsData) {
+    try {
+      listsData = getLists(ss);
+    } catch (e) {
+      listsData = { lists: {}, lookup: {} };
+    }
+  }
+
+  const headerInfo = normalizeHeaderMap_(sheet);
+  const map = headerInfo.map;
+  const missingHeaders = [];
+  const repairedHeaders = [];
+
+  // Check expected headers from canonical/fallback template
+  const expectedHeaders = templateMeta.headers || FALLBACK_TEMPLATE_SCHEMA_.row2;
+  expectedHeaders.forEach(function(hName, idx) {
+    const clean = String(hName || '').trim();
+    if (!clean) return;
+    const norm = normalizeHeader_(clean);
+    const colNum = idx + 1;
+    // Only consider missing if neither in Row 2 nor Row 1 summary
+    if (!map[norm] && !(headerInfo.row1Map && headerInfo.row1Map[norm])) {
+      // Check if this cell at (2, colNum) is empty (safe to restore header without colliding)
+      const cellVal = headerInfo.headerRow[idx];
+      if (cellVal === '' || cellVal === null || cellVal === undefined) {
+        missingHeaders.push({ col: colNum, header: clean });
+        if (!dryRun) {
+          sheet.getRange(2, colNum).setValue(clean);
+          repairedHeaders.push(clean);
+        }
+      }
+    }
+  });
+
+  if (missingHeaders.length) {
+    appendNote_({
+      severity: NOTE_SEVERITY.WARNING,
+      category: NOTE_CATEGORY.HEADER_REPAIRED,
+      sheetName: sheet.getName(),
+      sheetRow: 2,
+      operation: 'ensureSheetStructure',
+      errorCode: 'HEADER_MISSING',
+      message: 'Missing header(s): ' + missingHeaders.map(function(x) { return x.header; }).join(', '),
+      details: dryRun ? 'Dry-run detected missing headers.' : 'Restored headers in Row 2.',
+      resolved: !dryRun
+    }, ss);
+  }
+
+  const freshHeaderInfo = (!dryRun && repairedHeaders.length) ? normalizeHeaderMap_(sheet) : headerInfo;
+  const formulaRes = ensureSheetFormulas(sheet, templateMeta, {
+    dryRun: dryRun,
+    runtime: rt,
+    forceFormulaRepair: opts.forceFormulaRepair,
+    ss: ss
+  });
+
+  const dropdownRes = ensureSheetDropdowns_(sheet, freshHeaderInfo.map, listsData, rt.app.minEmployeeDataRow || 4, 497, {
+    dryRun: dryRun
+  });
+
+  if (dropdownRes.missing.length) {
+    appendNote_({
+      severity: NOTE_SEVERITY.WARNING,
+      category: NOTE_CATEGORY.DROPDOWN_MISSING,
+      sheetName: sheet.getName(),
+      sheetRow: rt.app.minEmployeeDataRow || 4,
+      operation: 'ensureSheetStructure',
+      errorCode: 'DROPDOWN_MISSING',
+      message: 'Missing dropdown validation for: ' + dropdownRes.missing.join(', '),
+      details: dryRun ? 'Dry-run detected missing validations.' : 'Applied SnapNPay_Lists validations.',
+      resolved: !dryRun
+    }, ss);
+  }
+
+  const freezeNeeded = typeof sheet.getFrozenRows === 'function' ? sheet.getFrozenRows() < 2 : false;
+  if (freezeNeeded && !dryRun && typeof sheet.setFrozenRows === 'function') {
+    sheet.setFrozenRows(2);
+  }
+
+  if (!dryRun) {
+    applyTeamHeaderFormatting(sheet, templateMeta.teamColumns || FALLBACK_TEMPLATE_SCHEMA_.teamColumns, rt);
+    applyFinanceHeaderFormatting(sheet, templateMeta.financeColumns || FALLBACK_TEMPLATE_SCHEMA_.financeColumns, rt);
+    applyConsistentNumberFormats_(sheet, freshHeaderInfo.map, rt.app.minEmployeeDataRow || 4, 497, rt.organization.currency_symbol || '₹');
+  }
+
+  const protectionInfo = inspectSheetProtections_(sheet);
+
+  return {
+    sheetName: sheet.getName(),
+    dryRun: dryRun,
+    missingHeaders: missingHeaders,
+    repairedHeaders: repairedHeaders,
+    missingFormulas: formulaRes.missing,
+    modifiedFormulas: formulaRes.modified,
+    repairedFormulas: formulaRes.repaired,
+    missingDropdowns: dropdownRes.missing,
+    repairedDropdowns: dropdownRes.repaired,
+    freezeNeeded: freezeNeeded,
+    protection: protectionInfo
+  };
+}
+
+function buildSheetFromFallbackSchema_(ss, cleanName, rt) {
+  const sh = ss.insertSheet(cleanName);
+  sh.getRange(1, 1, 1, FALLBACK_TEMPLATE_SCHEMA_.row1.length).setValues([FALLBACK_TEMPLATE_SCHEMA_.row1]);
+  sh.getRange(2, 1, 1, FALLBACK_TEMPLATE_SCHEMA_.row2.length).setValues([FALLBACK_TEMPLATE_SCHEMA_.row2]);
+  FALLBACK_TEMPLATE_SCHEMA_.formulas.forEach(function(def) {
+    sh.getRange(def.row, def.col).setFormula(def.formula);
+  });
+  if (typeof sh.setFrozenRows === 'function') sh.setFrozenRows(2);
+
+  applyTeamHeaderFormatting(sh, FALLBACK_TEMPLATE_SCHEMA_.teamColumns, rt);
+  applyFinanceHeaderFormatting(sh, FALLBACK_TEMPLATE_SCHEMA_.financeColumns, rt);
+  applyConsistentNumberFormats_(sh, normalizeHeaderMap_(sh).map, 4, 497, (rt && rt.organization && rt.organization.currency_symbol) || '₹');
+
+  try {
+    const listsData = getLists(ss);
+    ensureSheetDropdowns_(sh, normalizeHeaderMap_(sh).map, listsData, 4, 497, { dryRun: false });
+  } catch (ignore) {}
+  return sh;
+}
+
+/**
+ * Concurrency-safe check + creation of missing employee tab.
+ */
+function ensureEmployeeTabReady_(user, runtime, ss) {
+  const spreadsheet = ss || getMainSpreadsheet_();
+  const rt = runtime || getRuntimeSettings_(spreadsheet);
+  if (!user || !user.sheetName) {
+    throw new Error('Employee SheetName is not mapped in SnapNPay_Users.');
+  }
+
+  const existingQuick = findSheetByNameCompat_(spreadsheet, user.sheetName);
+  if (existingQuick) {
+    return { sheet: existingQuick, created: false, sheetName: existingQuick.getName() };
+  }
+
+  if (rt.app && rt.app.autoCreateMissingTab === false) {
+    throw new Error('Employee sheet "' + user.sheetName + '" does not exist and automatic creation is disabled.');
+  }
+
+  return withScriptLock_(function() {
+    const existingLocked = findSheetByNameCompat_(spreadsheet, user.sheetName);
+    if (existingLocked) {
+      return { sheet: existingLocked, created: false, sheetName: existingLocked.getName() };
+    }
+
+    const templateMeta = detectTemplateSheet_(spreadsheet, rt);
+    if (!templateMeta.found && templateMeta.blocked) {
+      throw new Error('Canonical template "' + templateMeta.templateName + '" is missing and FALLBACK_TEMPLATE_ENABLED is false.');
+    }
+
+    appendNote_({
+      severity: NOTE_SEVERITY.INFO,
+      category: NOTE_CATEGORY.SHEET_MISSING,
+      employeeEmail: user.email,
+      sheetName: user.sheetName,
+      operation: 'ensureEmployeeTabReady',
+      errorCode: 'SHEET_MISSING',
+      message: 'Employee tab "' + user.sheetName + '" did not exist; creating from ' + templateMeta.templateName,
+      resolved: true
+    }, spreadsheet);
+
+    let createdSheet;
+    const tplSheet = findSheetByNameCompat_(spreadsheet, templateMeta.templateName);
+    if (tplSheet && typeof tplSheet.copyTo === 'function') {
+      createdSheet = tplSheet.copyTo(spreadsheet);
+      createdSheet.setName(user.sheetName);
+      const minDataRow = (rt.app && rt.app.minEmployeeDataRow) || 4;
+      if (createdSheet.getLastRow() >= minDataRow) {
+        const clearCols = Math.max(1, createdSheet.getLastColumn());
+        createdSheet.getRange(minDataRow, 1, createdSheet.getLastRow() - minDataRow + 1, clearCols).clearContent();
+      }
+      if (typeof createdSheet.setFrozenRows === 'function' && templateMeta.frozenRows) {
+        createdSheet.setFrozenRows(templateMeta.frozenRows);
+      }
+    } else {
+      createdSheet = buildSheetFromFallbackSchema_(spreadsheet, user.sheetName, rt);
+    }
+
+    appendNote_({
+      severity: NOTE_SEVERITY.INFO,
+      category: NOTE_CATEGORY.SHEET_CREATED,
+      employeeEmail: user.email,
+      sheetName: createdSheet.getName(),
+      operation: 'ensureEmployeeTabReady',
+      errorCode: 'SHEET_CREATED',
+      message: 'Created employee tab "' + createdSheet.getName() + '" from ' + templateMeta.templateName,
+      resolved: true
+    }, spreadsheet);
+
+    if (typeof appendAudit_ === 'function') {
+      appendAudit_('SYSTEM-SHEET', user.email, 'TAB_CREATED', '', createdSheet.getName(), 'Auto-created from ' + templateMeta.templateName, spreadsheet);
+    }
+
+    return { sheet: createdSheet, created: true, sheetName: createdSheet.getName() };
+  });
+}
+
+function analyzeWorkbookReport_(ss, rt) {
+  const spreadsheet = ss || getMainSpreadsheet_();
+  const runtime = rt || getRuntimeSettings_(spreadsheet);
+  const templateMeta = detectTemplateSheet_(spreadsheet, runtime, true);
+  const users = getAllUsers_(spreadsheet);
+  const activeUserSheets = {};
+  users.forEach(function(u) {
+    if (u.sheetName) activeUserSheets[u.sheetName.trim().toLowerCase()] = true;
+  });
+
+  let listsData = { lists: {}, lookup: {} };
+  let listsOk = true;
+  try {
+    listsData = getLists(spreadsheet, true);
+  } catch (e) {
+    listsOk = false;
+  }
+
+  const sheets = typeof spreadsheet.getSheets === 'function' ? spreadsheet.getSheets() : [];
+  const analyzedSheets = [];
+  const missingTabs = [];
+
+  sheets.forEach(function(sh) {
+    const cls = classifySheet_(sh, templateMeta, activeUserSheets, runtime);
+    if (cls === 'SYSTEM') return;
+
+    const entry = {
+      name: sh.getName(),
+      classification: cls,
+      rows: sh.getLastRow(),
+      cols: sh.getLastColumn()
+    };
+
+    if (cls === 'CANONICAL' || cls === 'LEGACY') {
+      const check = ensureSheetStructure(sh, null, {
+        dryRun: true,
+        ss: spreadsheet,
+        runtime: runtime,
+        templateMeta: templateMeta,
+        listsData: listsData
+      });
+      entry.missingHeaders = check.missingHeaders.map(function(x) { return x.header; });
+      entry.missingFormulas = check.missingFormulas.map(function(x) { return x.label; });
+      entry.modifiedFormulas = check.modifiedFormulas;
+      entry.missingDropdowns = check.missingDropdowns;
+      entry.protection = check.protection;
+    }
+    analyzedSheets.push(entry);
+  });
+
+  users.forEach(function(u) {
+    if (!u.active) return;
+    if (!u.sheetName || !findSheetByNameCompat_(spreadsheet, u.sheetName)) {
+      missingTabs.push({ email: u.email, name: u.name, expectedSheetName: u.sheetName || '(blank)' });
+    }
+  });
+
+  return {
+    detectedTemplate: templateMeta,
+    listsOk: listsOk,
+    listCategories: Object.keys(listsData.lists || {}),
+    employeeSheets: analyzedSheets,
+    missingTabs: missingTabs,
+    financeColumns: templateMeta.financeColumns || [],
+    cacheStats: getCacheStats_()
+  };
+}
+
+function ensureSheetHeaders(sheet, templateMeta, options) {
+  const opts = options || {};
+  const dryRun = opts.dryRun !== false;
+  const headerInfo = normalizeHeaderMap_(sheet);
+  const expected = (templateMeta && templateMeta.headers) || FALLBACK_TEMPLATE_SCHEMA_.row2;
+  const missing = [];
+  const repaired = [];
+  expected.forEach(function(hName, idx) {
+    const clean = String(hName || '').trim();
+    if (!clean) return;
+    const norm = normalizeHeader_(clean);
+    if (!headerInfo.map[norm] && !(headerInfo.row1Map && headerInfo.row1Map[norm])) {
+      const cellVal = headerInfo.headerRow[idx];
+      if (cellVal === '' || cellVal === null || cellVal === undefined) {
+        missing.push({ col: idx + 1, header: clean });
+        if (!dryRun) {
+          sheet.getRange(2, idx + 1).setValue(clean);
+          repaired.push(clean);
+        }
+      }
+    }
+  });
+  return { missing: missing, repaired: repaired };
+}
+
+function ensureDropdowns(sheet, headerMap, listsData, startRow, numRows, options) {
+  return ensureSheetDropdowns_(sheet, headerMap, listsData, startRow || 4, numRows || 497, options);
+}
+
+function ensureFormulas(sheet, templateMeta, options) {
+  return ensureSheetFormulas(sheet, templateMeta, options);
+}

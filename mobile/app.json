@@ -1,0 +1,53 @@
+{
+  "expo": {
+    "name": "SnapNPay",
+    "slug": "snapnpay-mobile",
+    "version": "1.0.0",
+    "scheme": "snapnpay",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "icon": "./assets/brand/icon-1024.png",
+    "splash": {
+      "image": "./assets/brand/splash.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#FFFCF8"
+    },
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "org.godreams.snapnpay",
+      "infoPlist": {
+        "NSCameraUsageDescription": "SnapNPay uses the camera to capture expense receipts and payment screenshots.",
+        "NSPhotoLibraryUsageDescription": "SnapNPay accesses photos so you can attach existing bill images.",
+        "ITSAppUsesNonExemptEncryption": false
+      }
+    },
+    "android": {
+      "package": "org.godreams.snapnpay",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/brand/adaptive-foreground.png",
+        "backgroundColor": "#FFFCF8"
+      },
+      "permissions": [
+        "android.permission.CAMERA",
+        "android.permission.READ_MEDIA_IMAGES",
+        "android.permission.POST_NOTIFICATIONS"
+      ]
+    },
+    "plugins": [
+      "expo-router",
+      "expo-secure-store",
+      "expo-notifications",
+      [
+        "@react-native-google-signin/google-signin",
+        {
+          "iosUrlScheme": "com.googleusercontent.apps.PLACEHOLDER_IOS_CLIENT_ID"
+        }
+      ]
+    ],
+    "extra": {
+      "router": {
+        "origin": false
+      }
+    }
+  }
+}

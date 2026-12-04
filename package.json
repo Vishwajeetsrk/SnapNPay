@@ -1,0 +1,11 @@
+{
+  "name": "snapnpay",
+  "version": "1.0.0",
+  "private": true,
+  "description": "SnapNPay Google Workspace reimbursement application",
+  "scripts": {
+    "lint:syntax": "node scripts/check-syntax.js",
+    "test": "node --test tests/*.test.js",
+    "verify": "npm run lint:syntax && npm test"
+  }
+}

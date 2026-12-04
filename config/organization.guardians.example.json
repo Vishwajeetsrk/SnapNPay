@@ -1,0 +1,20 @@
+{
+  "description": "Optional example organization & integrations configuration for Guardians of Dreams. Import or copy values into SnapNPay_Organization and SnapNPay_Integrations sheets; never hardcode in source code.",
+  "organization": {
+    "organization_name": "Guardians of Dreams",
+    "organization_short_name": "GoD",
+    "organization_tagline": "Internal Expense & Reimbursement Portal",
+    "organization_logo": "",
+    "support_email": "finance@your-company-domain.org",
+    "website_url": "https://godreams.org",
+    "timezone": "Asia/Kolkata",
+    "country": "IN",
+    "currency": "INR",
+    "currency_symbol": "₹",
+    "brand_primary_color": "#347A3D",
+    "brand_primary_dark": "#245F30",
+    "brand_primary_deep": "#174422",
+    "brand_accent_color": "#FF8A45",
+    "brand_surface_color": "#FFFCF8"
+  }
+}

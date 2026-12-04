@@ -1,0 +1,186 @@
+/**
+ * SnapNPay - Server-Side Input & File Validation
+ */
+
+const SIGNATURE_CHECKED_MIMES = [
+  'image/jpeg',
+  'image/png',
+  'image/webp',
+  'application/pdf'
+];
+
+function getActiveListsMap_(ss) {
+  if (typeof getLists === 'function') {
+    return getLists(ss);
+  }
+  const spreadsheet = ss || getMainSpreadsheet_();
+  const sh = spreadsheet.getSheetByName(SHEETS.LISTS);
+  if (!sh || sh.getLastRow() < 2) {
+    throw new Error('SnapNPay_Lists is not configured.');
+  }
+
+  const values = sh.getRange(2, 1, sh.getLastRow() - 1, 4).getValues();
+  const lists = {};
+  const lookup = {};
+
+  values.forEach(function(row) {
+    const field = String(row[0] || '').trim();
+    const val = String(row[1] || '').trim();
+    const active = toBool_(row[2]);
+    if (!field || !val || !active) return;
+
+    if (!lists[field]) lists[field] = [];
+    if (lists[field].indexOf(val) === -1) lists[field].push(val);
+
+    const fKey = field.toLowerCase();
+    if (!lookup[fKey]) lookup[fKey] = {};
+    lookup[fKey][val] = val;
+  });
+
+  return { lists: lists, lookup: lookup };
+}
+
+function assertAllowedFromMap_(lookup, field, rawValue) {
+  const value = String(rawValue || '').trim();
+  const fieldLookup = lookup[String(field || '').trim().toLowerCase()];
+  if (!fieldLookup || !Object.prototype.hasOwnProperty.call(fieldLookup, value)) {
+    throw new Error('Invalid ' + field + ': ' + value);
+  }
+  return fieldLookup[value];
+}
+
+function validateFilePayload_(fileInput, maxFileMb, allowedMimeTypes, label) {
+  if (!fileInput || typeof fileInput !== 'object') {
+    throw new Error(label + ' entry is invalid.');
+  }
+  const name = sanitizeFileName_(fileInput.name || '');
+  if (!fileInput.name || !fileInput.dataUrl) {
+    throw new Error('Every file must include name and content.');
+  }
+
+  const maxBytes = maxFileMb * 1024 * 1024;
+  const estimatedBytes = estimateDataUrlBytes_(fileInput.dataUrl);
+  if (estimatedBytes <= 0) {
+    throw new Error('File "' + name + '" is empty.');
+  }
+  if (estimatedBytes > maxBytes) {
+    throw new Error('File "' + name + '" exceeds the configured ' + maxFileMb + ' MB limit.');
+  }
+
+  const info = extractDataUrlInfo_(fileInput.dataUrl);
+  const bytes = Utilities.base64Decode(info.base64);
+  if (!bytes || bytes.length === 0) {
+    throw new Error('File "' + name + '" decoded to empty content.');
+  }
+  if (bytes.length > maxBytes) {
+    throw new Error('File "' + name + '" exceeds the configured ' + maxFileMb + ' MB limit.');
+  }
+
+  const detectedMime = detectMimeFromBytes_(bytes);
+  const declaredMime = String(info.mimeType || fileInput.mimeType || '').trim().toLowerCase();
+  const effectiveMime = detectedMime || declaredMime;
+
+  if (!effectiveMime) {
+    throw new Error('Unable to verify file type for "' + name + '".');
+  }
+  if (allowedMimeTypes.indexOf(effectiveMime) === -1) {
+    throw new Error('Unsupported file type: ' + effectiveMime);
+  }
+  // Prevent renamed HTML/executable payloads pretending to be a signature-checked image/PDF.
+  if (SIGNATURE_CHECKED_MIMES.indexOf(effectiveMime) !== -1 && detectedMime !== effectiveMime) {
+    throw new Error('File content does not match expected format (' + effectiveMime + ').');
+  }
+
+  return {
+    name: name,
+    mimeType: effectiveMime,
+    bytes: bytes,
+    sizeBytes: bytes.length
+  };
+}
+
+function validateSubmission_(payload, user, runtime, ss) {
+  if (!payload || typeof payload !== 'object') throw new Error('Invalid submission payload.');
+  if (!payload.clientRequestId || !String(payload.clientRequestId).trim()) {
+    throw new Error('Missing clientRequestId.');
+  }
+  if (!payload.date) throw new Error('Date is required.');
+  if (!payload.expenseType) throw new Error('Type of expense is required.');
+  if (!payload.location) throw new Error('Location is required.');
+  if (!payload.expenseDetails || !String(payload.expenseDetails).trim()) {
+    throw new Error('Expense details are required.');
+  }
+  if (payload.amount === undefined || payload.amount === null || payload.amount === '') {
+    throw new Error('Amount is required.');
+  }
+
+  const spreadsheet = ss || getMainSpreadsheet_();
+  const rt = runtime || getRuntimeSettings_(spreadsheet);
+
+  if (!Array.isArray(payload.files) || payload.files.length < 1) {
+    throw new Error('At least one bill file is required.');
+  }
+  if (payload.files.length > rt.app.maxFilesPerSubmission) {
+    throw new Error('At most ' + rt.app.maxFilesPerSubmission + ' bill files are allowed per submission.');
+  }
+
+  if (!user || !user.sheetName || !user.driveFolderId) {
+    throw new Error('User is authorized but SheetName or DriveFolderId is not configured.');
+  }
+
+  const parsedDate = parseLocalDate_(payload.date);
+  if (!rt.app.allowFutureDates) {
+    const todayStr = Utilities.formatDate(new Date(), rt.app.timezone, 'yyyy-MM-dd');
+    if (String(payload.date).trim() > todayStr) {
+      throw new Error('Expense date cannot be in the future.');
+    }
+  }
+
+  const amount = parseMoneyAmount_(payload.amount, rt.app.maxAmountInr);
+  const listsData = getActiveListsMap_(spreadsheet);
+
+  const expenseType = assertAllowedFromMap_(listsData.lookup, 'Type of expense', payload.expenseType);
+  const location = assertAllowedFromMap_(listsData.lookup, 'Location', payload.location);
+
+  const cciName = payload.cciName ? assertAllowedFromMap_(listsData.lookup, 'CCI Name', payload.cciName) : '';
+  if (rt.app.requireCciForTravel && /intercity|intracity|travel/i.test(expenseType) && !cciName) {
+    throw new Error('CCI Name is required for travel expenses.');
+  }
+
+  const modeOfTransport = payload.modeOfTransport
+    ? assertAllowedFromMap_(listsData.lookup, 'Mode of transport', payload.modeOfTransport)
+    : '';
+
+  const rawProject = String(payload.projectAdmin || user.defaultProject || '').trim();
+  let projectAdmin = '';
+  if (rawProject) {
+    projectAdmin = assertAllowedFromMap_(listsData.lookup, 'Project/Admin', rawProject);
+  } else if (rt.app.requireProjectAdmin) {
+    throw new Error('Project / Admin is required.');
+  }
+
+  const validatedFiles = payload.files.map(function(f, idx) {
+    return validateFilePayload_(f, rt.app.maxFileMb, rt.app.allowedMimeTypes, 'Bill #' + (idx + 1));
+  });
+
+  let validatedGpayProof = null;
+  if (payload.gpayProof && payload.gpayProof.dataUrl) {
+    validatedGpayProof = validateFilePayload_(payload.gpayProof, rt.app.maxFileMb, rt.app.allowedMimeTypes, 'GPay proof');
+  }
+
+  return {
+    amount: amount,
+    clientRequestId: String(payload.clientRequestId).trim(),
+    date: String(payload.date).trim(),
+    parsedDate: parsedDate,
+    expenseType: expenseType,
+    location: location,
+    cciName: cciName,
+    modeOfTransport: modeOfTransport,
+    expenseDetails: String(payload.expenseDetails).trim(),
+    comments: String(payload.comments || '').trim(),
+    projectAdmin: projectAdmin,
+    validatedFiles: validatedFiles,
+    validatedGpayProof: validatedGpayProof
+  };
+}

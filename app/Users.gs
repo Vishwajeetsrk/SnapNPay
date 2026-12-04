@@ -1,0 +1,161 @@
+/**
+ * SnapNPay - User Directory & Role Mapping
+ *
+ * Single source of truth: SnapNPay_Users
+ * Header-driven column access prevents breakage if columns are reordered.
+ */
+
+const USER_HEADERS = [
+  'Email',
+  'Name',
+  'SheetName',
+  'DriveFolderId',
+  'Role',
+  'Active',
+  'DefaultProject'
+];
+
+function getUsersSheet_(ss) {
+  const spreadsheet = ss || getMainSpreadsheet_();
+  return spreadsheet.getSheetByName(SHEETS.USERS);
+}
+
+function mapUserRow_(row, hMap) {
+  const col = function(name, fallbackIdx) {
+    const idx = hMap[normalizeHeader_(name)];
+    return idx !== undefined ? row[idx] : row[fallbackIdx];
+  };
+  const email = normalizeEmail_(col('Email', 0));
+  if (!email) return null;
+
+  return {
+    email: email,
+    name: String(col('Name', 1) || '').trim(),
+    sheetName: String(col('SheetName', 2) || '').trim(),
+    driveFolderId: extractDriveId_(col('DriveFolderId', 3) || ''),
+    role: String(col('Role', 4) || 'EMPLOYEE').trim().toUpperCase(),
+    active: toBool_(col('Active', 5)),
+    defaultProject: String(col('DefaultProject', 6) || '').trim()
+  };
+}
+
+function getAllUsers_(ss, forceRefresh) {
+  if (!forceRefresh && !ss && typeof cacheGetJson_ === 'function') {
+    const cached = cacheGetJson_(CACHE_KEYS_.USERS);
+    if (Array.isArray(cached)) return cached;
+  }
+
+  const sh = getUsersSheet_(ss);
+  if (!sh || sh.getLastRow() < 2) return [];
+
+  const lastCol = Math.max(USER_HEADERS.length, sh.getLastColumn());
+  const headers = sh.getRange(1, 1, 1, lastCol).getValues()[0];
+  const hMap = buildHeaderIndexMap_(headers);
+  const rows = sh.getRange(2, 1, sh.getLastRow() - 1, lastCol).getValues();
+
+  const users = [];
+  rows.forEach(function(row, idx) {
+    const mapped = mapUserRow_(row, hMap);
+    if (mapped) {
+      mapped.rowNumber = idx + 2;
+      users.push(mapped);
+    }
+  });
+  if (!ss && typeof cachePutJson_ === 'function') {
+    cachePutJson_(CACHE_KEYS_.USERS, users, 300);
+  }
+  return users;
+}
+
+function getUserRecordByEmail_(email, ss) {
+  const target = normalizeEmail_(email);
+  if (!target) return null;
+  const users = getAllUsers_(ss);
+  for (let i = 0; i < users.length; i++) {
+    if (users[i].email === target) {
+      return users[i];
+    }
+  }
+  return null;
+}
+
+function isAdmin_(user, runtime) {
+  if (!user || !user.active) return false;
+  const roles = runtime && runtime.app && Array.isArray(runtime.app.adminRoles)
+    ? runtime.app.adminRoles
+    : ['ADMIN', 'FINANCE', 'SUPER_ADMIN'];
+  return roles.indexOf(String(user.role || '').toUpperCase()) !== -1;
+}
+
+function upsertUserRecord_(actorEmail, input, ss) {
+  const spreadsheet = ss || getMainSpreadsheet_();
+  const cfg = getConfig_();
+  const sh = getUsersSheet_(spreadsheet);
+  if (!sh) throw new Error('SnapNPay_Users sheet is missing. Run setupSnapNPay() first.');
+
+  const email = normalizeEmail_(input && input.email);
+  if (!email || email.indexOf('@') < 1) throw new Error('Valid user email is required.');
+
+  if (cfg.allowedDomains.length) {
+    const allowed = cfg.allowedDomains.some(function(domain) {
+      return email.endsWith('@' + domain);
+    });
+    if (!allowed) {
+      throw new Error('User email must belong to an allowed organization domain (' + cfg.allowedDomains.join(', ') + ').');
+    }
+  }
+
+  const name = String(input.name || '').trim();
+  const sheetName = String(input.sheetName || '').trim();
+  const driveFolderId = extractDriveId_(input.driveFolderId || '', true);
+  const role = String(input.role || 'EMPLOYEE').trim().toUpperCase();
+  const validRoles = ['EMPLOYEE', 'ADMIN', 'FINANCE', 'SUPER_ADMIN'];
+  if (validRoles.indexOf(role) === -1) {
+    throw new Error('Role must be EMPLOYEE, FINANCE, or ADMIN.');
+  }
+  const active = input.active === undefined ? true : toBool_(input.active);
+  const defaultProject = String(input.defaultProject || '').trim();
+
+  if (!name) throw new Error('User Name is required.');
+
+  return withScriptLock_(function() {
+    const lastCol = Math.max(USER_HEADERS.length, sh.getLastColumn());
+    const headers = sh.getRange(1, 1, 1, lastCol).getValues()[0];
+    const hMap = buildHeaderIndexMap_(headers);
+    const existing = getUserRecordByEmail_(email, spreadsheet);
+
+    const recordByHeader = {
+      email: email,
+      name: name,
+      sheetname: sheetName,
+      drivefolderid: driveFolderId,
+      role: role,
+      active: active,
+      defaultproject: defaultProject
+    };
+
+    if (existing) {
+      Object.keys(recordByHeader).forEach(function(hKey) {
+        const cIdx = hMap[hKey];
+        if (cIdx !== undefined) sh.getRange(existing.rowNumber, cIdx + 1).setValue(recordByHeader[hKey]);
+      });
+      if (typeof cacheRemove_ === 'function') cacheRemove_(CACHE_KEYS_.USERS);
+      if (typeof appendAudit_ === 'function') {
+        appendAudit_('SYSTEM-USER', actorEmail, 'USER_UPDATED', existing.active ? 'ACTIVE' : 'INACTIVE', active ? 'ACTIVE' : 'INACTIVE', email + ' -> ' + sheetName + ' (' + role + ')', spreadsheet);
+      }
+      return { ok: true, action: 'UPDATED', email: email, rowNumber: existing.rowNumber };
+    }
+
+    const row = new Array(lastCol).fill('');
+    Object.keys(recordByHeader).forEach(function(hKey) {
+      const cIdx = hMap[hKey];
+      if (cIdx !== undefined) row[cIdx] = recordByHeader[hKey];
+    });
+    sh.appendRow(row);
+    if (typeof cacheRemove_ === 'function') cacheRemove_(CACHE_KEYS_.USERS);
+    if (typeof appendAudit_ === 'function') {
+      appendAudit_('SYSTEM-USER', actorEmail, 'USER_CREATED', '', active ? 'ACTIVE' : 'INACTIVE', email + ' -> ' + sheetName + ' (' + role + ')', spreadsheet);
+    }
+    return { ok: true, action: 'CREATED', email: email, rowNumber: sh.getLastRow() };
+  });
+}

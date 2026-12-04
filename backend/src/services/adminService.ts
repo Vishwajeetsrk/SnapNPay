@@ -1,0 +1,225 @@
+import { isPrivilegedRole, requireRole } from '../middleware/auth.ts';
+import type { IDataRepository } from '../repositories/types.ts';
+import type { DropdownOption, OrganizationBranding, UserRecord, UserRole } from '../types/domain.ts';
+import { newUuid, normalizeAppName, sanitizeHexColor } from '../utils/crypto.ts';
+import { validateEmail, ValidationError } from './validationService.ts';
+
+export class AdminService {
+  private readonly repo: IDataRepository;
+
+  constructor(repo: IDataRepository) {
+    this.repo = repo;
+  }
+
+  async listUsers(actor: UserRecord): Promise<UserRecord[]> {
+    requireRole(actor, ['ADMIN', 'FINANCE']);
+    return this.repo.listUsers();
+  }
+
+  async saveUser(actor: UserRecord, payload: Record<string, unknown>): Promise<UserRecord> {
+    requireRole(actor, ['ADMIN']);
+    const email = validateEmail(payload.email);
+    const name = String(payload.name ?? '').trim();
+    if (!name) throw new ValidationError('Full name is required.');
+    const roleRaw = String(payload.role || 'EMPLOYEE').trim().toUpperCase();
+    const validRoles: UserRole[] = ['ADMIN', 'FINANCE', 'MANAGER', 'EMPLOYEE', 'VIEWER'];
+    if (!validRoles.includes(roleRaw as UserRole)) {
+      throw new ValidationError(`Invalid role "${roleRaw}".`);
+    }
+
+    const existing = await this.repo.findUserByEmail(email);
+    const saved = await this.repo.upsertUser({
+      userId: existing?.userId || newUuid(),
+      email,
+      name,
+      phone: String(payload.phone ?? existing?.phone ?? ''),
+      role: roleRaw as UserRole,
+      active: payload.active === undefined ? true : Boolean(payload.active),
+      sheetName: String(payload.sheetName ?? existing?.sheetName ?? name).trim(),
+      driveFolderId: String(payload.driveFolderId ?? existing?.driveFolderId ?? '').trim(),
+      defaultProject: String(payload.defaultProject ?? existing?.defaultProject ?? '').trim(),
+      createdAt: existing?.createdAt || new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    });
+    await this.repo.appendAudit({
+      logId: newUuid(),
+      userId: actor.userId,
+      actorEmail: actor.email,
+      action: existing ? 'USER_UPDATED' : 'USER_CREATED',
+      entity: 'USERS',
+      entityId: saved.email,
+      oldStatus: existing?.role || '',
+      newStatus: saved.role,
+      metadata: JSON.stringify({ active: saved.active }),
+      timestamp: new Date().toISOString(),
+    });
+    return saved;
+  }
+
+  async saveDropdownOption(actor: UserRecord, payload: Record<string, unknown>): Promise<DropdownOption> {
+    requireRole(actor, ['ADMIN', 'FINANCE']);
+    const field = String(payload.field || '').trim();
+    const value = String(payload.value || '').trim();
+    if (!field || !value) throw new ValidationError('Field and Value are required.');
+    const now = new Date().toISOString();
+    const list = await this.repo.listDropdowns(true);
+    const maxOrder = list.reduce((m, x) => Math.max(m, x.sortOrder), 0);
+
+    const opt = await this.repo.upsertDropdown({
+      id: String(payload.id || `LST-${Date.now().toString(36).toUpperCase()}`),
+      field,
+      value,
+      displayLabel: String(payload.displayLabel || value).trim(),
+      active: payload.active === undefined ? true : Boolean(payload.active),
+      sortOrder: payload.sortOrder !== undefined ? Number(payload.sortOrder) : maxOrder + 1,
+      source: 'ADMIN',
+      isSystemOption: Boolean(payload.isSystemOption),
+      notes: String(payload.notes || ''),
+      usageCount: 0,
+      createdAt: now,
+      updatedAt: now,
+    });
+    await this.repo.appendAudit({
+      logId: newUuid(),
+      userId: actor.userId,
+      actorEmail: actor.email,
+      action: 'LIST_ITEM_UPSERTED',
+      entity: 'LISTS',
+      entityId: opt.id,
+      oldStatus: '',
+      newStatus: opt.active ? 'ACTIVE' : 'DISABLED',
+      metadata: `${opt.field}=${opt.value}`,
+      timestamp: now,
+    });
+    return opt;
+  }
+
+  async editDropdownOption(actor: UserRecord, id: string, patch: Record<string, unknown>): Promise<DropdownOption> {
+    requireRole(actor, ['ADMIN', 'FINANCE']);
+    const all = await this.repo.listDropdowns(true);
+    const cur = all.find((x) => x.id === id);
+    if (!cur) throw new ValidationError('Dropdown option not found.');
+    const nextVal = patch.value !== undefined ? String(patch.value).trim() : cur.value;
+    if (cur.usageCount > 0 && nextVal !== cur.value && !patch.confirmHistoricalRename) {
+      throw new ValidationError(`Option "${cur.value}" is used by ${cur.usageCount} reimbursements. Disabling is safer than renaming.`);
+    }
+    const updated = await this.repo.editDropdown(id, {
+      field: patch.field !== undefined ? String(patch.field).trim() : cur.field,
+      value: nextVal,
+      displayLabel: patch.displayLabel !== undefined ? String(patch.displayLabel).trim() : cur.displayLabel,
+      active: patch.active !== undefined ? Boolean(patch.active) : cur.active,
+      sortOrder: patch.sortOrder !== undefined ? Number(patch.sortOrder) : cur.sortOrder,
+      notes: patch.notes !== undefined ? String(patch.notes) : cur.notes,
+    });
+    return updated!;
+  }
+
+  async deleteDropdownOption(actor: UserRecord, id: string): Promise<boolean> {
+    requireRole(actor, ['ADMIN']);
+    const all = await this.repo.listDropdowns(true);
+    const cur = all.find((x) => x.id === id);
+    if (!cur) throw new ValidationError('Dropdown option not found.');
+    if (cur.usageCount > 0 || cur.isSystemOption) {
+      throw new ValidationError('Cannot delete used or system option. Disable it instead.');
+    }
+    return this.repo.deleteDropdown(id);
+  }
+
+  async reorderDropdownOption(actor: UserRecord, id: string, direction: 'UP' | 'DOWN'): Promise<boolean> {
+    requireRole(actor, ['ADMIN', 'FINANCE']);
+    if (direction !== 'UP' && direction !== 'DOWN') {
+      throw new ValidationError('Direction must be UP or DOWN.');
+    }
+    return this.repo.reorderDropdown(id, direction);
+  }
+
+  async exportDropdowns(actor: UserRecord, format: 'CSV' | 'JSON') {
+    requireRole(actor, ['ADMIN', 'FINANCE']);
+    const rows = await this.repo.listDropdowns(true);
+    if (format === 'JSON') {
+      return { format: 'JSON', content: JSON.stringify({ count: rows.length, lists: rows }, null, 2) };
+    }
+    const header = 'ID,Field,Value,DisplayLabel,Active,SortOrder,Source,UsageCount';
+    const lines = rows.map((r) => [r.id, r.field, r.value, r.displayLabel, r.active, r.sortOrder, r.source, r.usageCount].join(','));
+    return { format: 'CSV', content: [header, ...lines].join('\n') };
+  }
+
+  async listAudits(actor: UserRecord, page = 1, pageSize = 20, query = '') {
+    requireRole(actor, ['ADMIN', 'FINANCE']);
+    return this.repo.listAudits(page, pageSize, query);
+  }
+
+  async updateBranding(actor: UserRecord, patch: Record<string, unknown>): Promise<OrganizationBranding> {
+    requireRole(actor, ['ADMIN']);
+    const nextPatch: Partial<OrganizationBranding> = {};
+    if (patch.appName !== undefined) {
+      const raw = String(patch.appName).trim();
+      if (raw && /^[\.\-_!?,:;\/\\]+$/.test(raw)) {
+        throw new ValidationError('App Name cannot be punctuation or placeholder.');
+      }
+      nextPatch.appName = normalizeAppName(raw);
+    }
+    if (patch.organizationName !== undefined) nextPatch.organizationName = String(patch.organizationName).trim() || 'Organization';
+    if (patch.shortName !== undefined) nextPatch.shortName = String(patch.shortName).trim() || 'SN';
+    if (patch.tagline !== undefined) nextPatch.tagline = String(patch.tagline).trim() || 'Internal Expense & Reimbursement Portal';
+    if (patch.primaryColor !== undefined) {
+      const c = String(patch.primaryColor).trim();
+      if (c && !/^#[0-9a-fA-F]{6}$/.test(c)) throw new ValidationError('Primary Color must be a 6-digit HEX color.');
+      nextPatch.primaryColor = sanitizeHexColor(c);
+    }
+    if (patch.secondaryColor !== undefined) {
+      const c = String(patch.secondaryColor).trim();
+      if (c && !/^#[0-9a-fA-F]{6}$/.test(c)) throw new ValidationError('Secondary Color must be a 6-digit HEX color.');
+      nextPatch.secondaryColor = sanitizeHexColor(c, '#245F30');
+    }
+    const saved = await this.repo.updateBranding(nextPatch);
+    await this.repo.appendAudit({
+      logId: newUuid(),
+      userId: actor.userId,
+      actorEmail: actor.email,
+      action: 'CONFIG_SAVED',
+      entity: 'BRANDING',
+      entityId: saved.environment,
+      oldStatus: '',
+      newStatus: 'UPDATED',
+      metadata: JSON.stringify(nextPatch),
+      timestamp: new Date().toISOString(),
+    });
+    return saved;
+  }
+
+  async getHealthReport(actor: UserRecord) {
+    requireRole(actor, ['ADMIN', 'FINANCE']);
+    const branding = await this.repo.getBranding();
+    const users = await this.repo.listUsers();
+    const lists = await this.repo.listDropdowns(false);
+    const records = await this.repo.listRecords({ page: 1, pageSize: 100 });
+    return {
+      status: 'PASS',
+      driver: this.repo.driverName,
+      categories: [
+        { name: 'Configuration', status: 'PASS', detail: `App: ${branding.appName} | Env: ${branding.environment}` },
+        { name: 'Data Repository', status: 'PASS', detail: `Driver: ${this.repo.driverName}` },
+        { name: 'Users', status: 'PASS', detail: `${users.filter((u) => u.active).length} active user(s)` },
+        { name: 'Dropdowns', status: lists.length ? 'PASS' : 'WARNING', detail: `${lists.length} active options` },
+        { name: 'Records', status: 'PASS', detail: `${records.total} tracked reimbursement(s)` },
+      ],
+    };
+  }
+
+  async getReportsSummary(actor: UserRecord) {
+    const scope = isPrivilegedRole(actor.role) ? { page: 1, pageSize: 500 } : { userId: actor.userId, page: 1, pageSize: 500 };
+    const { items } = await this.repo.listRecords(scope);
+    const byCategory: Record<string, { count: number; amount: number }> = {};
+    for (const r of items) {
+      if (!byCategory[r.expenseType]) byCategory[r.expenseType] = { count: 0, amount: 0 };
+      byCategory[r.expenseType].count += 1;
+      byCategory[r.expenseType].amount += r.enteredAmount;
+    }
+    return {
+      totalRecords: items.length,
+      totalAmount: items.reduce((s, r) => s + r.enteredAmount, 0),
+      byCategory,
+    };
+  }
+}
