@@ -19,6 +19,7 @@ const CONFIG_KEYS = {
   OCR_MODE: 'OCR_MODE',
   OCR_WEBHOOK_URL: 'OCR_WEBHOOK_URL',
   OCR_API_KEY: 'OCR_API_KEY',
+  GEMINI_API_KEY: 'GEMINI_API_KEY',
   MAX_FILE_MB: 'MAX_FILE_MB',
   APP_VERSION: 'APP_VERSION'
 };
@@ -262,6 +263,7 @@ function getConfig_() {
     ocrMode: String(props.getProperty(CONFIG_KEYS.OCR_MODE) || DEFAULTS.OCR_MODE).trim().toUpperCase(),
     ocrWebhookUrl: String(props.getProperty(CONFIG_KEYS.OCR_WEBHOOK_URL) || '').trim(),
     ocrApiKey: String(props.getProperty(CONFIG_KEYS.OCR_API_KEY) || '').trim(),
+    geminiApiKey: String(props.getProperty(CONFIG_KEYS.GEMINI_API_KEY) || '').trim(),
     maxFileMb: Number(props.getProperty(CONFIG_KEYS.MAX_FILE_MB) || DEFAULTS.MAX_FILE_MB),
     appVersion: String(props.getProperty(CONFIG_KEYS.APP_VERSION) || DEFAULTS.APP_VERSION).trim()
   };
@@ -434,6 +436,13 @@ function getPublicBootstrapConfig_(runtime) {
   };
 }
 
+function maskSecretPreview_(value) {
+  const s = String(value || '').trim();
+  if (!s) return 'NOT_SET';
+  if (s.length <= 4) return 'SET (••••)';
+  return 'SET (••••' + s.slice(-4) + ')';
+}
+
 function getConfigHealthStatus_() {
   const prop = getConfig_();
   return {
@@ -445,6 +454,7 @@ function getConfigHealthStatus_() {
     ocrMode: prop.ocrMode,
     ocrWebhookConfigured: Boolean(prop.ocrWebhookUrl),
     ocrApiKeyConfigured: Boolean(prop.ocrApiKey),
+    geminiApiKeyConfigured: Boolean(prop.geminiApiKey),
     appVersion: prop.appVersion
   };
 }

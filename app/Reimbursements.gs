@@ -1727,7 +1727,8 @@ function getLazyAdminData(section, options) {
       organization: rt.organization,
       integrations: rt.integrations,
       appConfig: readKeyValueSheet_(ss.getSheetByName(SHEETS.CONFIG), DEFAULTS),
-      availableDriveFolders: listAvailableDriveFolders_(rt)
+      availableDriveFolders: listAvailableDriveFolders_(rt),
+      aiOcrStatus: getAdminAiOcrMaskedStatus_(rt)
     };
   }
 
@@ -2738,6 +2739,153 @@ function adminResolveManualAmount(reimbursementId, verifiedBillAmount, notes) {
       ss
     );
     return { ok: true, reimbursementId: reimbursementId, amountCheck: status, difference: diff };
+  });
+}
+
+function getAdminAiOcrMaskedStatus_(rt) {
+  const prop = getConfig_();
+  const mode = String((rt && rt.app && rt.app.ocrMode) || prop.ocrMode || 'MANUAL').toUpperCase();
+  const provider = String((rt && rt.integrations && rt.integrations.ocr_provider_name) || mode).toUpperCase();
+  return {
+    ocrMode: mode,
+    providerName: provider,
+    geminiKeyStatus: maskSecretPreview_(prop.geminiApiKey),
+    ocrApiKeyStatus: maskSecretPreview_(prop.ocrApiKey),
+    webhookConfigured: Boolean(prop.ocrWebhookUrl),
+    webhookUrl: prop.ocrWebhookUrl || ''
+  };
+}
+
+function adminSaveAiOcrSettings(payload) {
+  const auth = requireAdmin_();
+  const ss = auth.spreadsheet;
+  const p = payload || {};
+  const allowedModes = { MANUAL: true, GEMINI_FREE: true, OCR_SPACE_FREE: true, WEBHOOK: true, OFF: true };
+  const rawMode = String(p.ocrMode || p.providerName || 'MANUAL').trim().toUpperCase();
+  const mode = allowedModes[rawMode] ? rawMode : 'MANUAL';
+
+  setConfigProperty_(CONFIG_KEYS.OCR_MODE, mode);
+  if (p.geminiApiKey && String(p.geminiApiKey).trim()) {
+    setConfigProperty_(CONFIG_KEYS.GEMINI_API_KEY, String(p.geminiApiKey).trim());
+  }
+  if (p.ocrApiKey && String(p.ocrApiKey).trim()) {
+    setConfigProperty_(CONFIG_KEYS.OCR_API_KEY, String(p.ocrApiKey).trim());
+  }
+  if (p.webhookUrl !== undefined) {
+    const cleanUrl = String(p.webhookUrl || '').trim();
+    if (cleanUrl && !/^https:\/\//i.test(cleanUrl)) {
+      throw new Error('OCR Webhook URL must start with https://');
+    }
+    setConfigProperty_(CONFIG_KEYS.OCR_WEBHOOK_URL, cleanUrl);
+  }
+
+  saveConfigSectionsBatched_(auth, {
+    config: { OCR_MODE: mode },
+    integrations: { ocr_provider_name: mode }
+  });
+  const rtFresh = getRuntimeSettings_(ss, true);
+  appendAudit_(
+    'SYSTEM-AI',
+    auth.user.email,
+    'AI_OCR_CONFIG_UPDATED',
+    '',
+    mode,
+    'Saved AI/OCR mode=' + mode + ' (keys masked in Script Properties)',
+    ss
+  );
+  return {
+    ok: true,
+    aiOcrStatus: getAdminAiOcrMaskedStatus_(rtFresh)
+  };
+}
+
+function adminTestAiOcr() {
+  const auth = requireAdmin_();
+  return testAiOcrConnection_(getConfig_(), auth.runtime);
+}
+
+function adminRunAiCheck(reimbursementId) {
+  const auth = requireAdmin_();
+  const ss = auth.spreadsheet;
+  const rt = auth.runtime;
+  const cfg = getConfig_();
+
+  return withScriptLock_(function() {
+    const rec = findRegistryById_(reimbursementId, ss);
+    if (!rec) throw new Error('Reimbursement ID not found.');
+
+    const billIds = String(rec.driveFileId || '').split(',').map(function(s) { return s.trim(); }).filter(Boolean);
+    const billUrls = String(rec.driveUrl || '').split('\n').filter(Boolean);
+    if (!billIds.length) {
+      throw new Error('No uploaded Drive bill file ID is linked to ' + reimbursementId + '.');
+    }
+
+    let targetMode = String((rt.app && rt.app.ocrMode) || cfg.ocrMode || 'MANUAL').toUpperCase();
+    if (targetMode === 'MANUAL' || targetMode === 'OFF' || targetMode === 'DISABLED') {
+      if (cfg.geminiApiKey) targetMode = 'GEMINI_FREE';
+      else if (cfg.ocrApiKey && cfg.ocrWebhookUrl) targetMode = 'WEBHOOK';
+      else if (cfg.ocrApiKey) targetMode = 'OCR_SPACE_FREE';
+      else if (cfg.ocrWebhookUrl) targetMode = 'WEBHOOK';
+      else throw new Error('No AI / OCR API key is configured yet. Open Organization & Rules -> System & AI Speed Controls to add a free Gemini or OCR.space API key.');
+    }
+
+    const amountResult = checkBillAmount_(
+      rec.enteredAmount,
+      billIds.map(function(id, idx) { return { id: id, url: billUrls[idx] || '', name: 'bill_' + (idx + 1) }; }),
+      rt,
+      targetMode
+    );
+
+    const patch = {
+      OCRAmount: amountResult.billAmount === null ? '' : amountResult.billAmount,
+      Difference: amountResult.difference === null ? '' : amountResult.difference,
+      AmountCheck: amountResult.status || 'PENDING',
+      OCRProvider: amountResult.provider || targetMode,
+      OCRConfidence: amountResult.confidence === null || amountResult.confidence === undefined ? '' : amountResult.confidence
+    };
+    updateRegistryById_(reimbursementId, patch, ss);
+    appendAudit_(
+      reimbursementId,
+      auth.user.email,
+      'AI_OCR_CHECKED',
+      rec.amountCheck || 'PENDING',
+      amountResult.status || 'PENDING',
+      'Provider=' + (amountResult.provider || targetMode) +
+        (amountResult.billAmount !== null ? ', Bill=' + amountResult.billAmount : '') +
+        (amountResult.errorDetail ? ' (' + amountResult.errorDetail + ')' : ''),
+      ss
+    );
+    return {
+      ok: true,
+      reimbursementId: reimbursementId,
+      amountResult: amountResult
+    };
+  });
+}
+
+function adminPreviewRegistryArchive(beforeDateIso) {
+  const auth = requireAdmin_();
+  return archiveRegistryRowsBeforeDate_(auth.spreadsheet, beforeDateIso, auth.user.email, true);
+}
+
+function adminArchiveRegistryRows(beforeDateIso) {
+  const auth = requireAdmin_();
+  const ss = auth.spreadsheet;
+  return withScriptLock_(function() {
+    const res = archiveRegistryRowsBeforeDate_(ss, beforeDateIso, auth.user.email, false);
+    if (res.archivedCount > 0) {
+      appendAudit_(
+        'SYSTEM-ARCHIVE',
+        auth.user.email,
+        'REGISTRY_ARCHIVED',
+        String(res.totalRegistryRows),
+        String(res.remainingRowsAfter),
+        'Archived ' + res.archivedCount + ' SYNCED row(s) before ' + res.beforeDate + ' to ' + res.archiveSheetName,
+        ss
+      );
+      if (typeof invalidateAllSnapNPayCaches_ === 'function') invalidateAllSnapNPayCaches_();
+    }
+    return res;
   });
 }
 

@@ -854,3 +854,83 @@ function verifyRegistryAgainstSheets(ss) {
     checkedSyncedCount: syncedWithRow.length
   };
 }
+
+function archiveRegistryRowsBeforeDate_(ss, beforeDateIso, actorEmail, dryRun) {
+  const spreadsheet = ss || getMainSpreadsheet_();
+  const cutoff = String(beforeDateIso || '').trim().slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(cutoff)) {
+    throw new Error('Archive cutoff date must be YYYY-MM-DD (e.g., 2026-04-01).');
+  }
+  const regSh = spreadsheet.getSheetByName(SHEETS.REGISTRY);
+  if (!regSh || regSh.getLastRow() < 2) {
+    return {
+      ok: true,
+      dryRun: Boolean(dryRun),
+      beforeDate: cutoff,
+      eligibleCount: 0,
+      archivedCount: 0,
+      totalRegistryRows: 0,
+      remainingRowsAfter: 0
+    };
+  }
+
+  const reg = getRegistrySheetAndHeaders_(spreadsheet);
+  const allValues = regSh.getRange(2, 1, regSh.getLastRow() - 1, reg.lastCol).getValues();
+  const eligibleIndices = [];
+  const eligibleRows = [];
+
+  allValues.forEach(function(rowVals, idx) {
+    const rec = rowToRegistryRecord_(rowVals, reg.hMap, idx + 2);
+    if (!rec.reimbursementId) return;
+    if (String(rec.status || '').toUpperCase() !== 'SYNCED') return;
+    const recDateRaw = rec.expenseDate instanceof Date
+      ? Utilities.formatDate(rec.expenseDate, 'Asia/Kolkata', 'yyyy-MM-dd')
+      : String(rec.expenseDate || rec.createdAt || '').trim().slice(0, 10);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(recDateRaw) && recDateRaw < cutoff) {
+      eligibleIndices.push(idx + 2);
+      eligibleRows.push(rowVals);
+    }
+  });
+
+  if (dryRun || !eligibleRows.length) {
+    return {
+      ok: true,
+      dryRun: Boolean(dryRun),
+      beforeDate: cutoff,
+      eligibleCount: eligibleRows.length,
+      archivedCount: 0,
+      totalRegistryRows: allValues.length,
+      remainingRowsAfter: allValues.length - eligibleRows.length
+    };
+  }
+
+  const archSheetName = 'SnapNPay_Registry_Archive';
+  let archSh = spreadsheet.getSheetByName(archSheetName);
+  const archHeaders = reg.headers.concat(['ArchivedAt', 'ArchivedBy']);
+  if (!archSh) {
+    archSh = spreadsheet.insertSheet(archSheetName);
+    archSh.getRange(1, 1, 1, archHeaders.length).setValues([archHeaders]);
+  }
+  const archivedAt = nowIso_();
+  const archPayloads = eligibleRows.map(function(rowVals) {
+    return rowVals.slice(0, reg.lastCol).concat([archivedAt, actorEmail || 'ADMIN']);
+  });
+  const startRow = archSh.getLastRow() + 1;
+  archSh.getRange(startRow, 1, archPayloads.length, archHeaders.length).setValues(archPayloads);
+
+  // Delete bottom-up so remaining row numbers stay consistent during removal.
+  for (let i = eligibleIndices.length - 1; i >= 0; i--) {
+    regSh.deleteRow(eligibleIndices[i]);
+  }
+
+  return {
+    ok: true,
+    dryRun: false,
+    archiveSheetName: archSheetName,
+    beforeDate: cutoff,
+    eligibleCount: eligibleRows.length,
+    archivedCount: archPayloads.length,
+    totalRegistryRows: allValues.length,
+    remainingRowsAfter: Math.max(0, allValues.length - eligibleRows.length)
+  };
+}

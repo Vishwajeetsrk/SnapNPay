@@ -2014,14 +2014,19 @@
           </details>
 
           <details class="sec-acc">
-            <summary>System</summary>
+            <summary>System, Free AI API &amp; Speed Controls</summary>
+            <div class="alert-card info" style="display:block;font-size:12.5px;line-height:1.5;margin-bottom:12px">
+              <strong>Speed &amp; Free AI Tip:</strong> Keep OCR Mode on <strong>Manual (Fast Submit + Async AI)</strong> for instant 0 ms employee submissions, then add a <strong>free Google Gemini API key</strong> (<a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">aistudio.google.com</a>) or <strong>OCR.space free key</strong> (<a href="https://ocr.space/ocrapi" target="_blank" rel="noopener noreferrer">ocr.space</a>) below to run 1-click AI receipt checks in <em>Entries &amp; Audit</em>. Keys stay safely in Apps Script Properties.
+            </div>
             <div class="grid-2">
               <div class="field">
-                <label for="int_ocr_provider_name">OCR Provider</label>
+                <label for="int_ocr_provider_name">OCR / AI Mode</label>
                 <select id="int_ocr_provider_name">
-                  <option value="MANUAL">Manual Review</option>
-                  <option value="WEBHOOK">Automated Webhook OCR</option>
-                  <option value="OFF">Disabled</option>
+                  <option value="MANUAL">MANUAL — Fastest Submit + On-Demand AI Check</option>
+                  <option value="GEMINI_FREE">GEMINI_FREE — Auto Gemini Vision AI (Free Tier)</option>
+                  <option value="OCR_SPACE_FREE">OCR_SPACE_FREE — OCR.space Free API (25k/mo)</option>
+                  <option value="WEBHOOK">WEBHOOK — Custom HTTPS OCR Endpoint</option>
+                  <option value="OFF">OFF — Disabled</option>
                 </select>
               </div>
               <div class="field">
@@ -2031,9 +2036,39 @@
                   <option value="TRUE">Paused (Maintenance)</option>
                 </select>
               </div>
+              <div class="field">
+                <label for="ai_api_key">Free AI / OCR API Key <span id="ai_keyStatusBadge" class="badge badge-neutral">NOT_SET</span></label>
+                <input id="ai_api_key" type="password" autocomplete="off" placeholder="Paste Gemini or OCR.space API key (leave blank to keep current)">
+              </div>
+              <div class="field">
+                <label for="ai_webhook_url">Custom OCR Webhook URL <span class="opt">(only for WEBHOOK mode)</span></label>
+                <input id="ai_webhook_url" placeholder="https://...">
+              </div>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px">
+              <button id="saveAiCfgBtn" type="button" class="btn-secondary">Save AI &amp; Key</button>
+              <button id="testAiCfgBtn" type="button" class="btn-secondary">Test AI Connection</button>
             </div>
             <div class="field"><label for="env_maintenance_message">Maintenance Message</label><input
                 id="env_maintenance_message"></div>
+          </details>
+
+          <details class="sec-acc">
+            <summary>Annual Registry Archive (Keep Sheets Fast)</summary>
+            <div class="muted" style="margin-bottom:10px;line-height:1.45">
+              Archive completed <strong>SYNCED</strong> rows before a financial-year cutoff date into <code>SnapNPay_Registry_Archive</code> so active dashboard loads &amp; pagination stay fast. Unsynced or failed rows are never touched.
+            </div>
+            <div class="grid-2" style="align-items:end">
+              <div class="field" style="margin:0">
+                <label for="arch_beforeDate">Archive Synced Entries Before Date</label>
+                <input id="arch_beforeDate" type="date" value="2026-04-01">
+              </div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap">
+                <button id="previewArchiveBtn" type="button" class="btn-secondary">Preview Archive</button>
+                <button id="runArchiveBtn" type="button" class="btn-warn">Archive Synced Rows</button>
+              </div>
+            </div>
+            <div id="archiveStatusHint" class="field-hint" style="margin-top:8px"></div>
           </details>
 
           <div style="display:flex;gap:10px;flex-wrap:wrap">
@@ -2154,6 +2189,9 @@
         <!-- 6. System Health & Error Center -->
         <div id="admHealthPanel" class="admin-panel hidden">
           <div id="healthSummaryCards" class="kpi-grid"></div>
+          <div class="alert-card info" style="display:block;font-size:12.5px;line-height:1.5;margin-bottom:12px">
+            <strong>Performance &amp; Mobile Architecture Controls:</strong> Use <strong>Run Health Check</strong> below for instant day-to-day checks; reserve <strong>Analyze Workbook</strong> for schema/formula audits after editing employee tabs. Keep old FY rows trimmed via <em>Organization &amp; Rules → Annual Registry Archive</em>. For mobile speed on any network, deploy <code>backend/</code> with <code>STORAGE_DRIVER=postgres</code> on Cloud Run / Railway and configure Expo <code>updates</code> in <code>mobile/app.config.js</code> for instant OTA patches.
+          </div>
           <div class="section-card">
             <div class="section-head">
               <span class="section-title">12-Category System Health</span>
@@ -4260,6 +4298,23 @@
       if (roleHint) roleHint.textContent = envName === 'PRODUCTION' ? '(Organization Support Email)' : '(Developer Support Email)';
       document.getElementById('env_maintenance_mode').value = String(Boolean(env.maintenanceMode)).toUpperCase();
       document.getElementById('env_maintenance_message').value = env.maintenanceMessage || '';
+
+      const ai = data.aiOcrStatus || {};
+      if (ai.ocrMode) setSelectValueSafely('int_ocr_provider_name', ai.ocrMode);
+      const keyBadge = document.getElementById('ai_keyStatusBadge');
+      if (keyBadge) {
+        const effMode = String(ai.ocrMode || 'MANUAL').toUpperCase();
+        const keyTxt = effMode === 'OCR_SPACE_FREE'
+          ? (ai.ocrApiKeyStatus || 'NOT_SET')
+          : (ai.geminiKeyStatus && ai.geminiKeyStatus !== 'NOT_SET' ? 'Gemini: ' + ai.geminiKeyStatus : (ai.ocrApiKeyStatus && ai.ocrApiKeyStatus !== 'NOT_SET' ? 'OCR Key: ' + ai.ocrApiKeyStatus : 'NOT_SET'));
+        keyBadge.textContent = keyTxt;
+        keyBadge.className = 'badge ' + (keyTxt === 'NOT_SET' ? 'badge-neutral' : 'badge-ok');
+      }
+      const keyInput = document.getElementById('ai_api_key');
+      if (keyInput) keyInput.value = '';
+      const whInput = document.getElementById('ai_webhook_url');
+      if (whInput) whInput.value = ai.webhookUrl || '';
+
       updateBrandingPreviewCard();
     }
 
@@ -4485,6 +4540,23 @@
             aw.appendChild(rb);
           }
           if (item.amountCheck === 'PENDING' || item.amountCheck === 'UNREADABLE') {
+            const aiBtn = document.createElement('button'); aiBtn.type = 'button'; aiBtn.className = 'btn-secondary'; aiBtn.textContent = 'AI Check';
+            aiBtn.addEventListener('click', () => {
+              aiBtn.disabled = true; aiBtn.textContent = 'Checking…';
+              google.script.run
+                .withSuccessHandler(res => {
+                  const ar = (res && res.amountResult) || {};
+                  Toast.show(ar.status === 'MATCH' ? 'success' : 'info', 'AI Check: ' + (ar.status || 'PENDING') + (ar.billAmount !== null && ar.billAmount !== undefined ? ' (Bill ' + ar.billAmount + ')' : ''));
+                  loadAdminSection('ENTRIES');
+                })
+                .withFailureHandler(e => {
+                  aiBtn.disabled = false; aiBtn.textContent = 'AI Check';
+                  Toast.show('error', (e && e.message) ? e.message : String(e));
+                })
+                .adminRunAiCheck(item.reimbursementId);
+            });
+            aw.appendChild(aiBtn);
+
             const vb = document.createElement('button'); vb.type = 'button'; vb.className = 'btn-secondary'; vb.textContent = 'Verify';
             vb.addEventListener('click', () => {
               verifyTargetReimbursementId = item.reimbursementId;
@@ -5199,6 +5271,91 @@
           { label: 'Retry Save', onClick: () => btn.click() }
         ]);
       }).adminSavePolicyBundle({ config: cfgEntries, integrations: intEntries, environment: envEntries });
+    });
+
+    document.getElementById('saveAiCfgBtn').addEventListener('click', () => {
+      const btn = document.getElementById('saveAiCfgBtn');
+      const mode = document.getElementById('int_ocr_provider_name').value;
+      const rawKey = document.getElementById('ai_api_key').value.trim();
+      const webhookUrl = document.getElementById('ai_webhook_url').value.trim();
+      const payload = { ocrMode: mode, providerName: mode, webhookUrl: webhookUrl };
+      if (rawKey) {
+        if (mode === 'OCR_SPACE_FREE' || mode === 'WEBHOOK') payload.ocrApiKey = rawKey;
+        else payload.geminiApiKey = rawKey;
+      }
+      setAdminConfigSaveBusy(btn, true, 'Saving AI…');
+      google.script.run
+        .withSuccessHandler(res => {
+          setAdminConfigSaveBusy(btn, false);
+          Toast.show('success', 'AI / OCR settings saved securely.');
+          if (res && res.aiOcrStatus) {
+            hydrateOrgPanel({
+              organization: adminSectionsCache.ORG ? adminSectionsCache.ORG.organization : {},
+              integrations: Object.assign({}, adminSectionsCache.ORG ? adminSectionsCache.ORG.integrations : {}, { ocr_provider_name: res.aiOcrStatus.ocrMode }),
+              appConfig: adminSectionsCache.ORG ? adminSectionsCache.ORG.appConfig : {},
+              environment: adminSectionsCache.ORG ? adminSectionsCache.ORG.environment : {},
+              availableDriveFolders: adminSectionsCache.ORG ? adminSectionsCache.ORG.availableDriveFolders : [],
+              aiOcrStatus: res.aiOcrStatus
+            });
+          }
+        })
+        .withFailureHandler(err => {
+          setAdminConfigSaveBusy(btn, false);
+          Toast.show('error', err && err.message ? err.message : String(err));
+        })
+        .adminSaveAiOcrSettings(payload);
+    });
+
+    document.getElementById('testAiCfgBtn').addEventListener('click', () => {
+      const btn = document.getElementById('testAiCfgBtn');
+      btn.disabled = true; btn.textContent = 'Testing…';
+      google.script.run
+        .withSuccessHandler(res => {
+          btn.disabled = false; btn.textContent = 'Test AI Connection';
+          Toast.show(res && res.ok ? 'success' : 'warn', (res && res.provider ? res.provider + ': ' : '') + (res && res.detail ? res.detail : 'Done'));
+        })
+        .withFailureHandler(err => {
+          btn.disabled = false; btn.textContent = 'Test AI Connection';
+          Toast.show('error', err && err.message ? err.message : String(err));
+        })
+        .adminTestAiOcr();
+    });
+
+    document.getElementById('previewArchiveBtn').addEventListener('click', () => {
+      const dt = document.getElementById('arch_beforeDate').value;
+      const hint = document.getElementById('archiveStatusHint');
+      hint.textContent = 'Scanning eligible synced rows…';
+      google.script.run
+        .withSuccessHandler(res => {
+          hint.textContent = 'Eligible SYNCED rows before ' + res.beforeDate + ': ' + res.eligibleCount + ' of ' + res.totalRegistryRows + ' (Active rows left after archive: ' + res.remainingRowsAfter + ').';
+        })
+        .withFailureHandler(err => { hint.textContent = err && err.message ? err.message : String(err); })
+        .adminPreviewRegistryArchive(dt);
+    });
+
+    document.getElementById('runArchiveBtn').addEventListener('click', async () => {
+      const dt = document.getElementById('arch_beforeDate').value;
+      const ok = await ConfirmDialog.ask({
+        title: 'Archive Old Synced Rows?',
+        message: 'Move all completed SYNCED rows dated before ' + dt + ' into SnapNPay_Registry_Archive? Pending/failed rows stay active.',
+        confirmText: 'Archive Now',
+        danger: false
+      });
+      if (!ok) return;
+      const btn = document.getElementById('runArchiveBtn');
+      const hint = document.getElementById('archiveStatusHint');
+      btn.disabled = true; btn.textContent = 'Archiving…';
+      google.script.run
+        .withSuccessHandler(res => {
+          btn.disabled = false; btn.textContent = 'Archive Synced Rows';
+          Toast.show('success', 'Archived ' + (res.archivedCount || 0) + ' row(s).');
+          hint.textContent = 'Archived ' + (res.archivedCount || 0) + ' row(s) into SnapNPay_Registry_Archive. Active rows remaining: ' + (res.remainingRowsAfter || 0) + '.';
+        })
+        .withFailureHandler(err => {
+          btn.disabled = false; btn.textContent = 'Archive Synced Rows';
+          Toast.show('error', err && err.message ? err.message : String(err));
+        })
+        .adminArchiveRegistryRows(dt);
     });
 
     ['tpl_subject', 'tpl_body'].forEach(id => document.getElementById(id).addEventListener('focus', e => { activeTplInput = e.target; }));

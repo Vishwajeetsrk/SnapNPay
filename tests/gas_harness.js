@@ -339,6 +339,7 @@ function createGasHarness(options = {}) {
           getName() { return this.name; },
           isTrashed() { return Boolean(this.trashed); },
           getSize() { return Array.isArray(this.bytes) ? this.bytes.length : String(this.bytes || '').length; },
+          getBlob() { return blob; },
           getParents() {
             const pList = driveFolders.has(this.folderId) ? [driveFolders.get(this.folderId)] : [];
             let idx = 0;
@@ -514,6 +515,10 @@ function createGasHarness(options = {}) {
         const buf = Buffer.from(String(b64 || ''), 'base64');
         // Return signed int8 array matching Apps Script Utilities.base64Decode behavior!
         return Array.from(buf, b => (b > 127 ? b - 256 : b));
+      },
+      base64Encode(bytes) {
+        const arr = Array.isArray(bytes) ? bytes.map(b => (b < 0 ? b + 256 : b)) : Buffer.from(String(bytes || ''), 'utf8');
+        return Buffer.from(arr).toString('base64');
       },
       computeHmacSha256Signature(value, key) {
         const raw = crypto.createHmac('sha256', String(key || '')).update(String(value || ''), 'utf8').digest();

@@ -1776,3 +1776,74 @@ test('55. adminAutoFixSubmissionIssue fixes duplicate Row mapping and retries fa
   assert.equal(autoRes.retried[0].status, 'SYNCED');
   assert.equal(h.api.verifyRegistryAgainstSheets(h.mainSs).ok, true);
 });
+
+test('56. Admin AI controls support free Gemini API key (masked), async adminRunAiCheck under MANUAL mode, and safe annual Registry archival', () => {
+  const h = setupStandardEnvironment();
+  h.state.ocrHandler = (url) => {
+    assert.match(String(url), /generativelanguage\.googleapis\.com/);
+    return {
+      getResponseCode() { return 200; },
+      getContentText() {
+        return JSON.stringify({
+          candidates: [{ content: { parts: [{ text: JSON.stringify({ amount: 450, confidence: 0.96 }) }] } }]
+        });
+      }
+    };
+  };
+
+  // Admin saves Gemini API key while keeping OCR_MODE=MANUAL for fast everyday submissions
+  h.setActiveUser('admin@example.org');
+  const aiSaved = h.api.adminSaveAiOcrSettings({
+    ocrMode: 'MANUAL',
+    geminiApiKey: 'AIzaTestFakeKey9999'
+  });
+  assert.equal(aiSaved.ok, true);
+  assert.equal(aiSaved.aiOcrStatus.ocrMode, 'MANUAL');
+  assert.equal(aiSaved.aiOcrStatus.geminiKeyStatus, 'SET (••••9999)');
+
+  // Never leak plaintext key via getLazyAdminData or getAppBootstrap
+  const orgSection = h.api.getLazyAdminData('ORG');
+  assert.equal(JSON.stringify(orgSection).includes('AIzaTestFakeKey9999'), false);
+  const boot = h.api.getAppBootstrap();
+  assert.equal(JSON.stringify(boot).includes('AIzaTestFakeKey9999'), false);
+
+  // Employee submits in fast MANUAL mode (stays PENDING, 0 AI calls)
+  h.setActiveUser('alice@example.org');
+  const sub = h.api.submitReimbursement(validPayload({ clientRequestId: 'REQ-ASYNC-AI-1', amount: 450 }));
+  assert.equal(sub.ok, true);
+  assert.equal(sub.amountCheck.status, 'PENDING');
+
+  // Admin runs async AI Check using free Gemini API key
+  h.setActiveUser('admin@example.org');
+  const aiRes = h.api.adminRunAiCheck(sub.reimbursementId);
+  assert.equal(aiRes.ok, true);
+  assert.equal(aiRes.amountResult.status, 'MATCH');
+  assert.equal(aiRes.amountResult.provider, 'GEMINI_FREE');
+  assert.equal(aiRes.amountResult.billAmount, 450);
+
+  // Annual archive moves ONLY old SYNCED rows, preserving active/failed rows
+  const regSh = h.mainSs.getSheetByName('SnapNPay_Registry');
+  const oldSynced = new Array(33).fill('');
+  oldSynced[0] = 'RNP-20250501-OLD1';
+  oldSynced[2] = 'alice@example.org';
+  oldSynced[9] = '2025-05-01';
+  oldSynced[23] = 'SYNCED';
+  regSh.appendRow(oldSynced);
+
+  const oldFailed = new Array(33).fill('');
+  oldFailed[0] = 'RNP-20250501-FAIL1';
+  oldFailed[2] = 'alice@example.org';
+  oldFailed[9] = '2025-05-01';
+  oldFailed[23] = 'FAILED_RETRYABLE';
+  regSh.appendRow(oldFailed);
+
+  const preview = h.api.adminPreviewRegistryArchive('2026-04-01');
+  assert.equal(preview.eligibleCount, 1);
+
+  const arch = h.api.adminArchiveRegistryRows('2026-04-01');
+  assert.equal(arch.ok, true);
+  assert.equal(arch.archivedCount, 1);
+  assert.ok(h.mainSs.getSheetByName('SnapNPay_Registry_Archive'));
+  assert.equal(h.api.findRegistryById_('RNP-20250501-OLD1', h.mainSs), null);
+  assert.ok(h.api.findRegistryById_('RNP-20250501-FAIL1', h.mainSs), 'Unsynced rows must never be archived');
+});
