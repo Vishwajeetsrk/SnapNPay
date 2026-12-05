@@ -9,6 +9,7 @@ export interface BackendEnv {
   googleClientId: string;
   dbDriver: DbDriver;
   appsScriptBridgeUrl: string;
+  bridgeServiceActorEmail: string;
   googleSpreadsheetId: string;
   googleRootDriveFolderId: string;
   databaseUrl: string;
@@ -91,6 +92,7 @@ export function loadEnv(): BackendEnv {
     googleClientId: process.env.GOOGLE_CLIENT_ID || '',
     dbDriver,
     appsScriptBridgeUrl: process.env.APPS_SCRIPT_BRIDGE_URL || '',
+    bridgeServiceActorEmail: (process.env.BRIDGE_SERVICE_ACTOR_EMAIL || '').trim().toLowerCase(),
     googleSpreadsheetId: process.env.GOOGLE_SPREADSHEET_ID || '',
     googleRootDriveFolderId: process.env.GOOGLE_ROOT_DRIVE_FOLDER_ID || '',
     databaseUrl: process.env.DATABASE_URL || '',

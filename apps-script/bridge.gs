@@ -120,6 +120,7 @@ function doPost(e) {
   try {
     const rawBody = (e && e.postData && e.postData.contents) ? String(e.postData.contents) : '{}';
     const body = JSON.parse(rawBody);
+
     const expectedSecret = PropertiesService.getScriptProperties().getProperty('BRIDGE_SHARED_SECRET') || '';
     verifyBridgeSignature_(body, expectedSecret);
 
@@ -130,6 +131,26 @@ function doPost(e) {
 
     if (action === 'ping') {
       return bridgeJsonResponse_({ ok: true, data: { service: 'snapnpay-apps-script-bridge', env: runtime.environment.environment } });
+    }
+
+    // Signed service lookup used by the Node backend to resolve the Google
+    // sign-in email against SnapNPay_Users. HMAC already proves the caller.
+    if (action === 'resolveUser') {
+      const lookupEmail = normalizeEmail_(payload.email || '');
+      if (!lookupEmail) throw new Error('SNP-AUTH-001: Missing email.');
+      const lookupUser = getUserRecordByEmail_(lookupEmail, ss);
+      if (!lookupUser) return bridgeJsonResponse_({ ok: true, data: null });
+      return bridgeJsonResponse_({
+        ok: true,
+        data: Object.assign({}, lookupUser, {
+          sheetUrl: lookupUser.sheetName && typeof buildEmployeeSheetRowUrl_ === 'function'
+            ? buildEmployeeSheetRowUrl_(ss, lookupUser.sheetName, 0)
+            : '',
+          driveFolderUrl: lookupUser.driveFolderId && typeof buildDriveFolderUrl_ === 'function'
+            ? buildDriveFolderUrl_(lookupUser.driveFolderId)
+            : ''
+        })
+      });
     }
 
     const actor = resolveBridgeActor_(body.actorEmail, runtime, ss);

@@ -7,7 +7,7 @@ import type { IDataRepository } from './types.ts';
 
 export function createRepository(env: BackendEnv): IDataRepository {
   if (env.dbDriver === 'apps_script' && env.appsScriptBridgeUrl) {
-    return new AppsScriptBridgeRepository(env.appsScriptBridgeUrl, env.bridgeSharedSecret);
+    return new AppsScriptBridgeRepository(env.appsScriptBridgeUrl, env.bridgeSharedSecret, env.bridgeServiceActorEmail);
   }
   if (env.dbDriver === 'google_workspace' && env.googleSpreadsheetId) {
     return new GoogleWorkspaceRepository(env.googleSpreadsheetId, env.googleRootDriveFolderId);
