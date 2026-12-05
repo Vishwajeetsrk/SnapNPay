@@ -38,10 +38,21 @@ test('Backend API: Auth, RBAC isolation, Idempotent Submit, File Magic-Bytes, Pa
 
   const healthRes = await apiJson(baseUrl, '/health');
   assert.equal(healthRes.status, 200);
+  const deepHealthRes = await apiJson(baseUrl, '/health?deep=1');
+  assert.equal(deepHealthRes.status, 200);
+
+  // Both the root and /api are public service indexes; non-API paths are real 404s.
+  const apiIndexRes = await apiJson(baseUrl, '/api');
+  assert.equal(apiIndexRes.status, 200);
+  assert.equal(apiIndexRes.json.service, 'snapnpay-backend');
+  const faviconRes = await apiJson(baseUrl, '/favicon.ico');
+  assert.equal(faviconRes.status, 404);
+  assert.equal(faviconRes.json.errorCode, 'SNP-NOT-FOUND');
 
   const noAuthRes = await apiJson(baseUrl, '/api/bootstrap');
   assert.equal(noAuthRes.status, 401);
   assert.equal(noAuthRes.json.errorCode, 'SNP-AUTH-001');
+  assert.ok(noAuthRes.json.hint);
 
   const badJsonRes = await fetch(`${baseUrl}/api/auth/login`, {
     method: 'POST',

@@ -66,22 +66,48 @@ export function createAppServer(
     const method = req.method || 'GET';
 
     try {
-      // Health probe (public)
+      // Health probe (public). ?deep=1 also verifies the signed Apps Script bridge.
       if (method === 'GET' && path === '/health') {
-        sendJson(res, 200, { ok: true, service: 'snapnpay-backend', driver: repo.driverName, environment: env.environment });
+        const deep = url.searchParams.get('deep') === '1';
+        let bridge: Record<string, unknown> | undefined;
+        if (deep && env.dbDriver === 'apps_script') {
+          try {
+            const user = env.bridgeServiceActorEmail
+              ? await repo.findUserByEmail(env.bridgeServiceActorEmail)
+              : null;
+            bridge = {
+              ok: Boolean(env.bridgeServiceActorEmail && user),
+              actorConfigured: Boolean(env.bridgeServiceActorEmail),
+              userFound: Boolean(user),
+            };
+          } catch (err) {
+            console.error(
+              `[snapnpay] Deep health bridge check failed requestId=${requestId}`,
+              err instanceof Error ? err.stack || err.message : err
+            );
+            bridge = { ok: false, actorConfigured: Boolean(env.bridgeServiceActorEmail) };
+          }
+        }
+        sendJson(res, 200, {
+          ok: true,
+          service: 'snapnpay-backend',
+          driver: repo.driverName,
+          environment: env.environment,
+          ...(bridge ? { bridge } : {}),
+        });
         return;
       }
 
-      // Public service index: keeps the deployment root from returning an auth error.
+      // Public service index: keeps the deployment root and /api from returning an auth error.
       // Every data route below still requires a Bearer token.
-      if (method === 'GET' && path === '/') {
+      if (method === 'GET' && (path === '/' || path === '/api' || path === '/api/')) {
         sendJson(res, 200, {
           ok: true,
           service: 'snapnpay-backend',
           environment: env.environment,
           health: '/health',
           login: 'POST /api/auth/login',
-          auth: 'Send "Authorization: Bearer <token>" for all /api routes except /api/auth/login.',
+          auth: 'Send "Authorization: Bearer <token>" for all /api routes except /api and /api/auth/login.',
         });
         return;
       }
@@ -91,6 +117,12 @@ export function createAppServer(
         const body = await readJsonBody(req);
         const result = await authSvc.login(body);
         sendJson(res, 200, { ok: true, ...result });
+        return;
+      }
+
+      // Only /api/* is protected. Unknown non-API paths are real 404s, not auth errors.
+      if (!path.startsWith('/api/')) {
+        sendJson(res, 404, { ok: false, errorCode: 'SNP-NOT-FOUND', message: 'Endpoint not found.', requestId }, requestId);
         return;
       }
 
@@ -357,7 +389,16 @@ export function createAppServer(
       sendJson(res, 404, { ok: false, errorCode: 'SNP-NOT-FOUND', message: 'Endpoint not found.' });
     } catch (err) {
       if (err instanceof AuthError) {
-        sendJson(res, err.status, { ok: false, errorCode: err.code, message: err.message, requestId }, requestId);
+        const body: Record<string, unknown> = {
+          ok: false,
+          errorCode: err.code,
+          message: err.message,
+          requestId,
+        };
+        if (err.status === 401) {
+          body.hint = 'Visit GET / or GET /api for the service index. Log in with POST /api/auth/login to obtain a Bearer token.';
+        }
+        sendJson(res, err.status, body, requestId);
         return;
       }
       if (err instanceof ValidationError) {
