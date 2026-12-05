@@ -38,6 +38,7 @@ function timingSafeHexEqual_(a, b) {
 const BRIDGE_ALLOWED_ACTIONS_ = {
   ping: true,
   bootstrap: true,
+  resolveUser: true,
   listDropdowns: true,
   listRecords: true,
   getRecord: true,
@@ -48,7 +49,9 @@ const BRIDGE_ALLOWED_ACTIONS_ = {
   listAudits: true,
   healthCheck: true,
   verifyDuplicates: true,
-  fixDuplicates: true
+  fixDuplicates: true,
+  findRecordByClientRequestId: true,
+  updateRecord: true
 };
 
 function checkAndRememberBridgeNonce_(nonce) {
@@ -114,6 +117,115 @@ function requireBridgeAdmin_(actor, runtime) {
   if (!isAdmin_(actor, runtime)) {
     throw new Error('SNP-AUTH-005: Administrator authorization required.');
   }
+}
+
+/**
+ * Admin audit reader that does not depend on the browser session
+ * (`requireAdmin_()`), because bridge callers are already authenticated by HMAC
+ * and authorised above. Returns the Node backend's AuditLogRecord shape.
+ */
+function bridgeListAuditRecords_(filters, page, pageSize, ss) {
+  const size = Math.max(1, Math.min(100, Number(pageSize || 20)));
+  const sh = ss.getSheetByName(SHEETS.AUDIT);
+  const empty = { items: [], total: 0, page: 1, pageSize: size, totalPages: 1 };
+  if (!sh || sh.getLastRow() < 2) return empty;
+
+  const lastCol = Math.max(AUDIT_HEADERS.length, sh.getLastColumn());
+  const headers = sh.getRange(1, 1, 1, lastCol).getValues()[0];
+  const hMap = buildHeaderIndexMap_(headers);
+  const values = sh.getRange(2, 1, sh.getLastRow() - 1, lastCol).getValues();
+  const q = String((filters && filters.query) || '').trim().toLowerCase();
+  const pick = function(row, name) {
+    const idx = hMap[normalizeHeader_(name)];
+    return idx === undefined ? '' : row[idx];
+  };
+
+  const matched = [];
+  for (let i = values.length - 1; i >= 0; i--) {
+    const row = values[i];
+    const reimbursementId = String(pick(row, 'ReimbursementId') || '');
+    const actorEmail = String(pick(row, 'ActorEmail') || '');
+    const action = String(pick(row, 'Action') || '');
+    const details = String(pick(row, 'Details') || '');
+    if (q && [reimbursementId, actorEmail, action, details].join(' ').toLowerCase().indexOf(q) === -1) continue;
+    const timestamp = pick(row, 'Timestamp');
+    matched.push({
+      logId: 'AUD-' + (i + 2),
+      userId: actorEmail,
+      actorEmail: actorEmail,
+      action: action,
+      entity: 'REIMBURSEMENT',
+      entityId: reimbursementId,
+      oldStatus: String(pick(row, 'OldStatus') || ''),
+      newStatus: String(pick(row, 'NewStatus') || ''),
+      metadata: details,
+      timestamp: timestamp instanceof Date ? timestamp.toISOString() : String(timestamp || '')
+    });
+  }
+
+  const total = matched.length;
+  const totalPages = Math.max(1, Math.ceil(total / size));
+  const p = Math.max(1, Math.min(totalPages, Number(page || 1)));
+  return {
+    items: matched.slice((p - 1) * size, p * size),
+    total: total,
+    page: p,
+    pageSize: size,
+    totalPages: totalPages
+  };
+}
+
+/**
+ * Registry pager for the bridge. `getReimbursements()` depends on the browser
+ * session (`requireAdmin_()`), so the bridge reads the registry directly and
+ * applies the same filters/paging to the already-normalised record shape.
+ */
+function bridgeListRegistryRecords_(filters, page, pageSize, ss) {
+  const f = filters || {};
+  const size = Math.max(1, Math.min(100, Number(pageSize || 20)));
+  const q = String(f.query || '').trim().toLowerCase();
+  const status = String(f.status || '').trim().toUpperCase();
+  const category = String(f.category || '').trim().toLowerCase();
+  const dateFrom = String(f.dateFrom || '').trim();
+  const dateTo = String(f.dateTo || '').trim();
+  const owner = String(f.email || f.userId || '').trim().toLowerCase();
+
+  const toIsoDate = function(value) {
+    if (value instanceof Date) return value.toISOString().slice(0, 10);
+    const raw = String(value || '').trim();
+    if (!raw) return '';
+    const parsed = new Date(raw);
+    return isNaN(parsed.getTime()) ? raw.slice(0, 10) : parsed.toISOString().slice(0, 10);
+  };
+
+  const all = listRegistryRecords_(null, 0, ss);
+  const matched = all.filter(function(rec) {
+    if (owner && normalizeEmail_(rec.email) !== owner) return false;
+    if (status && String(rec.status || '').toUpperCase() !== status) return false;
+    if (category && String(rec.expenseType || '').trim().toLowerCase() !== category) return false;
+    const day = toIsoDate(rec.expenseDate);
+    if (dateFrom && day && day < dateFrom) return false;
+    if (dateTo && day && day > dateTo) return false;
+    if (q) {
+      const hay = [
+        rec.reimbursementId, rec.email, rec.name, rec.sheetName,
+        rec.expenseType, rec.projectAdmin, rec.status, rec.enteredAmount, rec.errorMessage
+      ].join(' ').toLowerCase();
+      if (hay.indexOf(q) === -1) return false;
+    }
+    return true;
+  });
+
+  const total = matched.length;
+  const totalPages = Math.max(1, Math.ceil(total / size));
+  const p = Math.max(1, Math.min(totalPages, Number(page || 1)));
+  return {
+    items: matched.slice((p - 1) * size, p * size),
+    total: total,
+    page: p,
+    pageSize: size,
+    totalPages: totalPages
+  };
 }
 
 function doPost(e) {
@@ -184,10 +296,67 @@ function doPost(e) {
       });
     }
 
+    if (action === 'findRecordByClientRequestId') {
+      const cid = String(payload.clientRequestId || '').trim();
+      const rec = cid ? findRegistryByClientRequestId_(cid, ss) : null;
+      if (!rec) return bridgeJsonResponse_({ ok: true, data: null });
+      if (normalizeEmail_(rec.email) !== actor.email && !isAdmin_(actor, runtime)) {
+        throw new Error('SNP-AUTH-006: Unauthorized record access.');
+      }
+      return bridgeJsonResponse_({ ok: true, data: rec });
+    }
+
+    if (action === 'updateRecord') {
+      const id = String(payload.reimbursementId || '').trim();
+      const patch = payload.patch || {};
+      const rec = findRegistryById_(id, ss);
+      if (!rec) return bridgeJsonResponse_({ ok: true, data: null });
+      if (normalizeEmail_(rec.email) !== actor.email && !isAdmin_(actor, runtime)) {
+        throw new Error('SNP-AUTH-006: Unauthorized record access.');
+      }
+      const allowedKeys = {
+        comments: true,
+        expensedetails: true,
+        enteredamount: true,
+        gpayfileid: true,
+        gpayurl: true,
+        status: true,
+        retrycount: true,
+        errorcode: true,
+        errormessage: true,
+        amountcheck: true,
+        ocramount: true,
+        difference: true,
+        ocrprovider: true,
+        ocrconfidence: true
+      };
+      const cleanPatch = {};
+      Object.keys(patch).forEach(function(key) {
+        if (allowedKeys[normalizeHeader_(key)]) cleanPatch[key] = patch[key];
+      });
+      if (!Object.keys(cleanPatch).length) {
+        return bridgeJsonResponse_({ ok: true, data: rec });
+      }
+      return withScriptLock_(function() {
+        updateRegistryById_(id, cleanPatch, ss);
+        const updated = findRegistryById_(id, ss);
+        appendAudit_(
+          id,
+          actor.email,
+          'MOBILE_BRIDGE_UPDATED',
+          rec.status,
+          updated ? updated.status : rec.status,
+          'Fields=' + Object.keys(cleanPatch).join(','),
+          ss
+        );
+        return bridgeJsonResponse_({ ok: true, data: updated });
+      });
+    }
+
     if (action === 'listRecords') {
       const f = Object.assign({}, payload.filter || {});
       if (!isAdmin_(actor, runtime)) f.email = actor.email;
-      const res = listRegistryRecordsPaginated_(f, Number(f.page || 1), Number(f.pageSize || 20), ss);
+      const res = bridgeListRegistryRecords_(f, Number(f.page || 1), Number(f.pageSize || 20), ss);
       const sheetIdMap = typeof buildSheetTabIdMap_ === 'function' ? buildSheetTabIdMap_(ss) : {};
       const userDriveMap = typeof buildUserDriveFolderMap_ === 'function' ? buildUserDriveFolderMap_(ss) : {};
       res.items = (res.items || []).map(function(item) {
@@ -259,7 +428,7 @@ function doPost(e) {
 
     if (action === 'listAudits') {
       requireBridgeAdmin_(actor, runtime);
-      return bridgeJsonResponse_({ ok: true, data: listAuditRecordsPaginated_(payload.filter || {}, Number(payload.page || 1), Number(payload.pageSize || 20), ss) });
+      return bridgeJsonResponse_({ ok: true, data: bridgeListAuditRecords_(payload.filter || {}, Number(payload.page || 1), Number(payload.pageSize || 20), ss) });
     }
 
     if (action === 'healthCheck') {

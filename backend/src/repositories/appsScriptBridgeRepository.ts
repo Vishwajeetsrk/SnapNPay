@@ -2,9 +2,10 @@ import crypto from 'node:crypto';
 import { hmacSignature } from '../utils/crypto.ts';
 import { MemoryRepository } from './memoryRepository.ts';
 import type { IDataRepository, PaginatedResult, RecordFilter, UploadedFilePayload } from './types.ts';
-import type { DocumentRecord, DropdownOption, ExpenseRecord, UserRecord, UserRole } from '../types/domain.ts';
+import type { AuditLogRecord, DocumentRecord, DropdownOption, ExpenseRecord, UserRecord, UserRole } from '../types/domain.ts';
 
 const USER_CACHE_TTL_MS = 60_000;
+const DROPDOWN_CACHE_TTL_MS = 300_000;
 
 const BRIDGE_ROLES: Record<string, UserRole> = {
   ADMIN: 'ADMIN',
@@ -26,6 +27,7 @@ export class AppsScriptBridgeRepository extends MemoryRepository implements IDat
   private readonly serviceActorEmail: string;
   private readonly userCache = new Map<string, { user: UserRecord | null; expiresAt: number }>();
   private usersCache: { users: UserRecord[]; expiresAt: number } | null = null;
+  private dropdownCache = new Map<boolean, { options: DropdownOption[]; expiresAt: number }>();
   private lastActorEmail = '';
 
   constructor(bridgeUrl: string, sharedSecret: string, serviceActorEmail = '') {
@@ -157,6 +159,50 @@ export class AppsScriptBridgeRepository extends MemoryRepository implements IDat
     return users;
   }
 
+  override async findRecordById(reimbursementId: string): Promise<ExpenseRecord | null> {
+    if (!this.serviceActorEmail) return super.findRecordById(reimbursementId);
+    try {
+      return await this.callBridge<ExpenseRecord | null>(
+        'getRecord',
+        { reimbursementId },
+        this.serviceActorEmail
+      );
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      if (/not found/i.test(message)) return null;
+      console.error('[bridge] getRecord failed; checking in-memory records.', message);
+      return super.findRecordById(reimbursementId);
+    }
+  }
+
+  override async findRecordByClientRequestId(clientRequestId: string): Promise<ExpenseRecord | null> {
+    if (!this.serviceActorEmail) return super.findRecordByClientRequestId(clientRequestId);
+    try {
+      return await this.callBridge<ExpenseRecord | null>(
+        'findRecordByClientRequestId',
+        { clientRequestId },
+        this.serviceActorEmail
+      );
+    } catch (err) {
+      console.error('[bridge] findRecordByClientRequestId failed; checking in-memory records.', err instanceof Error ? err.message : err);
+      return super.findRecordByClientRequestId(clientRequestId);
+    }
+  }
+
+  override async updateRecord(reimbursementId: string, patch: Partial<ExpenseRecord>): Promise<ExpenseRecord | null> {
+    if (!this.serviceActorEmail) return super.updateRecord(reimbursementId, patch);
+    try {
+      return await this.callBridge<ExpenseRecord | null>(
+        'updateRecord',
+        { reimbursementId, patch },
+        this.serviceActorEmail
+      );
+    } catch (err) {
+      console.error('[bridge] updateRecord failed.', err instanceof Error ? err.message : err);
+      throw err;
+    }
+  }
+
   override async createRecord(record: ExpenseRecord): Promise<ExpenseRecord> {
     const remote = await this.callBridge<Partial<ExpenseRecord>>('createRecord', { record }, record.email);
     return super.createRecord({ ...record, ...remote });
@@ -181,18 +227,38 @@ export class AppsScriptBridgeRepository extends MemoryRepository implements IDat
       const owner = filter.userId ? await this.findUserById(filter.userId) : null;
       const actor = owner?.email || this.serviceActorEmail || this.lastActorEmail;
       return await this.callBridge<PaginatedResult<ExpenseRecord>>('listRecords', { filter }, actor);
-    } catch {
+    } catch (err) {
+      console.error('[bridge] listRecords failed; serving in-memory records.', err instanceof Error ? err.message : err);
       return super.listRecords(filter);
     }
   }
 
   override async listDropdowns(includeInactive = false): Promise<DropdownOption[]> {
+    const cached = this.dropdownCache.get(includeInactive);
+    if (cached && cached.expiresAt > Date.now()) return cached.options;
     const actor = this.serviceActorEmail || this.lastActorEmail;
     if (!actor) return super.listDropdowns(includeInactive);
     try {
-      return await this.callBridge<DropdownOption[]>('listDropdowns', { includeInactive }, actor);
-    } catch {
+      const options = await this.callBridge<DropdownOption[]>('listDropdowns', { includeInactive }, actor);
+      this.dropdownCache.set(includeInactive, { options, expiresAt: Date.now() + DROPDOWN_CACHE_TTL_MS });
+      return options;
+    } catch (err) {
+      console.error('[bridge] listDropdowns failed; serving in-memory lists.', err instanceof Error ? err.message : err);
       return super.listDropdowns(includeInactive);
+    }
+  }
+
+  override async listAudits(page = 1, pageSize = 20, query = ''): Promise<PaginatedResult<AuditLogRecord>> {
+    if (!this.serviceActorEmail) return super.listAudits(page, pageSize, query);
+    try {
+      return await this.callBridge<PaginatedResult<AuditLogRecord>>(
+        'listAudits',
+        { filter: { query }, page, pageSize },
+        this.serviceActorEmail
+      );
+    } catch (err) {
+      console.error('[bridge] listAudits failed; serving in-memory audits.', err instanceof Error ? err.message : err);
+      return super.listAudits(page, pageSize, query);
     }
   }
 

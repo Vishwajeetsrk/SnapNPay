@@ -10,7 +10,7 @@ import { RecordService } from './services/recordService.ts';
 import { validateUploadedFile, ValidationError } from './services/validationService.ts';
 import { newUuid } from './utils/crypto.ts';
 
-function sendJson(res: http.ServerResponse, status: number, body: unknown, requestId?: string): void {
+function sendJson(res: http.ServerResponse, status: number, body: unknown, requestId?: string, cacheControl?: string): void {
   const headers: Record<string, string> = {
     'Content-Type': 'application/json; charset=utf-8',
     'X-Content-Type-Options': 'nosniff',
@@ -19,6 +19,7 @@ function sendJson(res: http.ServerResponse, status: number, body: unknown, reque
     'Access-Control-Allow-Methods': 'GET,POST,PATCH,PUT,DELETE,OPTIONS',
     'Access-Control-Allow-Headers': 'Content-Type,Authorization',
   };
+  if (cacheControl) headers['Cache-Control'] = cacheControl;
   if (requestId) headers['X-Request-Id'] = requestId;
   res.writeHead(status, headers);
   res.end(JSON.stringify(body));
@@ -94,7 +95,7 @@ export function createAppServer(
           driver: repo.driverName,
           environment: env.environment,
           ...(bridge ? { bridge } : {}),
-        });
+        }, undefined, 'no-store');
         return;
       }
 
@@ -108,7 +109,7 @@ export function createAppServer(
           health: '/health',
           login: 'POST /api/auth/login',
           auth: 'Send "Authorization: Bearer <token>" for all /api routes except /api and /api/auth/login.',
-        });
+        }, undefined, 'public, max-age=300, s-maxage=300');
         return;
       }
 
@@ -116,7 +117,7 @@ export function createAppServer(
       if (method === 'POST' && path === '/api/auth/login') {
         const body = await readJsonBody(req);
         const result = await authSvc.login(body);
-        sendJson(res, 200, { ok: true, ...result });
+        sendJson(res, 200, { ok: true, ...result }, undefined, 'no-store');
         return;
       }
 

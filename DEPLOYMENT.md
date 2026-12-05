@@ -36,6 +36,35 @@ This runs `scripts/check-syntax.js` across `app/*.gs`, `web/Index.html`, and JSO
 4. Push code: `clasp push`
 5. Create a versioned deployment: `clasp deploy -d "v1.0.0 - initial release"`
 
+## Updating the Mobile Bridge Deployment
+
+The same Apps Script project hosts two web apps with different identities:
+
+| Deployment | `executeAs` | `access` | Authentication |
+|---|---|---|---|
+| Portal (browser UI) | `USER_ACCESSING` | `ANYONE` | Google sign-in + `Auth.gs` |
+| Mobile bridge (`apps-script/bridge.gs`) | `USER_DEPLOYING` | `ANYONE_ANONYMOUS` | HMAC-SHA256 + `BRIDGE_SHARED_SECRET` |
+
+`appsscript.json` at `HEAD` must stay portal-compatible. The bridge deployment snapshots the anonymous manifest into its own version, so update it in this order:
+
+1. Temporarily set `webapp.executeAs` to `USER_DEPLOYING` and `webapp.access` to `ANYONE_ANONYMOUS`.
+2. Push: `clasp push --force`
+3. Create a version: `clasp version "Bridge: <change>"`
+4. Repoint the existing bridge URL (do not create a new URL): `clasp deploy -i <BRIDGE_DEPLOYMENT_ID> -V <version> -d "SnapNPay Mobile Bridge (public HMAC)"`
+5. Restore `USER_ACCESSING` + `ANYONE` and push again. Do not create or deploy a portal version while the anonymous manifest is active.
+6. Verify a signed `ping`/`resolveUser`, then check `GET /health?deep=1` reports `"bridge":{"ok":true,...}`.
+
+If the bridge URL ever changes, update `APPS_SCRIPT_BRIDGE_URL` in Vercel and redeploy the backend.
+
+## AI / OCR API Keys
+
+The Node backend never calls an OCR provider. OCR runs inside Apps Script, so configure these as Apps Script **Script Properties** (Project Settings → Script Properties):
+
+- `GEMINI_API_KEY` for `GEMINI_FREE`
+- `OCR_API_KEY` for `OCR_SPACE_FREE`
+
+`OCR_SPACE_API_KEY` in Vercel is unused by this backend and can be removed to avoid confusion.
+
 ## Required Apps Script Web App Access Settings
 
 In Apps Script **Deploy → Manage deployments**:
