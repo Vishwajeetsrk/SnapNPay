@@ -18,7 +18,7 @@ export default function SplashScreen() {
         return;
       }
       try {
-        await mobileApi.getBootstrap();
+        await mobileApi.getBootstrap(4500);
         if (active) router.replace('/(tabs)');
       } catch {
         await clearSessionToken();

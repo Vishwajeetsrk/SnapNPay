@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { FlatList, Pressable, RefreshControl, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
@@ -10,16 +10,32 @@ import { flushOfflineQueue } from '../../src/services/offlineQueue';
 export default function RecordsScreen() {
   const router = useRouter();
   const [query, setQuery] = useState('');
+  const [debouncedQuery, setDebouncedQuery] = useState('');
   const [syncMsg, setSyncMsg] = useState('');
+  const [syncing, setSyncing] = useState(false);
+
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedQuery(query.trim()), 280);
+    return () => clearTimeout(t);
+  }, [query]);
+
   const recordsQuery = useQuery({
-    queryKey: ['records', query],
-    queryFn: () => mobileApi.listRecords({ query, page: 1, pageSize: 20 }),
+    queryKey: ['records', debouncedQuery],
+    queryFn: () => mobileApi.listRecords({ query: debouncedQuery, page: 1, pageSize: 20 }),
   });
 
   async function handleSyncOffline() {
-    const res = await flushOfflineQueue((payload) => mobileApi.createRecord(payload));
-    setSyncMsg(`Synced: ${res.synced} • Pending: ${res.remaining}`);
-    recordsQuery.refetch();
+    if (syncing) return;
+    setSyncing(true);
+    try {
+      const res = await flushOfflineQueue((payload) => mobileApi.createRecord(payload));
+      setSyncMsg(`Synced: ${res.synced} • Pending: ${res.remaining}`);
+      await recordsQuery.refetch();
+    } catch (err) {
+      setSyncMsg(err instanceof Error ? err.message : 'Offline sync failed.');
+    } finally {
+      setSyncing(false);
+    }
   }
 
   return (
@@ -31,13 +47,22 @@ export default function RecordsScreen() {
           placeholder="Search ID, category, location…"
           style={styles.input}
         />
-        <PrimaryButton label="Sync Offline Queue" variant="secondary" onPress={handleSyncOffline} />
+        <PrimaryButton
+          label="Sync Offline Queue"
+          iconName="cloud-upload-outline"
+          variant="secondary"
+          onPress={handleSyncOffline}
+          loading={syncing}
+        />
         {syncMsg ? <Text style={styles.meta}>{syncMsg}</Text> : null}
       </View>
 
       <FlatList
         data={recordsQuery.data?.items || []}
         keyExtractor={(item) => item.reimbursementId}
+        initialNumToRender={10}
+        maxToRenderPerBatch={10}
+        windowSize={5}
         contentContainerStyle={{ padding: 16 }}
         refreshControl={<RefreshControl refreshing={recordsQuery.isRefetching} onRefresh={() => recordsQuery.refetch()} />}
         ListEmptyComponent={<EmptyState title="No expenses found" subtitle="Pull to refresh or submit a new expense." />}

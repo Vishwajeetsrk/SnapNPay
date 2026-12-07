@@ -1,9 +1,42 @@
 import React from 'react';
-import { Image, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 import { DEFAULT_MOBILE_THEME as T } from '../constants/theme';
 
-const GUARDIANS_LOGO = require('../../assets/brand/guardians-logo.png');
+/**
+ * Pure vector SVG of the official Guardians of Dreams umbrella logo
+ * (pixel-verified against brand mark, #000000 outlines + #F9B602 amber quarter).
+ */
+export function GuardiansUmbrellaSvg({ size = 40 }: { size?: number }) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 512 512" fill="none">
+      <Path
+        d="M 183.0 136.4 A 139.0 139.0 0 0 1 380.7 151.6 L 274.6 247.3 Z"
+        stroke="#000000"
+        strokeWidth={24}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        fill="none"
+      />
+      <Path
+        d="M 112.6 277.9 A 43.6 43.6 0 1 0 160.5 349.5 L 396.1 138.0"
+        stroke="#000000"
+        strokeWidth={24}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        fill="none"
+      />
+      <Path
+        d="M 297.7 271.6 L 400.4 182.0 A 149.1 149.1 0 0 1 369.7 357.9 Z"
+        fill="#F9B602"
+        stroke="#000000"
+        strokeWidth={24}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </Svg>
+  );
+}
 
 export function SnapNPayLogo({
   size = 56,
@@ -12,10 +45,12 @@ export function SnapNPayLogo({
   size?: number;
   variant?: 'badge' | 'dark';
 }) {
-  const radius = Math.round(size * 0.24);
+  const radius = Math.round(size * 0.25);
   const inner = Math.round(size * 0.78);
   return (
     <View
+      accessibilityRole="image"
+      accessibilityLabel="SnapNPay Guardians of Dreams Logo"
       style={[
         styles.frame,
         {
@@ -26,7 +61,7 @@ export function SnapNPayLogo({
         },
       ]}
     >
-      <Image source={GUARDIANS_LOGO} style={{ width: inner, height: inner }} resizeMode="contain" />
+      <GuardiansUmbrellaSvg size={inner} />
     </View>
   );
 }
@@ -64,9 +99,9 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: T.border,
     shadowColor: '#174422',
-    shadowOpacity: 0.08,
-    shadowOffset: { width: 0, height: 2 },
-    shadowRadius: 6,
+    shadowOpacity: 0.09,
+    shadowOffset: { width: 0, height: 3 },
+    shadowRadius: 8,
     elevation: 2,
   },
 });

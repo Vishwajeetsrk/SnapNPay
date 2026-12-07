@@ -11,13 +11,28 @@ export default function RecordDetailScreen() {
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ['record', id], queryFn: () => mobileApi.getRecord(String(id)), enabled: Boolean(id) });
   const [note, setNote] = useState('');
+  const [busyAction, setBusyAction] = useState<string | null>(null);
   const r = q.data?.record;
+
+  async function runAction(actionKey: string, task: () => Promise<void>) {
+    if (busyAction) return;
+    setBusyAction(actionKey);
+    try {
+      await task();
+    } catch (err) {
+      Alert.alert('Action Failed', err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusyAction(null);
+    }
+  }
 
   async function handleSaveComment() {
     if (!r) return;
-    await mobileApi.updateRecord(r.reimbursementId, { comments: note || r.comments });
-    qc.invalidateQueries({ queryKey: ['record', id] });
-    Alert.alert('Updated', 'Record comments saved.');
+    await runAction('comment', async () => {
+      await mobileApi.updateRecord(r.reimbursementId, { comments: note || r.comments });
+      qc.invalidateQueries({ queryKey: ['record', id] });
+      Alert.alert('Updated', 'Record comments saved.');
+    });
   }
 
   async function handleJustify() {
@@ -26,27 +41,33 @@ export default function RecordDetailScreen() {
       Alert.alert('Justification Required', 'Enter an explanation before submitting.');
       return;
     }
-    await mobileApi.justifyRecord(r.reimbursementId, { comments: note.trim() });
-    qc.invalidateQueries({ queryKey: ['record', id] });
-    Alert.alert('Submitted', 'Mismatch justification recorded.');
+    await runAction('justify', async () => {
+      await mobileApi.justifyRecord(r.reimbursementId, { comments: note.trim() });
+      qc.invalidateQueries({ queryKey: ['record', id] });
+      Alert.alert('Submitted', 'Mismatch justification recorded.');
+    });
   }
 
   async function handleRetry() {
     if (!r) return;
-    await mobileApi.retryRecord(r.reimbursementId);
-    qc.invalidateQueries({ queryKey: ['record', id] });
-    Alert.alert('Retried', 'Submission retried safely.');
+    await runAction('retry', async () => {
+      await mobileApi.retryRecord(r.reimbursementId);
+      qc.invalidateQueries({ queryKey: ['record', id] });
+      Alert.alert('Retried', 'Submission retried safely.');
+    });
   }
 
   async function handleFixAutomatically() {
     if (!r) return;
-    await mobileApi.adminFixDuplicates();
-    if (r.status === 'FAILED_RETRYABLE' || r.status === 'SYNCED_NOTIFICATION_FAILED') {
-      await mobileApi.retryRecord(r.reimbursementId);
-    }
-    qc.invalidateQueries({ queryKey: ['record', id] });
-    qc.invalidateQueries({ queryKey: ['records'] });
-    Alert.alert('Fixed Automatically', 'Duplicate row conflict repaired and pending entry synced.');
+    await runAction('autofix', async () => {
+      await mobileApi.adminFixDuplicates();
+      if (r.status === 'FAILED_RETRYABLE' || r.status === 'SYNCED_NOTIFICATION_FAILED') {
+        await mobileApi.retryRecord(r.reimbursementId);
+      }
+      qc.invalidateQueries({ queryKey: ['record', id] });
+      qc.invalidateQueries({ queryKey: ['records'] });
+      Alert.alert('Fixed Automatically', 'Duplicate row conflict repaired and pending entry synced.');
+    });
   }
 
   return (
@@ -85,15 +106,15 @@ export default function RecordDetailScreen() {
           <Text style={styles.label}>Comments / Mismatch Justification</Text>
           <TextInput value={note} onChangeText={setNote} placeholder={r.comments || 'Enter comment or mismatch explanation'} style={styles.input} />
           <View style={{ gap: 10 }}>
-            <PrimaryButton label="Save Comment" onPress={handleSaveComment} />
+            <PrimaryButton label="Save Comment" onPress={handleSaveComment} loading={busyAction === 'comment'} disabled={Boolean(busyAction)} />
             {r.status === 'NEEDS_JUSTIFICATION' ? (
-              <PrimaryButton label="Submit Mismatch Justification" variant="secondary" onPress={handleJustify} />
+              <PrimaryButton label="Submit Mismatch Justification" variant="secondary" onPress={handleJustify} loading={busyAction === 'justify'} disabled={Boolean(busyAction)} />
             ) : null}
             {r.duplicateRowConflict ? (
-              <PrimaryButton label="Fix Duplicate Automatically" onPress={handleFixAutomatically} />
+              <PrimaryButton label="Fix Duplicate Automatically" onPress={handleFixAutomatically} loading={busyAction === 'autofix'} disabled={Boolean(busyAction)} />
             ) : null}
             {r.status === 'FAILED_RETRYABLE' || r.status === 'SYNCED_NOTIFICATION_FAILED' ? (
-              <PrimaryButton label="Retry Submission" variant="secondary" onPress={handleRetry} />
+              <PrimaryButton label="Retry Submission" variant="secondary" onPress={handleRetry} loading={busyAction === 'retry'} disabled={Boolean(busyAction)} />
             ) : null}
           </View>
         </Card>

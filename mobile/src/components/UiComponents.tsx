@@ -36,10 +36,11 @@ export function PrimaryButton({
       accessibilityRole="button"
       onPress={onPress}
       disabled={disabled || loading}
-      style={[
+      style={({ pressed }) => [
         styles.btn,
         { backgroundColor: bg, borderColor: variant === 'secondary' ? T.border : bg },
-        (disabled || loading) && { opacity: 0.6 },
+        pressed && !(disabled || loading) && { opacity: 0.86, transform: [{ scale: 0.99 }] },
+        (disabled || loading) && { opacity: 0.58 },
       ]}
     >
       {loading ? (
@@ -61,8 +62,16 @@ export function StatusBadge({ status }: { status: string }) {
   const isErr = s.includes('FAIL') || s === 'CRITICAL';
   const bg = isOk ? '#DCFCE7' : isWarn ? '#FEF3C7' : isErr ? '#FEE2E2' : '#F3F4F6';
   const fg = isOk ? '#166534' : isWarn ? '#92400E' : isErr ? '#991B1B' : '#374151';
+  const icon: keyof typeof Ionicons.glyphMap = isOk
+    ? 'checkmark-circle'
+    : isWarn
+      ? 'alert-circle'
+      : isErr
+        ? 'close-circle'
+        : 'time';
   return (
     <View style={[styles.badge, { backgroundColor: bg }]}>
+      <Ionicons name={icon} size={12} color={fg} />
       <Text style={[styles.badgeText, { color: fg }]}>{s}</Text>
     </View>
   );
@@ -171,6 +180,9 @@ export function ProfileBadge({
 export function EmptyState({ title, subtitle }: { title: string; subtitle?: string }) {
   return (
     <View style={styles.empty}>
+      <View style={styles.emptyIconWrap}>
+        <Ionicons name="receipt-outline" size={24} color={T.primary} />
+      </View>
       <Text style={styles.emptyTitle}>{title}</Text>
       {subtitle ? <Text style={styles.emptySub}>{subtitle}</Text> : null}
     </View>
@@ -180,16 +192,21 @@ export function EmptyState({ title, subtitle }: { title: string; subtitle?: stri
 const styles = StyleSheet.create({
   card: {
     backgroundColor: T.surface,
-    borderRadius: 14,
+    borderRadius: 16,
     borderWidth: 1,
     borderColor: T.border,
     padding: 16,
     marginBottom: 14,
+    shadowColor: '#174422',
+    shadowOpacity: 0.04,
+    shadowOffset: { width: 0, height: 2 },
+    shadowRadius: 8,
+    elevation: 1,
   },
   cardTitle: { fontSize: 16, fontWeight: '700', color: T.deepGreen, marginBottom: 10 },
   btn: {
     minHeight: 46,
-    borderRadius: 10,
+    borderRadius: 12,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
@@ -198,8 +215,16 @@ const styles = StyleSheet.create({
   },
   btnInner: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   btnText: { fontSize: 15, fontWeight: '700' },
-  badge: { borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4, alignSelf: 'flex-start' },
-  badgeText: { fontSize: 12, fontWeight: '700' },
+  badge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    alignSelf: 'flex-start',
+  },
+  badgeText: { fontSize: 11.5, fontWeight: '700' },
   googleBtn: {
     minHeight: 50,
     borderRadius: 12,
@@ -242,7 +267,18 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  empty: { padding: 24, alignItems: 'center' },
+  empty: { padding: 28, alignItems: 'center' },
+  emptyIconWrap: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    backgroundColor: '#ECFDF3',
+    borderWidth: 1,
+    borderColor: T.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 10,
+  },
   emptyTitle: { fontSize: 15, fontWeight: '700', color: T.deepGreen },
   emptySub: { fontSize: 13, color: T.muted, marginTop: 4, textAlign: 'center' },
 });

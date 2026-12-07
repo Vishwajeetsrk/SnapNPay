@@ -1,5 +1,5 @@
 import React from 'react';
-import { FlatList, StyleSheet, Text, View } from 'react-native';
+import { Alert, FlatList, StyleSheet, Text, View } from 'react-native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { mobileApi } from '../../src/api/client';
 import { Card, EmptyState, PrimaryButton, StatusBadge } from '../../src/components/UiComponents';
@@ -8,11 +8,20 @@ import { DEFAULT_MOBILE_THEME as T } from '../../src/constants/theme';
 export default function NotificationsScreen() {
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ['notifications'], queryFn: () => mobileApi.listNotifications() });
+  const [busyId, setBusyId] = React.useState<string | null>(null);
 
   async function markRead(id: string) {
-    await mobileApi.markNotificationRead(id);
-    qc.invalidateQueries({ queryKey: ['notifications'] });
-    qc.invalidateQueries({ queryKey: ['dashboard'] });
+    if (busyId) return;
+    setBusyId(id);
+    try {
+      await mobileApi.markNotificationRead(id);
+      qc.invalidateQueries({ queryKey: ['notifications'] });
+      qc.invalidateQueries({ queryKey: ['dashboard'] });
+    } catch (err) {
+      Alert.alert('Error', err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusyId(null);
+    }
   }
 
   return (
@@ -31,7 +40,7 @@ export default function NotificationsScreen() {
             <Text style={styles.msg}>{item.message}</Text>
             {!item.read ? (
               <View style={{ marginTop: 10 }}>
-                <PrimaryButton label="Mark as Read" variant="secondary" onPress={() => markRead(item.notificationId)} />
+                <PrimaryButton label="Mark as Read" variant="secondary" loading={busyId === item.notificationId} disabled={Boolean(busyId)} onPress={() => markRead(item.notificationId)} />
               </View>
             ) : null}
           </Card>

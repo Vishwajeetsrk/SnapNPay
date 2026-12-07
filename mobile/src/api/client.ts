@@ -29,7 +29,11 @@ export class ApiError extends Error {
   }
 }
 
-async function apiRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
+async function apiRequest<T>(
+  path: string,
+  init: RequestInit = {},
+  timeoutMs = 15000
+): Promise<T> {
   const token = await getSessionToken();
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
@@ -43,7 +47,7 @@ async function apiRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
   }
 
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 15000);
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
   let res: Response;
   try {
     res = await fetch(`${API_BASE_URL}${path}`, {
@@ -91,8 +95,12 @@ export const mobileApi = {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
-  getBootstrap: () =>
-    apiRequest<{ user: MobileUser; branding: MobileBranding; lists: MobileDropdownOption[] }>('/api/bootstrap'),
+  getBootstrap: (timeoutMs = 15000) =>
+    apiRequest<{ user: MobileUser; branding: MobileBranding; lists: MobileDropdownOption[] }>(
+      '/api/bootstrap',
+      {},
+      timeoutMs
+    ),
   deactivateSelf: () => apiRequest<{ deactivated: boolean }>('/api/users/me', { method: 'DELETE' }),
   getDashboard: () =>
     apiRequest<{

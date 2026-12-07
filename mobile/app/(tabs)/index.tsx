@@ -30,7 +30,12 @@ export default function DashboardScreen() {
       style={styles.root}
       contentContainerStyle={styles.content}
       refreshControl={
-        <RefreshControl refreshing={dash.isRefetching} onRefresh={() => { boot.refetch(); dash.refetch(); }} />
+        <RefreshControl
+          refreshing={dash.isRefetching || boot.isRefetching}
+          onRefresh={() => {
+            void Promise.all([boot.refetch(), dash.refetch()]);
+          }}
+        />
       }
     >
       <Card>

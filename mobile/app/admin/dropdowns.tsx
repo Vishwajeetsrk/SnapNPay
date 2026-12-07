@@ -10,6 +10,20 @@ export default function AdminDropdownsScreen() {
   const boot = useQuery({ queryKey: ['bootstrap'], queryFn: () => mobileApi.getBootstrap() });
   const [field, setField] = useState('Type of expense');
   const [value, setValue] = useState('');
+  const [busyId, setBusyId] = useState<string | null>(null);
+
+  async function runMut(id: string, fn: () => Promise<unknown>) {
+    if (busyId) return;
+    setBusyId(id);
+    try {
+      await fn();
+      qc.invalidateQueries({ queryKey: ['bootstrap'] });
+    } catch (err) {
+      Alert.alert('Error', err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusyId(null);
+    }
+  }
 
   async function handleAdd() {
     if (!value.trim()) {
@@ -51,28 +65,23 @@ export default function AdminDropdownsScreen() {
                 label="Up"
                 iconName="arrow-up-outline"
                 variant="secondary"
-                onPress={async () => {
-                  await mobileApi.adminReorderDropdown(item.id, 'UP');
-                  qc.invalidateQueries({ queryKey: ['bootstrap'] });
-                }}
+                disabled={Boolean(busyId)}
+                onPress={() => runMut(item.id, () => mobileApi.adminReorderDropdown(item.id, 'UP'))}
               />
               <PrimaryButton
                 label="Down"
                 iconName="arrow-down-outline"
                 variant="secondary"
-                onPress={async () => {
-                  await mobileApi.adminReorderDropdown(item.id, 'DOWN');
-                  qc.invalidateQueries({ queryKey: ['bootstrap'] });
-                }}
+                disabled={Boolean(busyId)}
+                onPress={() => runMut(item.id, () => mobileApi.adminReorderDropdown(item.id, 'DOWN'))}
               />
               <PrimaryButton
                 label={item.active ? 'Disable' : 'Enable'}
                 iconName={item.active ? 'pause-circle-outline' : 'checkmark-circle-outline'}
                 variant={item.active ? 'danger' : 'secondary'}
-                onPress={async () => {
-                  await mobileApi.adminEditDropdown(item.id, { active: !item.active });
-                  qc.invalidateQueries({ queryKey: ['bootstrap'] });
-                }}
+                loading={busyId === item.id}
+                disabled={Boolean(busyId)}
+                onPress={() => runMut(item.id, () => mobileApi.adminEditDropdown(item.id, { active: !item.active }))}
               />
             </View>
           </Card>

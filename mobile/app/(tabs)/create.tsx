@@ -101,15 +101,32 @@ export default function CreateExpenseScreen() {
     return () => clearTimeout(t);
   }, [expenseDate, enteredAmount, expenseType, location, expenseDetails, comments]);
 
-  async function pickPhoto() {
-    const res = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], base64: true, quality: 0.65 });
+  async function pickPhoto(useCamera = false, target: 'BILL' | 'GPAY' = 'BILL') {
+    if (useCamera) {
+      const perm = await ImagePicker.requestCameraPermissionsAsync();
+      if (!perm.granted) {
+        Alert.alert('Camera Permission', 'Allow Camera permission to capture receipt photos.');
+        return;
+      }
+    }
+    const pickerOpts: ImagePicker.ImagePickerOptions = {
+      mediaTypes: ['images'],
+      base64: true,
+      quality: 0.55,
+      exif: false,
+    };
+    const res = useCamera
+      ? await ImagePicker.launchCameraAsync(pickerOpts)
+      : await ImagePicker.launchImageLibraryAsync(pickerOpts);
     if (!res.canceled && res.assets[0]) {
       const asset = res.assets[0];
-      setAttachedFile({
-        name: asset.fileName || 'bill.jpg',
+      const next = {
+        name: asset.fileName || (target === 'GPAY' ? 'payment-proof.jpg' : 'bill.jpg'),
         mimeType: asset.mimeType || 'image/jpeg',
         base64: asset.base64 || '',
-      });
+      };
+      if (target === 'GPAY') setGpayFile(next);
+      else setAttachedFile(next);
     }
   }
 
@@ -128,19 +145,8 @@ export default function CreateExpenseScreen() {
     }
   }
 
-  async function pickGpayPhoto() {
-    const res = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], base64: true, quality: 0.65 });
-    if (!res.canceled && res.assets[0]) {
-      const asset = res.assets[0];
-      setGpayFile({
-        name: asset.fileName || 'payment-proof.jpg',
-        mimeType: asset.mimeType || 'image/jpeg',
-        base64: asset.base64 || '',
-      });
-    }
-  }
-
   async function handleSubmit() {
+    if (submitting) return;
     const parsed = expenseSchema.safeParse({
       expenseDate,
       enteredAmount: Number(enteredAmount),
@@ -165,27 +171,36 @@ export default function CreateExpenseScreen() {
 
     setSubmitting(true);
     try {
-      if (attachedFile && attachedFile.base64) {
-        setStageText('Uploading bill to Drive...');
-        const up = await mobileApi.uploadDocument({
-          filename: attachedFile.name,
-          mimeType: attachedFile.mimeType,
-          base64Content: attachedFile.base64,
-          kind: 'BILL',
-        });
-        payload.driveFileId = up.document.driveFileId;
-        payload.driveUrl = up.document.driveUrl;
-      }
-      if (gpayFile && gpayFile.base64) {
-        setStageText('Uploading comment attachment (optional)...');
-        const gp = await mobileApi.uploadDocument({
-          filename: gpayFile.name,
-          mimeType: gpayFile.mimeType,
-          base64Content: gpayFile.base64,
-          kind: 'GPAY',
-        });
-        payload.gpayFileId = gp.document.driveFileId;
-        payload.gpayUrl = gp.document.driveUrl;
+      const hasBill = Boolean(attachedFile && attachedFile.base64);
+      const hasGpay = Boolean(gpayFile && gpayFile.base64);
+      if (hasBill || hasGpay) {
+        setStageText(hasBill && hasGpay ? 'Uploading attachments in parallel...' : 'Uploading attachment to Drive...');
+        const [billRes, gpayRes] = await Promise.all([
+          hasBill
+            ? mobileApi.uploadDocument({
+                filename: attachedFile!.name,
+                mimeType: attachedFile!.mimeType,
+                base64Content: attachedFile!.base64,
+                kind: 'BILL',
+              })
+            : Promise.resolve(null),
+          hasGpay
+            ? mobileApi.uploadDocument({
+                filename: gpayFile!.name,
+                mimeType: gpayFile!.mimeType,
+                base64Content: gpayFile!.base64,
+                kind: 'GPAY',
+              })
+            : Promise.resolve(null),
+        ]);
+        if (billRes) {
+          payload.driveFileId = billRes.document.driveFileId;
+          payload.driveUrl = billRes.document.driveUrl;
+        }
+        if (gpayRes) {
+          payload.gpayFileId = gpayRes.document.driveFileId;
+          payload.gpayUrl = gpayRes.document.driveUrl;
+        }
       }
       setStageText('Saving to Registry & Employee Sheet...');
       const res = await mobileApi.createRecord(payload);
@@ -242,18 +257,20 @@ export default function CreateExpenseScreen() {
 
       <Card title="3. Bill Upload">
         <View style={{ gap: 10 }}>
-          <PrimaryButton label="Choose Photo from Library" variant="secondary" onPress={pickPhoto} />
-          <PrimaryButton label="Choose PDF / Document" variant="secondary" onPress={() => pickDocument('BILL')} />
+          <PrimaryButton label="Take Receipt Photo" iconName="camera-outline" onPress={() => pickPhoto(true, 'BILL')} />
+          <PrimaryButton label="Choose Photo from Library" iconName="image-outline" variant="secondary" onPress={() => pickPhoto(false, 'BILL')} />
+          <PrimaryButton label="Choose PDF / Document" iconName="document-attach-outline" variant="secondary" onPress={() => pickDocument('BILL')} />
           {attachedFile ? <Text style={styles.attached}>Attached: {attachedFile.name}</Text> : null}
         </View>
       </Card>
 
       <Card title="4. Comments (Optional)">
-        <Text style={styles.label}>Your Extra Note (Optional — saved at top of Excel Comments)</Text>
+        <Text style={styles.label}>Your Extra Note (Optional — saved in Excel Comments)</Text>
         <TextInput value={comments} onChangeText={setComments} multiline placeholder="Add your extra note here (e.g., split bill, cash payment)" style={[styles.input, { minHeight: 80 }]} />
         <View style={{ gap: 10 }}>
-          <PrimaryButton label="Attach Photo / Screenshot (Optional)" variant="secondary" onPress={pickGpayPhoto} />
-          <PrimaryButton label="Attach Supporting File (Optional)" variant="secondary" onPress={() => pickDocument('GPAY')} />
+          <PrimaryButton label="Take Proof Photo (Optional)" iconName="camera-outline" variant="secondary" onPress={() => pickPhoto(true, 'GPAY')} />
+          <PrimaryButton label="Attach Photo / Screenshot (Optional)" iconName="image-outline" variant="secondary" onPress={() => pickPhoto(false, 'GPAY')} />
+          <PrimaryButton label="Attach Supporting File (Optional)" iconName="document-attach-outline" variant="secondary" onPress={() => pickDocument('GPAY')} />
           {gpayFile ? <Text style={styles.attached}>[Attached] {gpayFile.name}</Text> : null}
         </View>
       </Card>
