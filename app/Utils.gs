@@ -199,14 +199,6 @@ function estimateDataUrlBytes_(dataUrl) {
   return Math.max(0, Math.floor((clean.length * 3) / 4) - padding);
 }
 
-function appendSystemComment_(userComment, tag) {
-  const base = String(userComment || '').trim();
-  const system = String(tag || '').trim();
-  if (!base) return system;
-  if (!system) return base;
-  return base + '\n\n' + system;
-}
-
 function toBool_(value) {
   return value === true || String(value).trim().toLowerCase() === 'true';
 }

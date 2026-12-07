@@ -123,6 +123,24 @@ class MockRange {
   getRichTextValue() {
     return this.sheet._getRichText(this.startRow, this.startCol);
   }
+  setNote(note) {
+    this.sheet._setNote(this.startRow, this.startCol, note);
+    return this;
+  }
+  getNote() {
+    return this.sheet._getNote(this.startRow, this.startCol);
+  }
+  getNotes() {
+    const out = [];
+    for (let r = 0; r < this.numRows; r++) {
+      const rowArr = [];
+      for (let c = 0; c < this.numCols; c++) {
+        rowArr.push(this.sheet._getNote(this.startRow + r, this.startCol + c));
+      }
+      out.push(rowArr);
+    }
+    return out;
+  }
   clearContent() {
     for (let r = 0; r < this.numRows; r++) {
       for (let c = 0; c < this.numCols; c++) {
@@ -166,6 +184,7 @@ class MockSheet {
     this.formulas = new Map();
     this.richText = new Map();
     this.validations = new Map();
+    this.notes = new Map();
     this.frozenRows = 0;
     this.throwOnWrite = false;
   }
@@ -191,6 +210,15 @@ class MockSheet {
     this.richText.set(this._key(r, c), rtv);
   }
   _getRichText(r, c) { return this.richText.get(this._key(r, c)) || null; }
+  _setNote(r, c, note) {
+    const k = this._key(r, c);
+    if (note === '' || note === null || note === undefined) {
+      this.notes.delete(k);
+    } else {
+      this.notes.set(k, String(note));
+    }
+  }
+  _getNote(r, c) { return this.notes.has(this._key(r, c)) ? this.notes.get(this._key(r, c)) : ''; }
   _setDataValidation(r, c, dv) { this.validations.set(this._key(r, c), dv); }
   _getDataValidation(r, c) { return this.validations.get(this._key(r, c)) || null; }
   getLastRow() {
@@ -212,6 +240,7 @@ class MockSheet {
     for (const [k, v] of this.cells.entries()) copy.cells.set(k, v);
     for (const [k, v] of this.formulas.entries()) copy.formulas.set(k, v);
     for (const [k, v] of this.validations.entries()) copy.validations.set(k, v);
+    for (const [k, v] of this.notes.entries()) copy.notes.set(k, v);
     copy.frozenRows = this.frozenRows;
     targetSs.sheets.set(copy.name, copy);
     return copy;

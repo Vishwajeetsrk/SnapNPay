@@ -462,8 +462,8 @@ test('21. Company handover portability & Admin configuration guards', () => {
   assert.equal(boot.config.organization.currencySymbol, '$');
 
   const sub = h.api.submitReimbursement(validPayload({ clientRequestId: 'REQ-PORTABLE' }));
-  const commentsCell = h.mainSs.getSheetByName('Alice').getRange(sub.targetRow, 10).getValue();
-  assert.ok(commentsCell.includes('$250.00'));
+  const commentsNote = h.mainSs.getSheetByName('Alice').getRange(sub.targetRow, 10).getNote();
+  assert.ok(commentsNote.includes('$250.00'));
   assert.ok(h.sentEmails[0].subject.includes('Acme Nonprofit'));
 
   // Admin mapping check and REQUIRED_ON_MISMATCH GPay policy enforcement
@@ -1378,9 +1378,11 @@ test('46. OCR modes: MANUAL and OFF stay PENDING; adminResolveManualAmount compl
   const aliceSheet = h.mainSs.getSheetByName('Alice');
   const commentsCol = aliceSheet.getRange(2, 1, 1, 12).getValues()[0].indexOf('Comments') + 1;
   const manComment = String(aliceSheet.getRange(s1.targetRow, commentsCol).getValue());
-  assert.match(manComment, /Bill File: Attached/);
-  assert.match(manComment, /OCR Amount: Manual Review/);
-  assert.doesNotMatch(manComment, /Bill: unavailable/);
+  const manNote = String(aliceSheet.getRange(s1.targetRow, commentsCol).getNote());
+  assert.doesNotMatch(manComment, /\[SnapNPay /);
+  assert.match(manNote, /Bill File: Attached/);
+  assert.match(manNote, /OCR Amount: Manual Review/);
+  assert.doesNotMatch(manNote, /Bill: unavailable/);
 
   h.setActiveUser('admin@example.org');
   h.api.setConfigProperty_('OCR_MODE', 'OFF');
@@ -1389,9 +1391,9 @@ test('46. OCR modes: MANUAL and OFF stay PENDING; adminResolveManualAmount compl
   const s2 = h.api.submitReimbursement(validPayload({ clientRequestId: 'REQ-OCR-OFF-1' }));
   assert.equal(s2.ok, true);
   assert.equal(s2.amountCheck.status, 'PENDING');
-  const offComment = String(aliceSheet.getRange(s2.targetRow, commentsCol).getValue());
-  assert.match(offComment, /Bill File: Attached/);
-  assert.match(offComment, /OCR Amount: Disabled/);
+  const offNote = String(aliceSheet.getRange(s2.targetRow, commentsCol).getNote());
+  assert.match(offNote, /Bill File: Attached/);
+  assert.match(offNote, /OCR Amount: Disabled/);
 
   h.setActiveUser('admin@example.org');
   const resolved = h.api.adminResolveManualAmount(s1.reimbursementId, 250, 'Verified manually');
@@ -1539,12 +1541,10 @@ test('50. Comments (optional) writes both text and clickable rich-text attachmen
 
   const commentCell = aliceSheet.getRange(sub.targetRow, commentsCol);
   const commentText = String(commentCell.getValue());
-  assert.match(commentText, /Paid via UPI at counter/);
-  assert.match(commentText, /Attached: View Attachment/);
-  const commentRich = commentCell.getRichTextValue();
-  assert.ok(commentRich, 'Comments cell should store RichTextValue when attachment is present');
-  assert.equal(commentRich.getLinkUrl(), null, 'Real GAS returns null on whole-cell getLinkUrl() for partial runs');
-  assert.ok(commentRich.getRuns().some(r => r.getLinkUrl() === sub.gpayUrl), 'Run must contain attachment URL');
+  const commentNote = String(commentCell.getNote());
+  assert.equal(commentText, 'Paid via UPI at counter');
+  assert.ok(commentNote.includes(sub.reimbursementId), 'Cell note must retain system Reimbursement ID');
+  assert.ok(commentNote.includes('Payment Proof: ' + sub.gpayUrl), 'Cell note must carry attachment URL');
 
   const billRich = aliceSheet.getRange(sub.targetRow, billsCol).getRichTextValue();
   assert.ok(billRich, 'Bills cell should store clickable RichTextValue');
@@ -1620,11 +1620,15 @@ test('53. Retry/submit skips blank row 4 occupied in Registry without SNP-REGIST
   const aliceSh = h.mainSs.getSheetByName('Alice');
   const headers = aliceSh.getRange(2, 1, 1, 12).getValues()[0];
   const commentsCol = headers.indexOf('Comments') + 1;
+  const billsCol = headers.indexOf('Bills') + 1;
   const commentCell = aliceSh.getRange(5, commentsCol);
-  const rtv = commentCell.getRichTextValue();
-  assert.ok(rtv, 'Comment attachment cell must have RichTextValue');
-  assert.equal(rtv.getLinkUrl(), null, 'Multi-run RichTextValue whole-cell getLinkUrl() is null in GAS');
-  assert.ok(rtv.getRuns().some(r => r.getLinkUrl() === sub.gpayUrl), 'At least one RichText run must carry the attachment URL');
+  assert.equal(String(commentCell.getValue()), 'Paid via UPI');
+  const commentNote = String(commentCell.getNote());
+  assert.ok(commentNote.includes(sub.reimbursementId), 'Row note must record Reimbursement ID');
+  assert.ok(commentNote.includes(sub.gpayUrl), 'Row note must record attachment URL');
+  const billRich = aliceSh.getRange(5, billsCol).getRichTextValue();
+  assert.ok(billRich, 'Bills cell must retain clickable RichTextValue');
+  assert.ok(billRich.getLinkUrl() === sub.billUrls[0] || billRich.getRuns().some(r => r.getLinkUrl() === sub.billUrls[0]));
 });
 
 test('54. Duplicate verification detects Web-vs-Excel conflicts, fixes displaced row safely, and emails detailed failure alerts to Employee & Admin', () => {
@@ -1700,8 +1704,8 @@ test('54. Duplicate verification detects Web-vs-Excel conflicts, fixes displaced
 
   const aliceSh = h.mainSs.getSheetByName('Alice');
   const commentsCol = aliceSh.getRange(2, 1, 1, 12).getValues()[0].indexOf('Comments') + 1;
-  assert.ok(String(aliceSh.getRange(sharedRow, commentsCol).getValue()).includes(first.reimbursementId));
-  assert.ok(String(aliceSh.getRange(sharedRow + 1, commentsCol).getValue()).includes('RNP-20261202-F9F3F456'));
+  assert.ok(String(aliceSh.getRange(sharedRow, commentsCol).getNote()).includes(first.reimbursementId));
+  assert.ok(String(aliceSh.getRange(sharedRow + 1, commentsCol).getNote()).includes('RNP-20261202-F9F3F456'));
 
   // 3) Failure email sends detailed error + Sheet/Drive links to BOTH Employee and Admin/Failure recipients
   h.setActiveUser('alice@example.org');

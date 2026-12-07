@@ -164,7 +164,7 @@ function buildEmailVisualOutput_(templateKey, context, links, rt, opts) {
   const shortCode = (org.organization_short_name && org.organization_short_name !== 'Org'
     ? org.organization_short_name
     : 'GoD').slice(0, 3).toUpperCase();
-  const logoCandidate = String(integ.email_logo_url || org.organization_logo || '').trim();
+  const logoCandidate = String(integ.email_logo_url || org.organization_logo || getDefaultGuardiansLogoDataUrl_()).trim();
   const logoResolved = resolveEmailInlineLogo_(logoCandidate, showLogo, cfgOpts.useInlineCid !== false);
 
   const statusRaw = String(context.status || templateKey || 'INFO').toUpperCase();

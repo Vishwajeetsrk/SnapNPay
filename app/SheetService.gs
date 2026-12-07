@@ -169,24 +169,6 @@ function writeBillsCell_(cell, billUrls) {
   }
 }
 
-function writeCommentsCell_(cell, fullText, attachmentUrl) {
-  const text = String(fullText || '');
-  const url = String(attachmentUrl || '').trim();
-  const label = 'View Attachment';
-  if (!url || typeof SpreadsheetApp === 'undefined' || typeof SpreadsheetApp.newRichTextValue !== 'function') {
-    cell.setValue(text);
-    return;
-  }
-  const idx = text.lastIndexOf(label);
-  if (idx < 0) {
-    cell.setValue(text);
-    return;
-  }
-  const builder = SpreadsheetApp.newRichTextValue().setText(text);
-  builder.setLinkUrl(idx, idx + label.length, url);
-  cell.setRichTextValue(builder.build());
-}
-
 function findSheetByNameCompat_(ss, targetName) {
   const raw = String(targetName || '');
   if (!raw.trim()) return null;
@@ -332,6 +314,113 @@ function findWritableTransactionRow_SAFE_(sheet, primaryEnd, minDataRow, rt, occ
   return plan;
 }
 
+/**
+ * Splits a legacy Comments value that still carries the machine tag into the
+ * employee-facing comment and the system block that belongs in the note.
+ */
+function splitLegacySystemComment_(text) {
+  const raw = String(text || '');
+  const marker = raw.indexOf('[SnapNPay ');
+  if (marker < 0) return { user: raw.trim(), system: '' };
+  return {
+    user: raw.slice(0, marker).trim(),
+    system: raw.slice(marker).trim()
+  };
+}
+
+/**
+ * Human-readable cell note for an employee sheet row. Keeps the Comments
+ * column clean for the employee while preserving every machine/system detail
+ * (amount check, OCR, links, errors) in the note.
+ */
+function buildEmployeeRowNote_(details) {
+  const d = details || {};
+  const lines = [
+    '[SnapNPay ' + String(d.reimbursementId || '') + ']',
+    'Amount Check: ' + String(d.statusLabel || 'PENDING'),
+    'Entered: ' + String(d.enteredLabel || ''),
+    String(d.billFilePart || 'Bill File: None'),
+    String(d.ocrDetailPart || 'OCR Amount: N/A')
+  ];
+  const result = d.amountResult || {};
+  if (result.reason) lines.push('OCR Reason: ' + result.reason);
+  if (result.provider) lines.push('OCR Provider: ' + result.provider);
+  if (result.errorDetail) lines.push('Error: ' + result.errorDetail);
+  if (d.gpayUrl) lines.push('Payment Proof: ' + String(d.gpayUrl));
+  lines.push('Updated: ' + nowIso_());
+  return lines.join('\n');
+}
+
+/**
+ * One-time cleanup for rows written before comments and notes were separated.
+ * Moves any legacy "[SnapNPay ...]" system text out of Comments and into the
+ * cell note, leaving only the employee-facing comment visible.
+ */
+function migrateEmployeeSheetCommentsToNotes(options) {
+  const opts = options || {};
+  const ss = opts.spreadsheet || getMainSpreadsheet_();
+  const systemSheetNames = {};
+  Object.keys(SHEETS || {}).forEach(function(key) {
+    systemSheetNames[String(SHEETS[key] || '').trim().toLowerCase()] = true;
+  });
+  const targetSheet = String(opts.sheetName || '').trim().toLowerCase();
+  const dryRun = opts.dryRun === true;
+  const result = {
+    ok: true,
+    dryRun: dryRun,
+    sheetsScanned: 0,
+    rowsScanned: 0,
+    rowsMigrated: 0,
+    details: []
+  };
+
+  ss.getSheets().forEach(function(sh) {
+    const sheetName = sh.getName();
+    const lower = sheetName.toLowerCase();
+    if (systemSheetNames[lower]) return;
+    if (targetSheet && lower !== targetSheet) return;
+
+    const headerInfo = normalizeHeaderMap_(sh);
+    const commentsCol = firstColumn_(headerInfo.map, ['Comments']);
+    if (!commentsCol) return;
+    const lastRow = sh.getLastRow();
+    if (lastRow < 2) return;
+
+    result.sheetsScanned++;
+    const range = sh.getRange(2, commentsCol, lastRow - 1, 1);
+    const values = range.getValues();
+    const notes = typeof range.getNotes === 'function' ? range.getNotes() : [];
+    for (let i = 0; i < values.length; i++) {
+      const original = String(values[i][0] || '');
+      if (original.indexOf('[SnapNPay ') === -1) continue;
+
+      result.rowsScanned++;
+      const split = splitLegacySystemComment_(original);
+      const existingNote = notes && notes[i] ? String(notes[i][0] || '').trim() : '';
+      const nextNote = existingNote && existingNote.indexOf(split.system) !== -1
+        ? existingNote
+        : (split.system + (existingNote ? '\n\n' + existingNote : ''));
+
+      if (result.details.length < 25) {
+        result.details.push({
+          sheetName: sheetName,
+          row: i + 2,
+          userComment: split.user,
+          note: nextNote
+        });
+      }
+      if (!dryRun) {
+        const cell = sh.getRange(i + 2, commentsCol);
+        cell.setNote(nextNote);
+        cell.setValue(split.user);
+      }
+      result.rowsMigrated++;
+    }
+  });
+
+  return result;
+}
+
 function appendToEmployeeSheet_(user, payload, reimbursementId, billUrls, amountResult, gpayUrl, runtime, ss) {
   const spreadsheet = ss || getMainSpreadsheet_();
   const rt = runtime || getRuntimeSettings_(spreadsheet);
@@ -428,22 +517,30 @@ function appendToEmployeeSheet_(user, payload, reimbursementId, billUrls, amount
     ocrDetailPart = 'OCR Amount: Unreadable (Manual Review)';
   }
 
-  let systemTag = '[SnapNPay ' + reimbursementId + '] Amount Check: ' + statusLabel +
-    ' | Entered: ' + formatMoney_(payload.amount, symbol) +
-    ' | ' + billFilePart +
-    ' | ' + ocrDetailPart;
-  if (gpayUrl) systemTag += ' | Attached: View Attachment';
-
   const commentsCol = firstColumn_(map, ['Comments']);
-  if (commentsCol) {
-    writeCommentsCell_(sheet.getRange(targetRow, commentsCol), appendSystemComment_(payload.comments, systemTag), gpayUrl);
-  }
+  const userComment = String(payload.comments || '').trim();
+  const noteText = buildEmployeeRowNote_({
+    reimbursementId: reimbursementId,
+    statusLabel: statusLabel,
+    enteredLabel: formatMoney_(payload.amount, symbol),
+    billFilePart: billFilePart,
+    ocrDetailPart: ocrDetailPart,
+    gpayUrl: gpayUrl,
+    amountResult: amountResult
+  });
+  const noteCol = commentsCol || firstColumn_(map, ['Amount (INR)']);
+  const noteCell = noteCol ? sheet.getRange(targetRow, noteCol) : null;
+  if (noteCell) noteCell.setNote(noteText);
+  if (commentsCol) sheet.getRange(targetRow, commentsCol).setValue(userComment);
 
   // Direct getRange().getValues() read-back below flushes written cells on this sheet without blocking on full-workbook recalculation.
   const amtCol = firstColumn_(map, ['Amount (INR)']);
   const verifyWidth = Math.max(1, primaryEnd);
   const writtenRow = sheet.getRange(targetRow, 1, 1, verifyWidth).getValues()[0];
-  if (commentsCol && String(writtenRow[commentsCol - 1] || '').indexOf(reimbursementId) === -1) {
+  const writtenNote = noteCell && typeof noteCell.getNote === 'function'
+    ? String(noteCell.getNote() || '')
+    : '';
+  if (noteCell && writtenNote.indexOf(reimbursementId) === -1) {
     if (typeof appendNote_ === 'function') {
       appendNote_({
         severity: 'CRITICAL',
@@ -454,11 +551,28 @@ function appendToEmployeeSheet_(user, payload, reimbursementId, billUrls, amount
         sheetRow: targetRow,
         operation: 'SHEET_WRITE_VERIFICATION_FAILED',
         errorCode: 'SNP-SHEET-VERIFY-001',
-        message: 'Read-back verification failed: ReimbursementId missing on written row.',
+        message: 'Read-back verification failed: ReimbursementId missing from the row note.',
         suggestedFix: 'Inspect employee sheet row ' + targetRow + ' and SnapNPay_Registry.'
       }, spreadsheet);
     }
     throw new Error('SNP-SHEET-VERIFY-001: SHEET_WRITE_VERIFICATION_FAILED');
+  }
+  if (commentsCol && String(writtenRow[commentsCol - 1] || '').trim() !== userComment) {
+    if (typeof appendNote_ === 'function') {
+      appendNote_({
+        severity: 'CRITICAL',
+        category: 'SHEET_ERROR',
+        reimbursementId: reimbursementId,
+        employeeEmail: user.email,
+        sheetName: sheet.getName(),
+        sheetRow: targetRow,
+        operation: 'SHEET_WRITE_VERIFICATION_FAILED',
+        errorCode: 'SNP-SHEET-VERIFY-001',
+        message: 'Read-back verification failed: Employee comment mismatch on written row.',
+        suggestedFix: 'Inspect employee sheet row ' + targetRow + ' and SnapNPay_Registry.'
+      }, spreadsheet);
+    }
+    throw new Error('SNP-SHEET-VERIFY-001: SHEET_COMMENT_VERIFICATION_FAILED');
   }
   if (amtCol && Math.abs(Number(writtenRow[amtCol - 1]) - Number(payload.amount)) > 0.01) {
     if (typeof appendNote_ === 'function') {
@@ -487,12 +601,8 @@ function appendToEmployeeSheet_(user, payload, reimbursementId, billUrls, amount
     }
   }
 
-  if (commentsCol && gpayUrl) {
-    const commentsCell = sheet.getRange(targetRow, commentsCol);
-    const commentRichUrls = extractRichTextLinkUrls_(commentsCell);
-    if (typeof SpreadsheetApp !== 'undefined' && typeof SpreadsheetApp.newRichTextValue === 'function' && commentRichUrls.length === 0) {
-      throw new Error('SNP-SHEET-VERIFY-001: SHEET_COMMENT_ATTACHMENT_LINK_FAILED');
-    }
+  if (gpayUrl && writtenNote.indexOf(gpayUrl) === -1) {
+    throw new Error('SNP-SHEET-VERIFY-001: SHEET_COMMENT_ATTACHMENT_LINK_FAILED');
   }
 
   return targetRow;
@@ -724,6 +834,8 @@ function inspectEmployeeSheetRowOwner_(ss, sheetName, targetRow, cacheOpt) {
         primaryEnd: primaryEnd,
         commentsCol: commentsCol,
         amtCol: amtCol,
+        noteCol: commentsCol || amtCol,
+        sheet: sh,
         values: values
       };
     }
@@ -739,7 +851,12 @@ function inspectEmployeeSheetRowOwner_(ss, sheetName, targetRow, cacheOpt) {
 
   const rVals = sheetData.values[rowNum - 1];
   const rowEmpty = !rVals.some(function(v) { return String(v === undefined || v === null ? '' : v).trim() !== ''; });
-  const embeddedId = extractSnapNPayIdFromRowValues_(rVals);
+  let embeddedId = extractSnapNPayIdFromRowValues_(rVals);
+  if (!embeddedId && sheetData.noteCol && sheetData.sheet) {
+    const noteCell = sheetData.sheet.getRange(rowNum, sheetData.noteCol);
+    const note = noteCell && typeof noteCell.getNote === 'function' ? String(noteCell.getNote() || '') : '';
+    embeddedId = extractSnapNPayIdFromRowValues_([note]);
+  }
   const amt = sheetData.amtCol && rVals[sheetData.amtCol - 1] !== '' && rVals[sheetData.amtCol - 1] !== undefined
     ? Number(rVals[sheetData.amtCol - 1])
     : null;
