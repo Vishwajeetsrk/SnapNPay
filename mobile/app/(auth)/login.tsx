@@ -100,6 +100,15 @@ export default function LoginScreen() {
           </Text>
 
           <View style={styles.card}>
+            {authConfig.isExpoGo ? (
+              <View style={styles.expoGoNotice}>
+                <Ionicons name="information-circle-outline" size={18} color="#92400E" />
+                <Text style={styles.expoGoText}>
+                  Expo Go previews the app UI cleanly, while Google Sign-In requires an EAS Development/Preview APK (Android) or IPA (iOS) built for org.godreams.snapnpay.
+                </Text>
+              </View>
+            ) : null}
+
             <GoogleSignInButton
               label="Continue with Google"
               onPress={handleGooglePress}
@@ -108,7 +117,7 @@ export default function LoginScreen() {
             />
 
             <Text style={styles.helper}>
-              Only authorized accounts can access reimbursement data.
+              API: {authConfig.apiBaseUrl} • Only authorized accounts can access reimbursement data.
             </Text>
 
             {authError ? <StructuredErrorCard error={authError} onRetry={handleGooglePress} /> : null}
@@ -216,6 +225,24 @@ const styles = StyleSheet.create({
     marginTop: 12,
     textAlign: 'center',
     lineHeight: 18,
+  },
+  expoGoNotice: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 8,
+    padding: 10,
+    borderRadius: 10,
+    backgroundColor: '#FFFBEB',
+    borderWidth: 1,
+    borderColor: '#FDE68A',
+    marginBottom: 12,
+  },
+  expoGoText: {
+    flex: 1,
+    fontSize: 12,
+    lineHeight: 17,
+    color: '#92400E',
+    fontWeight: '600',
   },
   devWrap: {
     marginTop: 18,
