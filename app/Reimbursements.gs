@@ -2979,3 +2979,32 @@ function adminSendTestEmail() {
     status: 'TEST'
   }, auth.runtime, auth.spreadsheet);
 }
+
+function adminResolveNotes(options) {
+  const auth = requireAdmin_();
+  const opts = options || {};
+  const count = withScriptLock_(function() {
+    return typeof resolveNotesBulk_ === 'function'
+      ? resolveNotesBulk_(opts, auth.user.email, auth.spreadsheet)
+      : 0;
+  }, 5000, { operation: 'adminResolveNotes' });
+  if (count > 0 && typeof appendAudit_ === 'function') {
+    appendAudit_(
+      'SYSTEM-NOTES',
+      auth.user.email,
+      'NOTES_RESOLVED',
+      'OPEN',
+      'RESOLVED',
+      'Resolved ' + count + ' issue(s) (' + String(opts.mode || 'SINGLE') + ')',
+      auth.spreadsheet
+    );
+  }
+  const notes = typeof listNotesRecords_ === 'function'
+    ? listNotesRecords_({}, 1, 20, auth.spreadsheet)
+    : null;
+  return {
+    ok: true,
+    resolvedCount: count,
+    notes: notes
+  };
+}

@@ -1888,3 +1888,42 @@ test('57. Admin Email Designer controls colors, layout, custom footer, preview H
   assert.match(lastMail.htmlBody, /src="cid:orgLogo"/, 'Gmail requires cid:orgLogo instead of data: URI');
   assert.ok(lastMail.inlineImages && lastMail.inlineImages.orgLogo, 'MailApp must receive inlineImages.orgLogo Blob');
 });
+
+test('58. Admin Error Center adminResolveNotes enforces admin RBAC and supports SINGLE, WARNINGS, and ALL resolution', () => {
+  const h = setupStandardEnvironment();
+  h.setActiveUser('admin@example.org');
+
+  h.api.appendNote_({ severity: 'WARNING', category: 'PERFORMANCE', errorCode: 'SLOW_OPERATION', message: 'Uploading bill took 15000 ms', issueKey: 'WARN_SLOW_1' }, h.mainSs);
+  h.api.appendNote_({ severity: 'INFO', category: 'INFO_NOTE', errorCode: 'INFO_1', message: 'Informational check', issueKey: 'INFO_KEY_1' }, h.mainSs);
+  h.api.appendNote_({ severity: 'ERROR', category: 'VALIDATION', errorCode: 'SNP-VALID-001', message: 'Invalid folder ID', issueKey: 'ERR_FOLDER_1' }, h.mainSs);
+  h.api.appendNote_({ severity: 'CRITICAL', category: 'SYSTEM', errorCode: 'SNP-SYS-001', message: 'Temporary outage', issueKey: 'CRIT_SYS_1' }, h.mainSs);
+
+  // Non-admin must be blocked
+  h.setActiveUser('alice@example.org');
+  assert.throws(() => h.api.adminResolveNotes({ mode: 'ALL' }), /Administrator authorization is required/i);
+
+  // Admin resolves warnings + non-error info notices only, keeping ERROR and CRITICAL open
+  h.setActiveUser('admin@example.org');
+  const warnRes = h.api.adminResolveNotes({ mode: 'WARNINGS' });
+  assert.equal(warnRes.ok, true);
+  assert.equal(warnRes.resolvedCount, 2);
+  assert.equal(warnRes.notes.summary.warnings, 0);
+  assert.equal(warnRes.notes.summary.errors, 1);
+  assert.equal(warnRes.notes.summary.critical, 1);
+  assert.equal(warnRes.notes.summary.open, 2);
+
+  // Resolve single ERROR item by issueKey
+  const singleRes = h.api.adminResolveNotes({ mode: 'SINGLE', issueKey: 'ERR_FOLDER_1' });
+  assert.equal(singleRes.ok, true);
+  assert.equal(singleRes.resolvedCount, 1);
+  assert.equal(singleRes.notes.summary.errors, 0);
+  assert.equal(singleRes.notes.summary.critical, 1);
+  assert.equal(singleRes.notes.summary.open, 1);
+
+  // Clear remaining open CRITICAL item with ALL
+  const allRes = h.api.adminResolveNotes({ mode: 'ALL' });
+  assert.equal(allRes.ok, true);
+  assert.equal(allRes.resolvedCount, 1);
+  assert.equal(allRes.notes.summary.open, 0);
+  assert.equal(allRes.notes.summary.resolved, 4);
+});

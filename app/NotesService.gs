@@ -194,6 +194,66 @@ function resolveNotesByIssueKey_(issueKey, resolvedBy, ss) {
   return updated;
 }
 
+function resolveNotesBulk_(options, resolvedBy, ss) {
+  const spreadsheet = ss || getMainSpreadsheet_();
+  const sh = spreadsheet.getSheetByName(SHEETS.NOTES);
+  if (!sh || sh.getLastRow() < 2) return 0;
+
+  const opts = options || {};
+  const mode = String(opts.mode || 'SINGLE').toUpperCase();
+  const targetRowNum = Number(opts.rowNumber || 0);
+  const targetIssueKey = String(opts.issueKey || '').trim();
+
+  const lastCol = Math.max(NOTES_HEADERS.length, sh.getLastColumn());
+  const headers = sh.getRange(1, 1, 1, lastCol).getValues()[0];
+  const hMap = buildHeaderIndexMap_(headers);
+  const rIdx = hMap['resolved'];
+  const sIdx = hMap['status'];
+  const sevIdx = hMap['severity'];
+  const kIdx = hMap['issuekey'];
+  const raIdx = hMap['resolvedat'];
+  const rbIdx = hMap['resolvedby'];
+
+  const rows = sh.getRange(2, 1, sh.getLastRow() - 1, lastCol).getValues();
+  const now = nowIso_();
+  let updated = 0;
+
+  for (let i = 0; i < rows.length; i++) {
+    const rNum = i + 2;
+    const row = rows[i];
+    const isResolved = rIdx !== undefined ? toBool_(row[rIdx]) : false;
+    const curStatus = sIdx !== undefined ? String(row[sIdx] || '').toUpperCase() : '';
+    if (isResolved || curStatus === 'RESOLVED') continue;
+
+    const sev = sevIdx !== undefined ? String(row[sevIdx] || 'INFO').toUpperCase() : 'INFO';
+    const rowKey = kIdx !== undefined ? String(row[kIdx] || '').trim() : '';
+
+    let shouldResolve = false;
+    if (mode === 'ALL') {
+      shouldResolve = true;
+    } else if (mode === 'WARNINGS') {
+      shouldResolve = sev !== 'CRITICAL' && sev !== 'ERROR';
+    } else if (targetRowNum && rNum === targetRowNum) {
+      shouldResolve = true;
+    } else if (targetIssueKey && rowKey === targetIssueKey) {
+      shouldResolve = true;
+    }
+
+    if (shouldResolve) {
+      if (rIdx !== undefined) row[rIdx] = true;
+      if (sIdx !== undefined) row[sIdx] = 'RESOLVED';
+      if (raIdx !== undefined) row[raIdx] = now;
+      if (rbIdx !== undefined) row[rbIdx] = resolvedBy || 'admin';
+      updated++;
+    }
+  }
+
+  if (updated > 0) {
+    sh.getRange(2, 1, rows.length, lastCol).setValues(rows);
+  }
+  return updated;
+}
+
 function listNotesRecords_(filters, page, pageSize, ss) {
   const spreadsheet = ss || getMainSpreadsheet_();
   const sh = spreadsheet.getSheetByName(SHEETS.NOTES);
