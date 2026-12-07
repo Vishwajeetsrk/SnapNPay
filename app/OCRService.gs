@@ -123,6 +123,29 @@ function extractReceiptInlineData_(uploadedBill) {
   return { mimeType: mimeType, base64: b64 };
 }
 
+function callGeminiFlashGenerate_(apiKey, body) {
+  const models = ['gemini-3-flash-preview', 'gemini-flash-latest'];
+  let lastResponse = null;
+  for (let i = 0; i < models.length; i++) {
+    const endpoint = 'https://generativelanguage.googleapis.com/v1beta/models/' +
+      models[i] + ':generateContent?key=' + encodeURIComponent(apiKey);
+    lastResponse = UrlFetchApp.fetch(endpoint, {
+      method: 'post',
+      contentType: 'application/json',
+      muteHttpExceptions: true,
+      payload: JSON.stringify(body)
+    });
+    const code = lastResponse.getResponseCode();
+    if (code >= 200 && code < 300) {
+      return lastResponse;
+    }
+    if (code !== 404 && code !== 503 && code !== 429) {
+      return lastResponse;
+    }
+  }
+  return lastResponse;
+}
+
 function extractAmountWithGeminiFree_(uploadedBill, cfg, runtime) {
   const apiKey = cfg.geminiApiKey || cfg.ocrApiKey;
   if (!apiKey) {
@@ -149,8 +172,6 @@ function extractAmountWithGeminiFree_(uploadedBill, cfg, runtime) {
     };
   }
   const currency = (runtime && runtime.organization && runtime.organization.currency) || 'INR';
-  const endpoint = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=' +
-    encodeURIComponent(apiKey);
   const body = {
     contents: [{
       parts: [
@@ -173,12 +194,7 @@ function extractAmountWithGeminiFree_(uploadedBill, cfg, runtime) {
   };
   let response;
   try {
-    response = UrlFetchApp.fetch(endpoint, {
-      method: 'post',
-      contentType: 'application/json',
-      muteHttpExceptions: true,
-      payload: JSON.stringify(body)
-    });
+    response = callGeminiFlashGenerate_(apiKey, body);
   } catch (err) {
     return {
       ok: false,
@@ -381,15 +397,9 @@ function testAiOcrConnection_(cfgOpt, runtimeOpt) {
   if (mode === 'GEMINI_FREE') {
     const key = cfg.geminiApiKey || cfg.ocrApiKey;
     if (!key) return { ok: false, provider: 'GEMINI_FREE', latencyMs: 0, detail: 'GEMINI_API_KEY is not set.' };
-    const res = UrlFetchApp.fetch(
-      'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=' + encodeURIComponent(key),
-      {
-        method: 'post',
-        contentType: 'application/json',
-        muteHttpExceptions: true,
-        payload: JSON.stringify({ contents: [{ parts: [{ text: 'Reply with OK only.' }] }] })
-      }
-    );
+    const res = callGeminiFlashGenerate_(key, {
+      contents: [{ parts: [{ text: 'Reply with OK only.' }] }]
+    });
     const code = res.getResponseCode();
     return {
       ok: code >= 200 && code < 300,
