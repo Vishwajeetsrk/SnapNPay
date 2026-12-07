@@ -6,6 +6,11 @@ import {
   maskClientId,
   NativeOAuthError,
 } from '../src/services/authErrors.ts';
+import {
+  formatNetworkFailureMessage,
+  redactHeadersForDevLog,
+  validateApiEndpointUrl,
+} from '../src/config/envRules.ts';
 
 test('Mobile Auth error mapping covers OAuth, Network, and Backend codes cleanly', () => {
   const apiUrl = 'https://api.example.org';
@@ -26,7 +31,12 @@ test('Mobile Auth error mapping covers OAuth, Network, and Backend codes cleanly
 
   const net1 = mapAuthErrorToStructured({ status: 0, errorCode: 'SNP-NET-001', message: 'Network fail' }, apiUrl);
   assert.equal(net1.errorCode, 'SNP-NET-001');
-  assert.match(net1.whatHappened, /cannot be reached/i);
+  assert.match(net1.whatHappened, /temporarily unavailable/i);
+  assert.doesNotMatch(net1.why, /api\.example\.org/);
+
+  const devNet1 = mapAuthErrorToStructured({ status: 0, errorCode: 'SNP-DEV-NET-001', message: 'Dev unreachable' }, apiUrl);
+  assert.equal(devNet1.errorCode, 'SNP-DEV-NET-001');
+  assert.match(devNet1.whatHappened, /cannot reach the local development server/i);
 
   const net2 = mapAuthErrorToStructured({ status: 0, errorCode: 'SNP-NET-002', message: 'Timeout' }, apiUrl);
   assert.equal(net2.errorCode, 'SNP-NET-002');
@@ -44,4 +54,30 @@ test('Mobile Auth error mapping covers OAuth, Network, and Backend codes cleanly
     apiUrl
   );
   assert.equal(auth5.errorCode, 'SNP-AUTH-005');
+});
+
+test('Environment URL guardrails block port 8081, block LAN/HTTP in PRODUCTION, and redact headers', () => {
+  assert.equal(validateApiEndpointUrl('http://192.168.50.10:4000', 'DEV'), 'http://192.168.50.10:4000');
+  assert.equal(validateApiEndpointUrl(undefined, 'DEV', true), 'http://10.0.2.2:4000');
+  assert.throws(() => validateApiEndpointUrl('http://192.168.50.10:8081', 'DEV'), /8081/);
+  assert.throws(() => validateApiEndpointUrl('http://192.168.50.10:4000', 'PRODUCTION'), /HTTPS/);
+  assert.throws(() => validateApiEndpointUrl('https://192.168.50.10', 'PRODUCTION'), /local or LAN/);
+  assert.equal(
+    validateApiEndpointUrl('https://snapnpaygodreams.vercel.app/', 'PRODUCTION'),
+    'https://snapnpaygodreams.vercel.app'
+  );
+
+  const masked = redactHeadersForDevLog({
+    'Content-Type': 'application/json',
+    Authorization: 'Bearer secret-jwt',
+    Cookie: 'sid=abc',
+  });
+  assert.equal(masked.Authorization, '[REDACTED]');
+  assert.equal(masked.Cookie, '[REDACTED]');
+  assert.equal(masked['Content-Type'], 'application/json');
+
+  const prodFail = formatNetworkFailureMessage('https://snapnpaygodreams.vercel.app', 'PRODUCTION');
+  assert.doesNotMatch(prodFail.message, /vercel\.app|192\.168|8081|4000/);
+  const devFail = formatNetworkFailureMessage('http://192.168.50.10:4000', 'DEV');
+  assert.equal(devFail.errorCode, 'SNP-DEV-NET-001');
 });

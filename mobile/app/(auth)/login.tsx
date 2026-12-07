@@ -18,11 +18,13 @@ import {
   type StructuredAuthError,
 } from '../../src/services/authService';
 import { saveSessionToken } from '../../src/services/secureSession';
+import { isDevDiagnosticsAllowed } from '../../src/config/environment';
 
 export default function LoginScreen() {
   const router = useRouter();
   const qc = useQueryClient();
   const devMode = useMemo(() => isDevLoginAllowed(), []);
+  const showDevDiagnostics = useMemo(() => isDevDiagnosticsAllowed(), []);
   const authConfig = useMemo(() => buildGoogleAuthConfig(), []);
 
   const [devEmail, setDevEmail] = useState('');
@@ -116,9 +118,22 @@ export default function LoginScreen() {
               loading={loading}
             />
 
-            <Text style={styles.helper}>
-              API: {authConfig.apiBaseUrl} • Only authorized accounts can access reimbursement data.
-            </Text>
+              <Text style={styles.helper}>
+                Only authorized accounts can access reimbursement data.
+                {showDevDiagnostics ? ` • API: ${authConfig.apiBaseUrl}` : ''}
+              </Text>
+
+              {showDevDiagnostics ? (
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => router.push('/dev-diagnostics')}
+                  style={{ marginTop: 10, alignItems: 'center' }}
+                >
+                  <Text style={{ fontSize: 12.5, fontWeight: '700', color: T.primary, textDecorationLine: 'underline' }}>
+                    Open DEV Network Diagnostics
+                  </Text>
+                </Pressable>
+              ) : null}
 
             {authError ? <StructuredErrorCard error={authError} onRetry={handleGooglePress} /> : null}
           </View>

@@ -38,8 +38,12 @@ test('Backend API: Auth, RBAC isolation, Idempotent Submit, File Magic-Bytes, Pa
 
   const healthRes = await apiJson(baseUrl, '/health');
   assert.equal(healthRes.status, 200);
+  assert.equal(healthRes.json.version, '1.0.0');
+  assert.ok(healthRes.json.timestamp);
   const deepHealthRes = await apiJson(baseUrl, '/health?deep=1');
   assert.equal(deepHealthRes.status, 200);
+  const unauthAdminHealth = await apiJson(baseUrl, '/admin/health');
+  assert.equal(unauthAdminHealth.status, 401);
 
   // Both the root and /api are public service indexes; non-API paths are real 404s.
   const apiIndexRes = await apiJson(baseUrl, '/api');

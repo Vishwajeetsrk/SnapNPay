@@ -28,6 +28,7 @@ export default function RootLayout() {
         <Stack.Screen name="settings/index" options={{ title: 'Profile & Settings' }} />
         <Stack.Screen name="admin/users" options={{ title: 'Admin: Users & Mappings' }} />
         <Stack.Screen name="admin/dropdowns" options={{ title: 'Admin: Dropdown Options' }} />
+        <Stack.Screen name="dev-diagnostics" options={{ title: 'DEV Network Diagnostics' }} />
       </Stack>
     </QueryClientProvider>
   );

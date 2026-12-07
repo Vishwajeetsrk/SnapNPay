@@ -7,10 +7,12 @@ import { Card, PrimaryButton, ProfileBadge } from '../../src/components/UiCompon
 import { DEFAULT_MOBILE_THEME as T } from '../../src/constants/theme';
 import { signOutNativeGoogleSafely } from '../../src/services/authService';
 import { clearSessionToken } from '../../src/services/secureSession';
+import { isDevDiagnosticsAllowed } from '../../src/config/environment';
 
 export default function SettingsScreen() {
   const router = useRouter();
   const qc = useQueryClient();
+  const showDevDiagnostics = isDevDiagnosticsAllowed();
   const boot = useQuery({ queryKey: ['bootstrap'], queryFn: () => mobileApi.getBootstrap() });
   const user = boot.data?.user;
   const brand = boot.data?.branding;
@@ -58,9 +60,17 @@ export default function SettingsScreen() {
             Website: {brand?.websiteUrl || 'https://godreams.org/'}
           </Text>
         </Pressable>
-        <Text style={styles.line}>API Endpoint: {API_BASE_URL}</Text>
+        {showDevDiagnostics ? <Text style={styles.line}>API Endpoint: {API_BASE_URL}</Text> : null}
       </Card>
       <View style={{ gap: 10 }}>
+        {showDevDiagnostics ? (
+          <PrimaryButton
+            label="DEV Network Diagnostics"
+            iconName="pulse-outline"
+            variant="secondary"
+            onPress={() => router.push('/dev-diagnostics')}
+          />
+        ) : null}
         <PrimaryButton label="Sign Out" iconName="log-out-outline" variant="secondary" onPress={handleLogout} />
         <PrimaryButton label="Deactivate My Account" iconName="trash-outline" variant="danger" onPress={handleDeactivate} />
       </View>

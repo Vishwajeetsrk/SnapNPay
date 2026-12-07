@@ -3,6 +3,7 @@
 .clasp.json
 .env
 .env.*
+.env.local
 !.env.example
 *.key
 *.pem
@@ -21,6 +22,8 @@ prd/
 # Dependencies & OS/IDE clutter
 node_modules/
 .expo/
+mobile/android/
+mobile/ios/
 .DS_Store
 Thumbs.db
 *.log

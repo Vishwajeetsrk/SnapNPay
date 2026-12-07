@@ -43,12 +43,32 @@ export function validateExpensePayload(input: Record<string, unknown>, activeLis
   return parsed.data;
 }
 
+export function sanitizeUploadFilename(filename: string): string {
+  const base = String(filename || '')
+    .replace(/\\/g, '/')
+    .split('/')
+    .pop() || '';
+  const cleaned = base
+    .replace(/\.\.+/g, '.')
+    .replace(/[\x00-\x1f<>:"|?*]/g, '_')
+    .trim();
+  if (!cleaned || cleaned === '.' || cleaned === '..') {
+    throw new ValidationError('Invalid upload filename.');
+  }
+  const lower = cleaned.toLowerCase();
+  if (/\.(html?|svg|js|mjs|cjs|exe|bat|cmd|ps1|sh)$/i.test(lower)) {
+    throw new ValidationError('Executable or HTML/SVG file types are not permitted.');
+  }
+  return cleaned;
+}
+
 export function validateUploadedFile(
   filename: string,
   mimeType: string,
   base64Content: string,
   branding: OrganizationBranding
-): { buffer: Buffer; mimeType: string; fileSize: number } {
+): { buffer: Buffer; mimeType: string; fileSize: number; safeFilename: string } {
+  const safeFilename = sanitizeUploadFilename(filename);
   const cleanMime = String(mimeType || '').trim().toLowerCase();
   const supported = new Set([
     ...branding.allowedMimeTypes.map((m) => m.toLowerCase()),
@@ -61,14 +81,14 @@ export function validateUploadedFile(
   const cleanB64 = String(base64Content || '').replace(/^data:[^;]+;base64,/, '');
   const buffer = Buffer.from(cleanB64, 'base64');
   if (!buffer.length) {
-    throw new ValidationError(`Empty file "${filename}".`);
+    throw new ValidationError(`Empty file "${safeFilename}".`);
   }
   const maxBytes = branding.maxFileMb * 1024 * 1024;
   if (buffer.length > maxBytes) {
-    throw new ValidationError(`File "${filename}" exceeds ${branding.maxFileMb} MB limit.`);
+    throw new ValidationError(`File "${safeFilename}" exceeds ${branding.maxFileMb} MB limit.`);
   }
 
-  const headHex = buffer.subarray(0, 8).toString('hex').toLowerCase();
+  const headHex = buffer.subarray(0, 12).toString('hex').toLowerCase();
   const headAscii = buffer.subarray(0, 5).toString('ascii');
   if (cleanMime === 'application/pdf' && headAscii !== '%PDF-') {
     throw new ValidationError('File content does not match PDF signature.');
@@ -79,6 +99,9 @@ export function validateUploadedFile(
   if (cleanMime === 'image/jpeg' && !headHex.startsWith('ffd8ff')) {
     throw new ValidationError('File content does not match JPEG signature.');
   }
+  if (cleanMime === 'image/webp' && (buffer.subarray(0, 4).toString('ascii') !== 'RIFF' || buffer.subarray(8, 12).toString('ascii') !== 'WEBP')) {
+    throw new ValidationError('File content does not match WEBP signature.');
+  }
 
-  return { buffer, mimeType: cleanMime, fileSize: buffer.length };
+  return { buffer, mimeType: cleanMime, fileSize: buffer.length, safeFilename };
 }

@@ -86,13 +86,20 @@ export function mapAuthErrorToStructured(err: unknown, apiBaseUrl: string): Stru
   }
 
   if (isApiErrorLike(err)) {
-    if (err.errorCode === 'SNP-NET-001') {
+    if (err.errorCode === 'SNP-NET-001' || err.errorCode === 'SNP-DEV-NET-001') {
+      const isDevMode = err.errorCode === 'SNP-DEV-NET-001';
       return {
-        errorCode: 'SNP-NET-001',
-        title: 'Server Unreachable',
-        whatHappened: 'SnapNPay server cannot be reached.',
-        why: `Could not connect to ${apiBaseUrl}.`,
-        whatYouCanDo: 'Check your internet connection and try again.',
+        errorCode: err.errorCode,
+        title: isDevMode ? 'Development Server Unavailable' : 'Server Unreachable',
+        whatHappened: isDevMode
+          ? 'SnapNPay cannot reach the local development server.'
+          : 'SnapNPay is temporarily unavailable.',
+        why: isDevMode
+          ? `Could not connect to ${apiBaseUrl}. Verify Metro (8081) and Backend (4000) are running.`
+          : 'Please check your internet connection and try again.',
+        whatYouCanDo: isDevMode
+          ? 'Use same Wi-Fi LAN, open TCP 8081/4000 on Private firewall, or run npx expo start --tunnel.'
+          : 'Check your internet connection and try again.',
         canRetry: true,
         requestId: err.requestId,
       };

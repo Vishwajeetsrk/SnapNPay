@@ -10,14 +10,42 @@ import { RecordService } from './services/recordService.ts';
 import { validateUploadedFile, ValidationError } from './services/validationService.ts';
 import { newUuid } from './utils/crypto.ts';
 
-function sendJson(res: http.ServerResponse, status: number, body: unknown, requestId?: string, cacheControl?: string): void {
+function resolveCorsHeaders(req: http.IncomingMessage, env: BackendEnv): Record<string, string> {
+  const origin = String(req.headers.origin || '').trim();
+  const base: Record<string, string> = {
+    'Access-Control-Allow-Methods': 'GET,POST,PATCH,PUT,DELETE,OPTIONS',
+    'Access-Control-Allow-Headers': 'Content-Type,Authorization',
+  };
+  if (env.corsAllowedOrigins.length > 0) {
+    if (origin && env.corsAllowedOrigins.includes(origin)) {
+      base['Access-Control-Allow-Origin'] = origin;
+      base.Vary = 'Origin';
+    }
+    return base;
+  }
+  if (env.environment !== 'PRODUCTION' || !origin) {
+    base['Access-Control-Allow-Origin'] = '*';
+  }
+  return base;
+}
+
+function sendJson(
+  res: http.ServerResponse,
+  status: number,
+  body: unknown,
+  requestId?: string,
+  cacheControl?: string,
+  corsHeaders?: Record<string, string>
+): void {
   const headers: Record<string, string> = {
     'Content-Type': 'application/json; charset=utf-8',
     'X-Content-Type-Options': 'nosniff',
     'X-Frame-Options': 'DENY',
-    'Access-Control-Allow-Origin': '*',
-    'Access-Control-Allow-Methods': 'GET,POST,PATCH,PUT,DELETE,OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type,Authorization',
+    ...(corsHeaders || {
+      'Access-Control-Allow-Origin': '*',
+      'Access-Control-Allow-Methods': 'GET,POST,PATCH,PUT,DELETE,OPTIONS',
+      'Access-Control-Allow-Headers': 'Content-Type,Authorization',
+    }),
   };
   if (cacheControl) headers['Cache-Control'] = cacheControl;
   if (requestId) headers['X-Request-Id'] = requestId;
@@ -51,8 +79,9 @@ export function createAppServer(
 
   return http.createServer(async (req, res) => {
     const requestId = newUuid();
+    const cors = resolveCorsHeaders(req, env);
     if (req.method === 'OPTIONS') {
-      sendJson(res, 204, {}, requestId);
+      sendJson(res, 204, {}, requestId, undefined, cors);
       return;
     }
 
@@ -94,8 +123,10 @@ export function createAppServer(
           service: 'snapnpay-backend',
           driver: repo.driverName,
           environment: env.environment,
+          version: '1.0.0',
+          timestamp: new Date().toISOString(),
           ...(bridge ? { bridge } : {}),
-        }, undefined, 'no-store');
+        }, undefined, 'no-store', cors);
         return;
       }
 
@@ -121,14 +152,19 @@ export function createAppServer(
         return;
       }
 
-      // Only /api/* is protected. Unknown non-API paths are real 404s, not auth errors.
-      if (!path.startsWith('/api/')) {
-        sendJson(res, 404, { ok: false, errorCode: 'SNP-NOT-FOUND', message: 'Endpoint not found.', requestId }, requestId);
+      // Only /api/* and protected /admin/health require Auth below.
+      if (!path.startsWith('/api/') && path !== '/admin/health') {
+        sendJson(res, 404, { ok: false, errorCode: 'SNP-NOT-FOUND', message: 'Endpoint not found.', requestId }, requestId, undefined, cors);
         return;
       }
 
       // Authenticated routes below
       const user = await authenticateRequest(req.headers.authorization, env, repo);
+
+      if (method === 'GET' && path === '/admin/health') {
+        sendJson(res, 200, { ok: true, health: await adminSvc.getHealthReport(user) }, requestId, 'no-store', cors);
+        return;
+      }
 
       if (method === 'GET' && path === '/api/users/me') {
         sendJson(res, 200, { ok: true, user });
@@ -237,7 +273,7 @@ export function createAppServer(
           userId: user.userId,
           recordId,
           kind,
-          originalFilename: filename,
+          originalFilename: validated.safeFilename,
           mimeType: validated.mimeType,
           fileSize: validated.fileSize,
           folderId: user.driveFolderId || 'ROOT',

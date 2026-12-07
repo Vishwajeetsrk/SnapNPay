@@ -1,4 +1,10 @@
 import { getSessionToken } from '../services/secureSession';
+import {
+  formatNetworkFailureMessage,
+  getAppEnvironmentMode,
+  redactHeadersForDevLog,
+  validateApiEndpointUrl,
+} from '../config/environment';
 import type {
   MobileBranding,
   MobileDocument,
@@ -8,8 +14,7 @@ import type {
 } from '../types/models';
 
 // Standard Expo public env configuration (never embed secrets in mobile bundles)
-export const API_BASE_URL =
-  process.env.EXPO_PUBLIC_API_URL || 'http://localhost:4000';
+export const API_BASE_URL = validateApiEndpointUrl(process.env.EXPO_PUBLIC_API_URL);
 
 export class ApiError extends Error {
   readonly status: number;
@@ -32,6 +37,11 @@ async function apiRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
   };
   if (token) headers.Authorization = `Bearer ${token}`;
 
+  const envMode = getAppEnvironmentMode();
+  if (__DEV__) {
+    console.log('[SnapNPay API]', init.method || 'GET', `${API_BASE_URL}${path}`, redactHeadersForDevLog(headers));
+  }
+
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 15000);
   let res: Response;
@@ -44,13 +54,16 @@ async function apiRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
   } catch (err) {
     clearTimeout(timer);
     if (err instanceof Error && err.name === 'AbortError') {
-      throw new ApiError(0, 'SNP-NET-002', `Authentication/server request timed out while connecting to ${API_BASE_URL} (${path}).`);
+      throw new ApiError(
+        0,
+        'SNP-NET-002',
+        envMode === 'DEV'
+          ? `Request timed out connecting to ${API_BASE_URL} (${path}). Verify backend (port 4000) is running and reachable.`
+          : 'SnapNPay is temporarily unavailable. Please check your internet connection and try again.'
+      );
     }
-    throw new ApiError(
-      0,
-      'SNP-NET-001',
-      `Network unreachable: could not connect to SnapNPay backend at ${API_BASE_URL}. Check Wi-Fi/server status.`
-    );
+    const netMsg = formatNetworkFailureMessage(API_BASE_URL, envMode);
+    throw new ApiError(0, netMsg.errorCode, netMsg.message);
   }
   clearTimeout(timer);
 

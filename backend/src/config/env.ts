@@ -10,6 +10,7 @@ export interface BackendEnv {
   dbDriver: DbDriver;
   appsScriptBridgeUrl: string;
   bridgeServiceActorEmail: string;
+  corsAllowedOrigins: string[];
   googleSpreadsheetId: string;
   googleRootDriveFolderId: string;
   databaseUrl: string;
@@ -93,6 +94,10 @@ export function loadEnv(): BackendEnv {
     dbDriver,
     appsScriptBridgeUrl: process.env.APPS_SCRIPT_BRIDGE_URL || '',
     bridgeServiceActorEmail: (process.env.BRIDGE_SERVICE_ACTOR_EMAIL || '').trim().toLowerCase(),
+    corsAllowedOrigins: (process.env.CORS_ALLOWED_ORIGINS || '')
+      .split(',')
+      .map((o) => o.trim())
+      .filter(Boolean),
     googleSpreadsheetId: process.env.GOOGLE_SPREADSHEET_ID || '',
     googleRootDriveFolderId: process.env.GOOGLE_ROOT_DRIVE_FOLDER_ID || '',
     databaseUrl: process.env.DATABASE_URL || '',
