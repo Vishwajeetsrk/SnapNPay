@@ -7,9 +7,13 @@ import { createRepository } from './repositories/index.ts';
 import type { IDataRepository } from './repositories/types.ts';
 import { AdminService } from './services/adminService.ts';
 import { AuthService, type GoogleTokenVerifier } from './services/authService.ts';
-import { dispatchFcmNotification, type FirebaseTokenVerifier } from './services/firebaseService.ts';
+import {
+  dispatchFcmNotification,
+  generateFirebasePasswordResetLink,
+  type FirebaseTokenVerifier,
+} from './services/firebaseService.ts';
 import { NotFoundError, RecordService } from './services/recordService.ts';
-import { validateUploadedFile, ValidationError } from './services/validationService.ts';
+import { validateEmail, validateUploadedFile, ValidationError } from './services/validationService.ts';
 import { newUuid } from './utils/crypto.ts';
 
 function resolveCorsHeaders(req: http.IncomingMessage, env: BackendEnv): Record<string, string> {
@@ -219,6 +223,47 @@ export function createAppServer(
         const body = await readJsonBody(req);
         const result = await authSvc.login(body);
         respond(200, { ok: true, ...result }, 'no-store');
+        return;
+      }
+
+      // Public Password Reset (ensures authorized SnapNPay_Users exist in Firebase Auth & dispatches branded reset link via Workspace Gmail when Firebase Admin is configured)
+      if (method === 'POST' && path === '/api/auth/password-reset') {
+        if (!authLimiter.allow(`reset:${clientIp}`)) {
+          respond(429, { ok: false, errorCode: 'SNP-RATE-AUTH', message: 'Too many password reset attempts. Wait 60 seconds.', requestId }, 'no-store');
+          return;
+        }
+        const body = await readJsonBody(req);
+        const cleanEmail = validateEmail(body.email);
+        const hasAdminConfig = Boolean(env.firebaseProjectId && (env.firebaseClientEmail && env.firebasePrivateKey || process.env.GOOGLE_APPLICATION_CREDENTIALS));
+        let clientTriggerRequired = !hasAdminConfig;
+        try {
+          const targetUser = await repo.findUserByEmail(cleanEmail);
+          if (targetUser && targetUser.active && hasAdminConfig) {
+            const linkRes = await generateFirebasePasswordResetLink(
+              env,
+              targetUser.email,
+              targetUser.name,
+              targetUser.role
+            );
+            const mailer = repo as unknown as {
+              sendPasswordResetEmail?: (email: string, name: string, resetUrl: string) => Promise<{ ok: boolean }>;
+            };
+            if (linkRes.adminConfigured && linkRes.resetUrl && typeof mailer.sendPasswordResetEmail === 'function') {
+              await mailer.sendPasswordResetEmail(targetUser.email, targetUser.name, linkRes.resetUrl);
+              clientTriggerRequired = false;
+            } else {
+              clientTriggerRequired = true;
+            }
+          }
+        } catch (resetErr) {
+          console.warn('[auth] Password reset helper skipped:', resetErr instanceof Error ? resetErr.message : resetErr);
+          clientTriggerRequired = true;
+        }
+        respond(200, {
+          ok: true,
+          clientTriggerRequired,
+          message: 'If an authorized account exists for this email, password reset instructions have been sent.',
+        }, 'no-store');
         return;
       }
 

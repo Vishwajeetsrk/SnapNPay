@@ -534,4 +534,8 @@ export class AppsScriptBridgeRepository extends MemoryRepository {
   async fixDuplicates(actorEmail: string): Promise<Record<string, unknown>> {
     return this.callBridge<Record<string, unknown>>('fixDuplicates', {}, actorEmail);
   }
+
+  async sendPasswordResetEmail(email: string, name: string, resetUrl: string): Promise<{ ok: boolean }> {
+    return this.callBridge<{ ok: boolean }>('sendPasswordResetEmail', { email, name, resetUrl }, this.getServiceActor());
+  }
 }

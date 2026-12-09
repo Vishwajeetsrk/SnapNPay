@@ -70,8 +70,19 @@ export function LoginView({ onSuccess }: { onSuccess: () => void }) {
     }
     setLoading(true);
     try {
-      await sendWebPasswordReset(email);
-      setNotice(`Password reset link sent to ${email.trim().toLowerCase()}.`);
+      let shouldRunClientReset = true;
+      try {
+        const apiRes = await webApi.requestPasswordReset(email.trim().toLowerCase());
+        shouldRunClientReset = apiRes.clientTriggerRequired !== false;
+      } catch {
+        // Fallback cleanly to Firebase client reset
+      }
+      if (shouldRunClientReset) {
+        await sendWebPasswordReset(email);
+      }
+      setNotice(
+        `Reset request submitted for ${email.trim().toLowerCase()}. Check Inbox and Spam folders. Note: if you normally sign in using Google or your Email/Password login has not been created in Firebase yet, tap "Continue with Google" or ask your Admin to provision your Firebase password account.`
+      );
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not send reset email.');
     } finally {

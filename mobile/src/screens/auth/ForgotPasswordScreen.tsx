@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Alert, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import type { AuthStackParamList } from '../../navigation/types';
+import { mobileApi } from '../../api/client';
 import { Card, PrimaryButton } from '../../components/UiComponents';
 import { DEFAULT_MOBILE_THEME as T } from '../../constants/theme';
 import { sendFirebasePasswordReset } from '../../services/firebaseAuth';
@@ -21,7 +22,16 @@ export function ForgotPasswordScreen({ route, navigation }: Props) {
     }
     setBusy(true);
     try {
-      await sendFirebasePasswordReset(clean);
+      let runClientReset = true;
+      try {
+        const res = await mobileApi.requestPasswordReset(clean);
+        runClientReset = res.clientTriggerRequired !== false;
+      } catch {
+        // Fallback to Firebase client reset
+      }
+      if (runClientReset) {
+        await sendFirebasePasswordReset(clean);
+      }
       setSent(true);
     } catch (err) {
       Alert.alert('Reset Failed', err instanceof Error ? err.message : 'Unable to send reset email.');

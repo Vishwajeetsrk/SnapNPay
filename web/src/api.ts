@@ -135,6 +135,11 @@ export const webApi = {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
+  requestPasswordReset: (email: string) =>
+    request<{ clientTriggerRequired: boolean; message: string }>('/api/auth/password-reset', {
+      method: 'POST',
+      body: JSON.stringify({ email }),
+    }),
   getConfigVersion: () => request<{ version: string }>('/api/config/version'),
   getBootstrap: () =>
     request<{ user: WebUser; branding: WebBranding; lists: WebDropdownOption[] }>('/api/bootstrap'),

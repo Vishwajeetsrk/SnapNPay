@@ -61,6 +61,7 @@ const BRIDGE_ALLOWED_ACTIONS_ = {
   resolveNotes: true,
   verifyDuplicates: true,
   fixDuplicates: true,
+  sendPasswordResetEmail: true,
   findRecordByClientRequestId: true
 };
 
@@ -609,6 +610,18 @@ function doPost(e) {
         return bridgeJsonResponse_({ ok: true, data: res });
       }
       return bridgeJsonResponse_({ ok: true, data: { ok: true, detachedCount: 0, reSyncedCount: 0, failedCount: 0 } });
+    }
+
+    if (action === 'sendPasswordResetEmail') {
+      requireBridgeAdmin_(actor, runtime);
+      const targetEmail = String(payload.email || '').trim().toLowerCase();
+      const targetName = String(payload.name || '').trim();
+      const resetUrl = String(payload.resetUrl || '').trim();
+      if (!targetEmail || !resetUrl) {
+        return bridgeJsonResponse_({ ok: false, errorCode: 'SNP-VALID-001', error: 'email and resetUrl required.' });
+      }
+      const res = sendPasswordResetEmail_(targetEmail, targetName, resetUrl, runtime);
+      return bridgeJsonResponse_({ ok: Boolean(res && res.ok), data: res });
     }
 
     return bridgeJsonResponse_({ ok: false, errorCode: 'SNP-BRIDGE-ACTION', error: 'Unsupported bridge action: ' + action });

@@ -408,4 +408,13 @@ test('Backend Phase 2+ Hardening: Firebase ID token, VIEWER read-only, config ve
     body: JSON.stringify([1, 2, 3]),
   });
   assert.equal(rawArrRes.status, 400);
+
+  // 8. Public password-reset returns uniform 200 without leaking user existence
+  const rstKnown = await apiJson(baseUrl, '/api/auth/password-reset', 'POST', { email: 'alice@example.org' });
+  const rstUnknown = await apiJson(baseUrl, '/api/auth/password-reset', 'POST', { email: 'nobody@example.org' });
+  const rstBad = await apiJson(baseUrl, '/api/auth/password-reset', 'POST', { email: 'not-an-email' });
+  assert.equal(rstKnown.status, 200);
+  assert.equal(rstUnknown.status, 200);
+  assert.equal(rstKnown.json.clientTriggerRequired, rstUnknown.json.clientTriggerRequired);
+  assert.equal(rstBad.status, 400);
 });

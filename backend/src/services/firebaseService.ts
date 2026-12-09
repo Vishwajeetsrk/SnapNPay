@@ -24,6 +24,7 @@ let firebaseAdminAuth: {
   getUserByEmail(email: string): Promise<{ uid: string; disabled: boolean }>;
   createUser(props: { email: string; displayName?: string; disabled?: boolean; emailVerified?: boolean }): Promise<{ uid: string }>;
   updateUser(uid: string, props: { displayName?: string; disabled?: boolean }): Promise<unknown>;
+  generatePasswordResetLink(email: string): Promise<string>;
 } | null = null;
 let firebaseAdminMessaging: {
   sendEachForMulticast(msg: {
@@ -237,6 +238,21 @@ export async function syncFirebaseAuthUser(
     console.warn('[firebase] syncFirebaseAuthUser skipped:', err instanceof Error ? err.message : err);
     return { synced: false };
   }
+}
+
+export async function generateFirebasePasswordResetLink(
+  env: BackendEnv,
+  email: string,
+  name: string,
+  role: UserRole
+): Promise<{ adminConfigured: boolean; resetUrl?: string }> {
+  const hasAdmin = await ensureFirebaseAdmin(env);
+  if (!hasAdmin || !firebaseAdminAuth) {
+    return { adminConfigured: false };
+  }
+  await syncFirebaseAuthUser(env, email, name, true, role);
+  const resetUrl = await firebaseAdminAuth.generatePasswordResetLink(email.trim().toLowerCase());
+  return { adminConfigured: true, resetUrl };
 }
 
 export async function dispatchFcmNotification(

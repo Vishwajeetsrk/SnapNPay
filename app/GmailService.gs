@@ -419,3 +419,47 @@ function sendSubmissionEmail_(user, reimbursementId, status, details, extraVars,
   }, extraVars || {}), runtime, ss);
   return Boolean(res && res.ok);
 }
+
+/**
+ * Sends a branded HTML password-reset link email for Firebase Auth accounts.
+ */
+function sendPasswordResetEmail_(toEmail, userName, resetUrl, runtime) {
+  const email = String(toEmail || '').trim().toLowerCase();
+  const safeUrl = String(resetUrl || '').trim();
+  if (!email || !/^https:\/\//i.test(safeUrl)) {
+    return { ok: false, error: 'Valid recipient email and https reset URL are required.' };
+  }
+  const rt = runtime || getRuntimeSettings_();
+  const appName = (rt && rt.app && rt.app.appName) ? rt.app.appName : 'SnapNPay';
+  const orgName = (rt && rt.organization && rt.organization.organization_name) ? rt.organization.organization_name : 'Guardians of Dreams';
+  const primary = (rt && rt.organization && rt.organization.primary_color) ? rt.organization.primary_color : '#347A3D';
+  const dark = (rt && rt.organization && rt.organization.secondary_color) ? rt.organization.secondary_color : '#245F30';
+  const safeName = escapeHtmlEmail_(userName || email.split('@')[0]);
+  const subject = '[' + appName + '] Reset Your Password — ' + orgName;
+  const plain =
+    'Hello ' + (userName || email) + ',\n\n' +
+    'Use the secure link below to set or reset your ' + appName + ' password:\n\n' +
+    safeUrl + '\n\n' +
+    'If you did not request this, you can safely ignore this email.';
+  const htmlBody =
+    '<!doctype html><html><body style="margin:0;padding:24px;background:#FFFCF8;font-family:Arial,sans-serif;color:#17231A;">' +
+    '<div style="max-width:560px;margin:0 auto;background:#FFFFFF;border:1px solid #DDE8DC;border-radius:16px;overflow:hidden;">' +
+    '<div style="background:' + escapeHtmlEmail_(primary) + ';padding:20px 24px;color:#FFFFFF;border-bottom:4px solid #FF8A45;">' +
+    '<div style="font-size:20px;font-weight:700;">' + escapeHtmlEmail_(appName) + '</div>' +
+    '<div style="font-size:12.5px;opacity:0.92;margin-top:4px;">' + escapeHtmlEmail_(orgName) + ' • Password Reset</div>' +
+    '</div>' +
+    '<div style="padding:24px;">' +
+    '<p style="margin-top:0;">Hello <strong>' + safeName + '</strong>,</p>' +
+    '<p>Click the button below to set or reset your password for <strong>' + escapeHtmlEmail_(email) + '</strong>:</p>' +
+    '<p style="margin:22px 0;"><a href="' + escapeHtmlEmail_(safeUrl) + '" style="display:inline-block;background:' + escapeHtmlEmail_(dark) + ';color:#FFFFFF;text-decoration:none;padding:12px 22px;border-radius:10px;font-weight:700;">Set / Reset Password</a></p>' +
+    '<p style="font-size:12.5px;color:#5B6D5E;">If the button does not open, copy this link into your browser:<br><span style="word-break:break-all;">' + escapeHtmlEmail_(safeUrl) + '</span></p>' +
+    '</div></div></body></html>';
+
+  MailApp.sendEmail({
+    to: email,
+    subject: subject,
+    body: plain,
+    htmlBody: htmlBody
+  });
+  return { ok: true, to: email };
+}

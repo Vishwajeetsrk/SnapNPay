@@ -1998,4 +1998,18 @@ test('59. Bridge storeDocument returns driveFileId/fileSize, records include use
   assert.equal(upRes.ok, true, upRes.error);
   const afterLists = h.api.getLists(h.mainSs);
   assert.equal((afterLists.lists['Location'] || []).includes('COK-TEST'), true);
+
+  // 5. Bridge sendPasswordResetEmail validates https resetUrl & sends branded HTML email
+  const badReset = JSON.parse(h.api.doPost(signCall('sendPasswordResetEmail', {
+    email: 'alice@example.org',
+    resetUrl: 'http://insecure.example.org/reset'
+  }, 'admin@example.org')).getContent());
+  assert.equal(badReset.ok, false);
+
+  const okReset = JSON.parse(h.api.doPost(signCall('sendPasswordResetEmail', {
+    email: 'alice@example.org',
+    name: 'Alice',
+    resetUrl: 'https://snapnpay-30e78.firebaseapp.com/__/auth/action?mode=resetPassword&oobCode=TEST'
+  }, 'admin@example.org')).getContent());
+  assert.equal(okReset.ok, true, okReset.error);
 });

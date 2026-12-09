@@ -94,6 +94,11 @@ export const mobileApi = {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
+  requestPasswordReset: (email: string) =>
+    apiRequest<{ clientTriggerRequired: boolean; message: string }>('/api/auth/password-reset', {
+      method: 'POST',
+      body: JSON.stringify({ email }),
+    }),
   getConfigVersion: () =>
     apiRequest<{ version: string; updatedAt?: string; appName?: string; maintenanceMode?: boolean }>(
       '/api/config/version',
