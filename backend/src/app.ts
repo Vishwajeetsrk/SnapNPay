@@ -56,6 +56,10 @@ function sendJson(
   if (cacheControl) headers['Cache-Control'] = cacheControl;
   if (requestId) headers['X-Request-Id'] = requestId;
   res.writeHead(status, headers);
+  if (status === 204 || status === 304) {
+    res.end();
+    return;
+  }
   res.end(JSON.stringify(body));
 }
 
