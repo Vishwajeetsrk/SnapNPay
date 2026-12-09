@@ -203,6 +203,36 @@ flowchart LR
 
 ---
 
+## 100% Independent Production Cloud Deployment Plan (Solving SNP-NET-002)
+
+To run your app **completely independently** anywhere (on 4G/5G mobile data, offline, or Wi-Fi) without needing your PC or local server running (`http://192.168.1.136:4000` timing out):
+
+### Step 1: Deploy Backend to Vercel (FREE)
+1. Push your `backend/` folder to GitHub.
+2. Import the project into [Vercel](https://vercel.com) (Root directory: `backend`).
+3. Add Environment Variables in Vercel Dashboard:
+   - `JWT_SECRET`
+   - `BRIDGE_SHARED_SECRET`
+   - `FIREBASE_PROJECT_ID=snapnpay-30e78`
+   - `FIREBASE_CLIENT_EMAIL=firebase-adminsdk-fbsvc@snapnpay-30e78.iam.gserviceaccount.com`
+   - `APPS_SCRIPT_BRIDGE_URL=https://script.google.com/macros/s/.../exec`
+4. Deploy! Vercel gives you a live production URL: `https://snapnpay.vercel.app`.
+
+### Step 2: Configure Mobile for Cloud Production (`mobile/.env`)
+Update `mobile/.env` to point to your live Vercel backend:
+```env
+EXPO_PUBLIC_ENVIRONMENT=PRODUCTION
+EXPO_PUBLIC_API_URL=https://snapnpay.vercel.app
+EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID=465799364385-mf2h2k57toak6u1qjlfsbtn5m9s21c5c.apps.googleusercontent.com
+EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID=465799364385-mf2h2k57toak6u1qjlfsbtn5m9s21c5c.apps.googleusercontent.com
+EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID=465799364385-up7f9lah33d92p64ht63a2k2vpbvttfu.apps.googleusercontent.com
+```
+
+### Step 3: Build & Install Standalone App
+Once configured with a live cloud backend, build the standalone APK or IPA. The mobile app will communicate directly with Vercel + Firebase + Google Workspace from anywhere in the world!
+
+---
+
 <div align="center">
   <img src="./assets/brand/guardians-logo.png" alt="Guardians of Dreams" width="42"><br>
   <strong>Guardians of Dreams</strong> • <a href="https://godreams.org/">godreams.org</a><br>
