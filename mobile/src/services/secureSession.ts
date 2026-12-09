@@ -1,28 +1,34 @@
-import * as SecureStore from 'expo-secure-store';
-import AsyncStorage from '@react-native-async-storage/async-storage';
-import { Platform } from 'react-native';
+import * as Keychain from 'react-native-keychain';
 
-const TOKEN_KEY = 'snapnpay_session_jwt';
+const SERVICE_NAME = 'org.godreams.snapnpay.session';
 
 export async function saveSessionToken(token: string): Promise<void> {
-  if (Platform.OS === 'web') {
-    await AsyncStorage.setItem(TOKEN_KEY, token);
+  if (!token) {
+    await clearSessionToken();
     return;
   }
-  await SecureStore.setItemAsync(TOKEN_KEY, token);
+  await Keychain.setGenericPassword('snapnpay_session', token, {
+    service: SERVICE_NAME,
+    accessible: Keychain.ACCESSIBLE.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
+  });
 }
 
 export async function getSessionToken(): Promise<string | null> {
-  if (Platform.OS === 'web') {
-    return AsyncStorage.getItem(TOKEN_KEY);
+  try {
+    const creds = await Keychain.getGenericPassword({ service: SERVICE_NAME });
+    if (creds && creds.password) {
+      return creds.password;
+    }
+    return null;
+  } catch {
+    return null;
   }
-  return SecureStore.getItemAsync(TOKEN_KEY);
 }
 
 export async function clearSessionToken(): Promise<void> {
-  if (Platform.OS === 'web') {
-    await AsyncStorage.removeItem(TOKEN_KEY);
-    return;
+  try {
+    await Keychain.resetGenericPassword({ service: SERVICE_NAME });
+  } catch {
+    // Ignore when already cleared
   }
-  await SecureStore.deleteItemAsync(TOKEN_KEY);
 }

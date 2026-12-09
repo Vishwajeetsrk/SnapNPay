@@ -4,7 +4,7 @@ const PRIVATE_OR_LOCAL_HOST_RE =
   /^(localhost|127\.0\.0\.1|10\.0\.2\.2|0\.0\.0\.0|192\.168\.\d+\.\d+|10\.\d+\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+)$/i;
 
 const SENSITIVE_KEY_RE =
-  /^(authorization|cookie|set-cookie|token|id_token|idtoken|access_token|refresh_token|x-api-key)$/i;
+  /^(authorization|cookie|set-cookie|token|id_token|idtoken|access_token|refresh_token|x-api-key|password)$/i;
 
 export function isPrivateOrLocalHostname(hostname: string): boolean {
   const clean = hostname.trim().replace(/^\[|\]$/g, '');
@@ -20,7 +20,7 @@ export function validateApiEndpointUrl(
   const trimmed = String(rawUrl || '').trim().replace(/\/+$/, '');
   if (!trimmed) {
     if (envMode !== 'DEV') {
-      throw new Error(`SNP-CONFIG-001: EXPO_PUBLIC_API_URL is required in ${envMode}.`);
+      throw new Error(`SNP-CONFIG-001: SNAPNPAY_API_URL is required in ${envMode}.`);
     }
     return isAndroidEmulator ? 'http://10.0.2.2:4000' : 'http://localhost:4000';
   }
@@ -29,12 +29,12 @@ export function validateApiEndpointUrl(
   try {
     parsed = new URL(trimmed);
   } catch {
-    throw new Error('SNP-CONFIG-001: EXPO_PUBLIC_API_URL must be a valid URL.');
+    throw new Error('SNP-CONFIG-001: API URL must be a valid URL.');
   }
 
   if (parsed.port === '8081') {
     throw new Error(
-      'SNP-DEV-NET-001: EXPO_PUBLIC_API_URL cannot use port 8081 (Metro bundler). Point API URL to backend port 4000 or an HTTPS backend.'
+      'SNP-NET-001: API URL cannot target port 8081 (build bundler). Point API URL to the SnapNPay HTTPS backend.'
     );
   }
 
@@ -59,17 +59,17 @@ export function redactHeadersForDevLog(headers: Record<string, string>): Record<
 }
 
 export function formatNetworkFailureMessage(
-  targetUrl: string,
+  _targetUrl: string,
   envMode: AppEnvironmentMode
 ): { errorCode: string; message: string } {
-  if (envMode !== 'DEV') {
+  if (envMode === 'DEV') {
     return {
-      errorCode: 'SNP-NET-001',
-      message: 'SnapNPay is temporarily unavailable. Please check your internet connection and try again.',
+      errorCode: 'SNP-DEV-NET-001',
+      message: 'Unable to reach local development API server. Verify backend (port 4000) is running.',
     };
   }
   return {
-    errorCode: 'SNP-DEV-NET-001',
-    message: `Development server unavailable. SnapNPay cannot connect to ${targetUrl}. Check that Metro (port 8081) or the local backend (port 4000) is running and reachable on Wi-Fi or via npx expo start --tunnel. Error: SNP-DEV-NET-001`,
+    errorCode: 'SNP-NET-001',
+    message: 'SnapNPay is temporarily unavailable. Please check your internet connection and try again.',
   };
 }

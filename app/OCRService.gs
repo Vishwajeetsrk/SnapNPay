@@ -280,7 +280,7 @@ function parseTotalAmountFromOcrText_(text) {
   const s = String(text || '');
   if (!s.trim()) return NaN;
   const priorityMatches = [];
-  const totalRe = /(?:grand\s*total|net\s*amount|total\s*amount|amount\s*paid|total|payable)\s*[:\-₹$]*\s*([0-9][0-9,]*(?:\.\d{1,2})?)/gi;
+  const totalRe = /\b(?:grand\s*total|net\s*amount|total\s*amount|amount\s*paid|total|payable)\b(?!\s*(?:items?|qty|quantity|count|pages?))\s*[:\-₹$]*\s*([0-9][0-9,]*(?:\.\d{1,2})?)/gi;
   let m;
   while ((m = totalRe.exec(s)) !== null) {
     const val = Number(String(m[1]).replace(/,/g, ''));
@@ -357,7 +357,32 @@ function extractAmountWithOcrSpaceFree_(uploadedBill, cfg) {
       errorDetail: 'OCR.space returned HTTP ' + code
     };
   }
-  const data = JSON.parse(response.getContentText() || '{}');
+  let data = {};
+  try {
+    data = JSON.parse(response.getContentText() || '{}');
+  } catch (parseErr) {
+    return {
+      ok: false,
+      status: 'PENDING',
+      billAmount: null,
+      confidence: null,
+      provider: 'OCR_SPACE_FREE',
+      reason: 'OCR_SPACE_INVALID_JSON',
+      errorDetail: 'OCR.space returned an unexpected non-JSON response.'
+    };
+  }
+  if (data && (data.IsErroredOnProcessing || (data.OCRExitCode && Number(data.OCRExitCode) > 2))) {
+    const errMsg = Array.isArray(data.ErrorMessage) ? data.ErrorMessage.join('; ') : String(data.ErrorMessage || 'OCR processing failed.');
+    return {
+      ok: false,
+      status: 'PENDING',
+      billAmount: null,
+      confidence: null,
+      provider: 'OCR_SPACE_FREE',
+      reason: 'OCR_SPACE_API_ERROR',
+      errorDetail: errMsg
+    };
+  }
   const text = (data && data.ParsedResults && data.ParsedResults[0] && data.ParsedResults[0].ParsedText) || '';
   const billAmount = parseTotalAmountFromOcrText_(text);
   if (!Number.isFinite(billAmount) || billAmount < 0) {
@@ -415,11 +440,23 @@ function testAiOcrConnection_(cfgOpt, runtimeOpt) {
       muteHttpExceptions: true
     });
     const code = res.getResponseCode();
+    let bodyErr = '';
+    let parsedOk = code >= 200 && code < 300;
+    try {
+      const parsed = JSON.parse(res.getContentText() || '{}');
+      if (parsed && parsed.IsErroredOnProcessing) {
+        const msg = Array.isArray(parsed.ErrorMessage) ? parsed.ErrorMessage.join('; ') : String(parsed.ErrorMessage || '');
+        if (/api\s*key|invalid|unauthori/i.test(msg)) {
+          parsedOk = false;
+          bodyErr = msg;
+        }
+      }
+    } catch (ignore) {}
     return {
-      ok: code >= 200 && code < 300,
+      ok: parsedOk,
       provider: 'OCR_SPACE_FREE',
       latencyMs: Date.now() - t0,
-      detail: code >= 200 && code < 300 ? 'OCR.space Free API reachable ✓' : ('OCR.space HTTP ' + code)
+      detail: parsedOk ? 'OCR.space Free API reachable ✓' : (bodyErr || ('OCR.space HTTP ' + code))
     };
   }
   if (!cfg.ocrWebhookUrl) {

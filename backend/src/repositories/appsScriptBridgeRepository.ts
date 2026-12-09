@@ -1,11 +1,22 @@
 import crypto from 'node:crypto';
-import { hmacSignature } from '../utils/crypto.ts';
+import { AuthError } from '../middleware/auth.ts';
+import { ValidationError } from '../services/validationService.ts';
+import type {
+  AuditLogRecord,
+  DocumentRecord,
+  DropdownOption,
+  ExpenseRecord,
+  OrganizationBranding,
+  UserRecord,
+  UserRole,
+} from '../types/domain.ts';
+import { hmacSignature, normalizeAppName, sanitizeHexColor } from '../utils/crypto.ts';
 import { MemoryRepository } from './memoryRepository.ts';
-import type { IDataRepository, PaginatedResult, RecordFilter, UploadedFilePayload } from './types.ts';
-import type { AuditLogRecord, DocumentRecord, DropdownOption, ExpenseRecord, UserRecord, UserRole } from '../types/domain.ts';
+import type { PaginatedResult, RecordFilter, UploadedFilePayload } from './types.ts';
 
 const USER_CACHE_TTL_MS = 60_000;
 const DROPDOWN_CACHE_TTL_MS = 300_000;
+const BRANDING_CACHE_TTL_MS = 120_000;
 
 const BRIDGE_ROLES: Record<string, UserRole> = {
   ADMIN: 'ADMIN',
@@ -16,11 +27,22 @@ const BRIDGE_ROLES: Record<string, UserRole> = {
   VIEWER: 'VIEWER',
 };
 
+export class BridgeError extends Error {
+  readonly status: number;
+  readonly code: string;
+
+  constructor(status: number, code: string, message: string) {
+    super(message);
+    this.status = status;
+    this.code = code;
+  }
+}
+
 /**
  * Signed HMAC-SHA256 bridge connecting this Node API to SnapNPay's deployed Apps Script Web App (`apps-script/bridge.gs`).
  * Transmits { ts, nonce, sig } in the JSON body because Google Apps Script strips custom HTTP request headers.
  */
-export class AppsScriptBridgeRepository extends MemoryRepository implements IDataRepository {
+export class AppsScriptBridgeRepository extends MemoryRepository {
   override readonly driverName = 'apps_script';
   private readonly bridgeUrl: string;
   private readonly sharedSecret: string;
@@ -28,7 +50,7 @@ export class AppsScriptBridgeRepository extends MemoryRepository implements IDat
   private readonly userCache = new Map<string, { user: UserRecord | null; expiresAt: number }>();
   private usersCache: { users: UserRecord[]; expiresAt: number } | null = null;
   private dropdownCache = new Map<boolean, { options: DropdownOption[]; expiresAt: number }>();
-  private lastActorEmail = '';
+  private brandingCache: { branding: OrganizationBranding; expiresAt: number } | null = null;
 
   constructor(bridgeUrl: string, sharedSecret: string, serviceActorEmail = '') {
     super();
@@ -37,9 +59,23 @@ export class AppsScriptBridgeRepository extends MemoryRepository implements IDat
     this.serviceActorEmail = serviceActorEmail.trim().toLowerCase();
   }
 
+  private mapBridgeException(code: string | undefined, message: string): Error {
+    const cleanCode = String(code || '').trim();
+    if (/SNP-AUTH-00[12]|SNP-BRIDGE-AUTH/i.test(cleanCode) || /SNP-AUTH-00[12]|SNP-BRIDGE-AUTH/i.test(message)) {
+      return new AuthError(401, cleanCode || 'SNP-AUTH-001', message);
+    }
+    if (/SNP-AUTH-00[3456]|SNP-MAINT/i.test(cleanCode) || /SNP-AUTH-00[3456]|Administrator/i.test(message)) {
+      return new AuthError(403, cleanCode || 'SNP-AUTH-005', message);
+    }
+    if (/SNP-VALID|Validation|required|Unsupported|must be/i.test(cleanCode) || /is required|exceed|Unsupported/i.test(message)) {
+      return new ValidationError(message);
+    }
+    return new BridgeError(502, cleanCode || 'SNP-BRIDGE-ERR', message);
+  }
+
   private async callBridge<T>(action: string, payload: Record<string, unknown>, actorEmail = ''): Promise<T> {
     if (!this.bridgeUrl) {
-      throw new Error('APPS_SCRIPT_BRIDGE_URL is not configured.');
+      throw new BridgeError(503, 'SNP-BRIDGE-CONFIG', 'APPS_SCRIPT_BRIDGE_URL is not configured.');
     }
     const ts = Date.now();
     const nonce = crypto.randomUUID();
@@ -47,19 +83,31 @@ export class AppsScriptBridgeRepository extends MemoryRepository implements IDat
     const canonical = `${ts}:${nonce}:${action}:${JSON.stringify(payload || {})}:${cleanActor}`;
     const sig = hmacSignature(canonical, this.sharedSecret);
 
-    const res = await fetch(this.bridgeUrl, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action, payload, actorEmail: cleanActor, ts, nonce, sig }),
-    });
-    if (!res.ok) {
-      throw new Error(`Apps Script bridge HTTP ${res.status}`);
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 25_000);
+    try {
+      const res = await fetch(this.bridgeUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action, payload, actorEmail: cleanActor, ts, nonce, sig }),
+        signal: controller.signal,
+      });
+      if (!res.ok) {
+        throw new BridgeError(502, 'SNP-BRIDGE-HTTP', `Apps Script bridge HTTP ${res.status}`);
+      }
+      const json = (await res.json()) as { ok: boolean; data?: T; error?: string; errorCode?: string };
+      if (!json.ok) {
+        throw this.mapBridgeException(json.errorCode, json.error || 'Apps Script bridge returned error.');
+      }
+      return json.data as T;
+    } catch (err) {
+      if (err instanceof BridgeError || err instanceof AuthError || err instanceof ValidationError) {
+        throw err;
+      }
+      throw new BridgeError(503, 'SNP-BRIDGE-NET', err instanceof Error ? err.message : 'Apps Script bridge unreachable.');
+    } finally {
+      clearTimeout(timer);
     }
-    const json = (await res.json()) as { ok: boolean; data?: T; error?: string };
-    if (!json.ok) {
-      throw new Error(json.error || 'Apps Script bridge returned error.');
-    }
-    return json.data as T;
   }
 
   private mapBridgeUser(raw: Record<string, unknown>): UserRecord {
@@ -84,14 +132,119 @@ export class AppsScriptBridgeRepository extends MemoryRepository implements IDat
     };
   }
 
+  private mapBridgeRecord(raw: Record<string, unknown>): ExpenseRecord {
+    const email = String(raw.email || '').trim().toLowerCase();
+    const rawTarget = raw.targetRow;
+    const parsedTarget = rawTarget !== undefined && rawTarget !== null && rawTarget !== '' ? Number(rawTarget) : null;
+    const rawDate = String(raw.expenseDate || '').trim();
+    const expenseDate = /^\d{4}-\d{2}-\d{2}/.test(rawDate) ? rawDate.slice(0, 10) : rawDate;
+    return {
+      reimbursementId: String(raw.reimbursementId || ''),
+      clientRequestId: String(raw.clientRequestId || ''),
+      userId: String(raw.userId || email).trim().toLowerCase(),
+      email,
+      name: String(raw.name || ''),
+      sheetName: String(raw.sheetName || ''),
+      targetRow: Number.isFinite(parsedTarget) && parsedTarget! > 0 ? parsedTarget : null,
+      sheetUrl: String(raw.sheetUrl || '') || undefined,
+      driveFolderUrl: String(raw.driveFolderUrl || '') || undefined,
+      duplicateRowConflict: Boolean(raw.duplicateRowConflict),
+      duplicateIds: Array.isArray(raw.duplicateIds) ? raw.duplicateIds.map(String) : undefined,
+      expenseDate,
+      expenseType: String(raw.expenseType || ''),
+      location: String(raw.location || ''),
+      cciName: String(raw.cciName || ''),
+      modeOfTransport: String(raw.modeOfTransport || ''),
+      expenseDetails: String(raw.expenseDetails || ''),
+      projectAdmin: String(raw.projectAdmin || ''),
+      enteredAmount: Number(raw.enteredAmount || 0),
+      ocrAmount: raw.ocrAmount !== null && raw.ocrAmount !== undefined && raw.ocrAmount !== '' ? Number(raw.ocrAmount) : null,
+      difference: raw.difference !== null && raw.difference !== undefined && raw.difference !== '' ? Number(raw.difference) : null,
+      amountCheck: (String(raw.amountCheck || 'PENDING').toUpperCase() as ExpenseRecord['amountCheck']),
+      comments: String(raw.comments || ''),
+      status: (String(raw.status || 'PROCESSING').toUpperCase() as ExpenseRecord['status']),
+      driveFileId: String(raw.driveFileId || ''),
+      driveUrl: String(raw.driveUrl || ''),
+      gpayFileId: String(raw.gpayFileId || ''),
+      gpayUrl: String(raw.gpayUrl || ''),
+      errorCode: String(raw.errorCode || ''),
+      errorMessage: String(raw.errorMessage || ''),
+      retryCount: Number(raw.retryCount || 0),
+      createdAt: String(raw.createdAt || ''),
+      updatedAt: String(raw.updatedAt || ''),
+    };
+  }
+
+  private mapBridgeDropdown(raw: Record<string, unknown>): DropdownOption {
+    const srcRaw = String(raw.source || raw.sourceDetail || 'ADMIN').toUpperCase();
+    const source: DropdownOption['source'] =
+      srcRaw === 'WORKBOOK' || srcRaw === 'IMPORT' || srcRaw === 'SYSTEM' ? srcRaw : 'ADMIN';
+    return {
+      id: String(raw.id || (raw.rowNumber ? `ROW-${raw.rowNumber}` : '')),
+      field: String(raw.field || ''),
+      value: String(raw.value || ''),
+      displayLabel: String(raw.displayLabel || raw.value || ''),
+      active: raw.active === true || String(raw.active).toUpperCase() === 'TRUE',
+      sortOrder: Number(raw.sortOrder || 0),
+      source,
+      isSystemOption: Boolean(raw.isSystemOption),
+      notes: String(raw.notes || ''),
+      usageCount: Number(raw.usageCount || 0),
+      createdAt: String(raw.createdAt || ''),
+      updatedAt: String(raw.updatedAt || ''),
+    };
+  }
+
+  private mapPublicConfigToBranding(cfg: Record<string, unknown>): OrganizationBranding {
+    const org = (cfg.organization || {}) as Record<string, unknown>;
+    const ocrRaw = String(cfg.ocrMode || 'MANUAL').toUpperCase();
+    const envRaw = String(cfg.environment || 'PRODUCTION').toUpperCase();
+    const gpayRaw = String(cfg.gpayPolicy || 'OPTIONAL').toUpperCase();
+    return {
+      appName: normalizeAppName(cfg.appName),
+      organizationName: String(org.name || 'Guardians of Dreams'),
+      shortName: String(org.shortName || 'GoD'),
+      tagline: String(org.tagline || 'Internal Expense & Reimbursement Portal'),
+      supportEmail: String(org.supportEmail || ''),
+      websiteUrl: String(org.websiteUrl || 'https://godreams.org/'),
+      logoUrl: String(org.logo || ''),
+      primaryColor: sanitizeHexColor(org.brandPrimaryColor, '#347A3D'),
+      secondaryColor: sanitizeHexColor(org.brandPrimaryDark, '#245F30'),
+      currency: String(org.currency || 'INR'),
+      currencySymbol: String(org.currencySymbol || '₹'),
+      maxFileMb: Number(cfg.maxFileMb || 8),
+      maxFilesPerSubmission: Number(cfg.maxFilesPerSubmission || 5),
+      allowedMimeTypes: Array.isArray(cfg.allowedMimeTypes)
+        ? cfg.allowedMimeTypes.map(String)
+        : ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'],
+      gpayPolicy: gpayRaw === 'REQUIRED_ON_MISMATCH' || gpayRaw === 'ALWAYS_REQUIRED' ? gpayRaw : 'OPTIONAL',
+      ocrMode:
+        ocrRaw === 'GEMINI_FREE' || ocrRaw === 'OCR_SPACE_FREE' || ocrRaw === 'WEBHOOK' || ocrRaw === 'OFF'
+          ? ocrRaw
+          : 'MANUAL',
+      environment: envRaw === 'DEV' || envRaw === 'STAGING' ? envRaw : 'PRODUCTION',
+      configVersion: String(cfg.configVersion || '1'),
+      allowFutureDates: Boolean(cfg.allowFutureDates),
+      maxAmountInr: Number(cfg.maxAmountInr || 100000),
+      requireCciForTravel: Boolean(cfg.requireCciForTravel),
+      requireProjectAdmin: Boolean(cfg.requireProjectAdmin),
+    };
+  }
+
   private rememberUser(user: UserRecord): void {
-    if (user.email) this.lastActorEmail = user.email;
     this.userCache.set(user.email, { user, expiresAt: Date.now() + USER_CACHE_TTL_MS });
     if (this.usersCache) {
       const next = this.usersCache.users.filter((u) => u.email !== user.email);
       next.push(user);
       this.usersCache = { users: next, expiresAt: this.usersCache.expiresAt };
     }
+  }
+
+  private getServiceActor(): string {
+    if (!this.serviceActorEmail) {
+      throw new BridgeError(503, 'SNP-BRIDGE-ACTOR', 'BRIDGE_SERVICE_ACTOR_EMAIL is required.');
+    }
+    return this.serviceActorEmail;
   }
 
   override async findUserByEmail(email: string): Promise<UserRecord | null> {
@@ -108,11 +261,6 @@ export class AppsScriptBridgeRepository extends MemoryRepository implements IDat
     return user;
   }
 
-  /**
-   * Resolve one user by email. The dedicated `resolveUser` action is the fast
-   * path; older bridge deployments fall back to the signed `bootstrap` action,
-   * which resolves the same actor without needing the wider user list.
-   */
   private async lookupBridgeUser(email: string): Promise<Record<string, unknown> | null> {
     try {
       return await this.callBridge<Record<string, unknown> | null>('resolveUser', { email });
@@ -125,8 +273,7 @@ export class AppsScriptBridgeRepository extends MemoryRepository implements IDat
       const boot = await this.callBridge<{ user?: Record<string, unknown> }>('bootstrap', {}, email);
       return boot?.user || null;
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      if (/SNP-AUTH-00[34]/.test(message)) return null;
+      if (err instanceof AuthError && /SNP-AUTH-00[34]/.test(err.code)) return null;
       throw err;
     }
   }
@@ -135,131 +282,249 @@ export class AppsScriptBridgeRepository extends MemoryRepository implements IDat
     const clean = String(userId || '').trim();
     if (!clean) return null;
     if (clean.includes('@')) return this.findUserByEmail(clean);
-
-    const cached = Array.from(this.userCache.values()).find((entry) => entry.user && entry.user.userId === clean);
-    if (cached?.user) return cached.user;
-    if (this.usersCache) {
-      const found = this.usersCache.users.find((u) => u.userId === clean);
-      if (found) return found;
-    }
-    return super.findUserById(clean);
+    const users = await this.listUsers();
+    return users.find((u) => u.userId === clean) || null;
   }
 
   override async listUsers(): Promise<UserRecord[]> {
     if (this.usersCache && this.usersCache.expiresAt > Date.now()) return this.usersCache.users;
-    if (!this.serviceActorEmail) return super.listUsers();
-
-    const raw = await this.callBridge<Record<string, unknown>[]>('listUsers', {}, this.serviceActorEmail);
+    const raw = await this.callBridge<Record<string, unknown>[]>('listUsers', {}, this.getServiceActor());
     const users = (raw || []).map((u) => this.mapBridgeUser(u)).filter((u) => u.email);
     this.usersCache = { users, expiresAt: Date.now() + USER_CACHE_TTL_MS };
     for (const user of users) {
       this.userCache.set(user.email, { user, expiresAt: Date.now() + USER_CACHE_TTL_MS });
     }
-    if (!this.lastActorEmail && users.length) this.lastActorEmail = users[0].email;
     return users;
   }
 
-  override async findRecordById(reimbursementId: string): Promise<ExpenseRecord | null> {
-    if (!this.serviceActorEmail) return super.findRecordById(reimbursementId);
+  override async upsertUser(user: UserRecord, actorEmail?: string): Promise<UserRecord> {
+    const saved = await this.callBridge<Record<string, unknown>>(
+      'saveUser',
+      { user },
+      actorEmail || this.getServiceActor()
+    );
+    this.userCache.delete(user.email.toLowerCase());
+    this.usersCache = null;
+    const mapped = this.mapBridgeUser({ ...user, ...saved });
+    this.rememberUser(mapped);
+    return mapped;
+  }
+
+  override async findRecordById(reimbursementId: string, actorEmail?: string): Promise<ExpenseRecord | null> {
     try {
-      return await this.callBridge<ExpenseRecord | null>(
+      const raw = await this.callBridge<Record<string, unknown> | null>(
         'getRecord',
         { reimbursementId },
-        this.serviceActorEmail
+        actorEmail || this.getServiceActor()
       );
+      return raw ? this.mapBridgeRecord(raw) : null;
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       if (/not found/i.test(message)) return null;
-      console.error('[bridge] getRecord failed; checking in-memory records.', message);
-      return super.findRecordById(reimbursementId);
-    }
-  }
-
-  override async findRecordByClientRequestId(clientRequestId: string): Promise<ExpenseRecord | null> {
-    if (!this.serviceActorEmail) return super.findRecordByClientRequestId(clientRequestId);
-    try {
-      return await this.callBridge<ExpenseRecord | null>(
-        'findRecordByClientRequestId',
-        { clientRequestId },
-        this.serviceActorEmail
-      );
-    } catch (err) {
-      console.error('[bridge] findRecordByClientRequestId failed; checking in-memory records.', err instanceof Error ? err.message : err);
-      return super.findRecordByClientRequestId(clientRequestId);
-    }
-  }
-
-  override async updateRecord(reimbursementId: string, patch: Partial<ExpenseRecord>): Promise<ExpenseRecord | null> {
-    if (!this.serviceActorEmail) return super.updateRecord(reimbursementId, patch);
-    try {
-      return await this.callBridge<ExpenseRecord | null>(
-        'updateRecord',
-        { reimbursementId, patch },
-        this.serviceActorEmail
-      );
-    } catch (err) {
-      console.error('[bridge] updateRecord failed.', err instanceof Error ? err.message : err);
       throw err;
     }
   }
 
-  override async createRecord(record: ExpenseRecord): Promise<ExpenseRecord> {
-    const remote = await this.callBridge<Partial<ExpenseRecord>>('createRecord', { record }, record.email);
-    return super.createRecord({ ...record, ...remote });
-  }
-
-  override async storeDocument(file: UploadedFilePayload): Promise<DocumentRecord> {
-    const owner = await this.findUserById(file.userId);
-    const remote = await this.callBridge<Partial<DocumentRecord>>(
-      'storeDocument',
-      { file },
-      owner?.email || this.serviceActorEmail || this.lastActorEmail
+  override async findRecordByClientRequestId(clientRequestId: string, actorEmail?: string): Promise<ExpenseRecord | null> {
+    if (!clientRequestId) return null;
+    const raw = await this.callBridge<Record<string, unknown> | null>(
+      'findRecordByClientRequestId',
+      { clientRequestId },
+      actorEmail || this.getServiceActor()
     );
-    if (!remote.driveFileId || !remote.driveUrl || String(remote.driveFileId).startsWith('DRV_')) {
-      throw new Error('SNP-DRIVE-VERIFY-001: Apps Script bridge did not return a verified Drive file ID and URL.');
-    }
-    const local = await super.storeDocument(file);
-    return { ...local, ...remote };
+    return raw ? this.mapBridgeRecord(raw) : null;
   }
 
   override async listRecords(filter: RecordFilter): Promise<PaginatedResult<ExpenseRecord>> {
-    try {
-      const owner = filter.userId ? await this.findUserById(filter.userId) : null;
-      const actor = owner?.email || this.serviceActorEmail || this.lastActorEmail;
-      return await this.callBridge<PaginatedResult<ExpenseRecord>>('listRecords', { filter }, actor);
-    } catch (err) {
-      console.error('[bridge] listRecords failed; serving in-memory records.', err instanceof Error ? err.message : err);
-      return super.listRecords(filter);
+    const actor = filter.userId && filter.userId.includes('@') ? filter.userId : this.getServiceActor();
+    const res = await this.callBridge<PaginatedResult<Record<string, unknown>>>(
+      'listRecords',
+      { filter },
+      actor
+    );
+    return {
+      ...res,
+      items: (res.items || []).map((item) => this.mapBridgeRecord(item)),
+    };
+  }
+
+  override async createRecord(record: ExpenseRecord): Promise<ExpenseRecord> {
+    const raw = await this.callBridge<Record<string, unknown>>('createRecord', { record }, record.email);
+    return this.mapBridgeRecord({ ...record, ...raw });
+  }
+
+  override async updateRecord(reimbursementId: string, patch: Partial<ExpenseRecord>, actorEmail?: string): Promise<ExpenseRecord | null> {
+    const raw = await this.callBridge<Record<string, unknown> | null>(
+      'updateRecord',
+      { reimbursementId, patch },
+      actorEmail || this.getServiceActor()
+    );
+    return raw ? this.mapBridgeRecord(raw) : null;
+  }
+
+  async justifyBridgeRecord(
+    actorEmail: string,
+    reimbursementId: string,
+    payload: { comments: string; gpayProof?: { name: string; mimeType: string; dataUrl: string } | null }
+  ): Promise<ExpenseRecord> {
+    const res = await this.callBridge<{ record?: Record<string, unknown> }>(
+      'justifyRecord',
+      { reimbursementId, ...payload },
+      actorEmail
+    );
+    if (!res?.record) throw new BridgeError(502, 'SNP-BRIDGE-ERR', 'Justify did not return updated record.');
+    return this.mapBridgeRecord(res.record);
+  }
+
+  async retryBridgeRecord(actorEmail: string, reimbursementId: string): Promise<ExpenseRecord> {
+    const res = await this.callBridge<{ record?: Record<string, unknown> }>(
+      'retryRecord',
+      { reimbursementId },
+      actorEmail
+    );
+    if (!res?.record) throw new BridgeError(502, 'SNP-BRIDGE-ERR', 'Retry did not return updated record.');
+    return this.mapBridgeRecord(res.record);
+  }
+
+  async runAiCheck(actorEmail: string, reimbursementId: string): Promise<Record<string, unknown>> {
+    return this.callBridge<Record<string, unknown>>('runAiCheck', { reimbursementId }, actorEmail);
+  }
+
+  async resolveHealthNotes(actorEmail: string, options: Record<string, unknown>): Promise<{ ok: boolean; resolvedCount: number }> {
+    return this.callBridge<{ ok: boolean; resolvedCount: number }>('resolveNotes', options, actorEmail);
+  }
+
+  async getConfigVersion(): Promise<{ version: string; appVersion?: string; maintenanceMode?: boolean }> {
+    return this.callBridge<{ version: string; appVersion?: string; maintenanceMode?: boolean }>(
+      'getConfigVersion',
+      {},
+      this.getServiceActor()
+    );
+  }
+
+  override async storeDocument(file: UploadedFilePayload): Promise<DocumentRecord> {
+    const owner = file.userId.includes('@') ? await this.findUserByEmail(file.userId) : await this.findUserById(file.userId);
+    const cleanB64 = String(file.base64Content || '').replace(/^data:[^;]+;base64,/i, '');
+    const remote = await this.callBridge<Partial<DocumentRecord>>(
+      'storeDocument',
+      { file: { ...file, base64Content: cleanB64 } },
+      owner?.email || this.getServiceActor()
+    );
+    if (!remote.driveFileId || !remote.driveUrl || String(remote.driveFileId).startsWith('DRV_')) {
+      throw new BridgeError(502, 'SNP-DRIVE-VERIFY-001', 'Apps Script bridge did not return a verified Drive file ID and URL.');
     }
+    const now = new Date().toISOString();
+    return {
+      documentId: `DOC-${remote.driveFileId}`,
+      userId: file.userId,
+      recordId: file.recordId,
+      kind: file.kind,
+      originalFilename: file.originalFilename,
+      driveFileId: String(remote.driveFileId),
+      driveUrl: String(remote.driveUrl),
+      folderId: String(remote.folderId || file.folderId),
+      mimeType: file.mimeType,
+      fileSize: Number(remote.fileSize || file.fileSize),
+      status: 'UPLOADED',
+      createdAt: now,
+    };
   }
 
   override async listDropdowns(includeInactive = false): Promise<DropdownOption[]> {
     const cached = this.dropdownCache.get(includeInactive);
     if (cached && cached.expiresAt > Date.now()) return cached.options;
-    const actor = this.serviceActorEmail || this.lastActorEmail;
-    if (!actor) return super.listDropdowns(includeInactive);
-    try {
-      const options = await this.callBridge<DropdownOption[]>('listDropdowns', { includeInactive }, actor);
-      this.dropdownCache.set(includeInactive, { options, expiresAt: Date.now() + DROPDOWN_CACHE_TTL_MS });
-      return options;
-    } catch (err) {
-      console.error('[bridge] listDropdowns failed; serving in-memory lists.', err instanceof Error ? err.message : err);
-      return super.listDropdowns(includeInactive);
+    const raw = await this.callBridge<Record<string, unknown>[]>(
+      'listDropdowns',
+      { includeInactive },
+      this.getServiceActor()
+    );
+    const options = (raw || []).map((x) => this.mapBridgeDropdown(x));
+    this.dropdownCache.set(includeInactive, { options, expiresAt: Date.now() + DROPDOWN_CACHE_TTL_MS });
+    return options;
+  }
+
+  override async upsertDropdown(opt: DropdownOption): Promise<DropdownOption> {
+    const res = await this.callBridge<Record<string, unknown>>(
+      'upsertDropdown',
+      { item: opt },
+      this.getServiceActor()
+    );
+    this.dropdownCache.clear();
+    this.brandingCache = null;
+    return { ...opt, id: String(res.id || opt.id) };
+  }
+
+  override async editDropdown(id: string, patch: Partial<DropdownOption>): Promise<DropdownOption | null> {
+    const all = await this.listDropdowns(true);
+    const found = all.find((x) => x.id === id);
+    if (!found) return null;
+    const rowNumberMatch = found.id.match(/^ROW-(\d+)$/);
+    const rowNumber = rowNumberMatch ? Number(rowNumberMatch[1]) : (all.indexOf(found) + 2);
+    await this.callBridge('editDropdown', { rowNumber, patch }, this.getServiceActor());
+    this.dropdownCache.clear();
+    this.brandingCache = null;
+    return { ...found, ...patch, updatedAt: new Date().toISOString() };
+  }
+
+  override async reorderDropdown(id: string, direction: 'UP' | 'DOWN'): Promise<boolean> {
+    const all = await this.listDropdowns(true);
+    const found = all.find((x) => x.id === id);
+    if (!found) return false;
+    const rowNumberMatch = found.id.match(/^ROW-(\d+)$/);
+    const rowNumber = rowNumberMatch ? Number(rowNumberMatch[1]) : (all.indexOf(found) + 2);
+    await this.callBridge('reorderDropdown', { rowNumber, direction }, this.getServiceActor());
+    this.dropdownCache.clear();
+    this.brandingCache = null;
+    return true;
+  }
+
+  override async deleteDropdown(id: string): Promise<boolean> {
+    const all = await this.listDropdowns(true);
+    const found = all.find((x) => x.id === id);
+    if (!found) return false;
+    const rowNumberMatch = found.id.match(/^ROW-(\d+)$/);
+    const rowNumber = rowNumberMatch ? Number(rowNumberMatch[1]) : (all.indexOf(found) + 2);
+    await this.callBridge('deleteDropdown', { rowNumber }, this.getServiceActor());
+    this.dropdownCache.clear();
+    this.brandingCache = null;
+    return true;
+  }
+
+  override async getBranding(): Promise<OrganizationBranding> {
+    if (this.brandingCache && this.brandingCache.expiresAt > Date.now()) {
+      return this.brandingCache.branding;
     }
+    const boot = await this.callBridge<{ config?: Record<string, unknown> }>(
+      'bootstrap',
+      {},
+      this.getServiceActor()
+    );
+    const branding = this.mapPublicConfigToBranding(boot?.config || {});
+    this.brandingCache = { branding, expiresAt: Date.now() + BRANDING_CACHE_TTL_MS };
+    return branding;
+  }
+
+  override async updateBranding(patch: Partial<OrganizationBranding>): Promise<OrganizationBranding> {
+    const cfg = await this.callBridge<Record<string, unknown>>(
+      'updateBranding',
+      { patch },
+      this.getServiceActor()
+    );
+    const branding = this.mapPublicConfigToBranding(cfg || {});
+    this.brandingCache = { branding, expiresAt: Date.now() + BRANDING_CACHE_TTL_MS };
+    return branding;
   }
 
   override async listAudits(page = 1, pageSize = 20, query = ''): Promise<PaginatedResult<AuditLogRecord>> {
-    if (!this.serviceActorEmail) return super.listAudits(page, pageSize, query);
-    try {
-      return await this.callBridge<PaginatedResult<AuditLogRecord>>(
-        'listAudits',
-        { filter: { query }, page, pageSize },
-        this.serviceActorEmail
-      );
-    } catch (err) {
-      console.error('[bridge] listAudits failed; serving in-memory audits.', err instanceof Error ? err.message : err);
-      return super.listAudits(page, pageSize, query);
-    }
+    return this.callBridge<PaginatedResult<AuditLogRecord>>(
+      'listAudits',
+      { filter: { query }, page, pageSize },
+      this.getServiceActor()
+    );
+  }
+
+  async checkBridgeHealth(): Promise<Record<string, unknown>> {
+    return this.callBridge<Record<string, unknown>>('healthCheck', {}, this.getServiceActor());
   }
 
   async verifyDuplicates(actorEmail: string): Promise<Record<string, unknown>> {

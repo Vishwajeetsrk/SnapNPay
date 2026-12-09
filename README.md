@@ -7,231 +7,163 @@
 
 <p>
   <strong>Lived experience. Leading the future.</strong><br>
-  Zero-overwrite expense &amp; reimbursement platform across <strong>Google Workspace</strong> (Apps Script, Sheets, Drive, Gmail), <strong>Node.js/TypeScript API</strong>, and <strong>Android &amp; iOS Mobile Apps</strong>.
+  Independent multi-platform expense &amp; reimbursement suite across <strong>Bare React Native (Android &amp; iOS)</strong>, <strong>React + Vite Web App</strong>, <strong>Node.js/TypeScript API</strong>, and <strong>Google Workspace</strong> (Apps Script, Sheets, Drive, Gmail).
 </p>
 
 <p>
-  <a href="https://github.com/Vishwajeetsrk/SnapNPay/releases/tag/v1.0.1"><img src="https://img.shields.io/badge/Release-v1.0.1-347A3D?style=for-the-badge&logo=github" alt="Release v1.0.1"></a>
+  <a href="https://github.com/Vishwajeetsrk/SnapNPay/releases/tag/v1.0.1"><img src="https://img.shields.io/badge/Release-v2.0.0-347A3D?style=for-the-badge&logo=github" alt="Release v2.0.0"></a>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-245F30?style=for-the-badge" alt="MIT License"></a>
-  <img src="https://img.shields.io/badge/Google_Apps_Script-V8_Web_Portal-34A853?style=for-the-badge&logo=google&logoColor=white" alt="Google Apps Script V8">
-  <img src="https://img.shields.io/badge/Expo_SDK_52-Android_%26_iOS-174422?style=for-the-badge&logo=expo&logoColor=white" alt="Expo React Native">
-  <img src="https://img.shields.io/badge/Firebase-Auth_%26_OIDC-FFCA28?style=for-the-badge&logo=firebase&logoColor=black" alt="Firebase Auth">
-  <img src="https://img.shields.io/badge/Node.js_26.x-TypeScript_API-245F30?style=for-the-badge&logo=typescript&logoColor=white" alt="Node.js 26.x TypeScript Backend">
+  <img src="https://img.shields.io/badge/React_Native_0.76-Bare_CLI-174422?style=for-the-badge&logo=react&logoColor=white" alt="Bare React Native 0.76">
+  <img src="https://img.shields.io/badge/React_+_Vite-Independent_Web-347A3D?style=for-the-badge&logo=vite&logoColor=white" alt="Independent React Web">
+  <img src="https://img.shields.io/badge/Firebase-Auth_%26_FCM-FFCA28?style=for-the-badge&logo=firebase&logoColor=black" alt="Firebase Auth and FCM">
+  <img src="https://img.shields.io/badge/Node.js_26.x-TypeScript_API-245F30?style=for-the-badge&logo=typescript&logoColor=white" alt="Node.js 26.x API">
 </p>
 
 <p>
-  <a href="#installers--app-binaries">Installers</a> •
-  <a href="#quick-start-how-to-run">How to Run</a> •
-  <a href="#how-to-build-android--ios">How to Build</a> •
-  <a href="#how-it-works">Architecture</a> •
-  <a href="#features--admin-controls">Features</a> •
-  <a href="#complete-documentation-index">Docs</a>
+  <a href="#architecture">Architecture</a> •
+  <a href="#how-to-run-each-platform">How to Run</a> •
+  <a href="#release-builds--deployment">Release &amp; Deploy</a> •
+  <a href="#sync--propagation-flows">Sync Flows</a> •
+  <a href="#credentials--git-safety">Security</a> •
+  <a href="#documentation-index">Docs</a>
 </p>
 
 </div>
 
 ---
 
-## Installers & App Binaries
+## Architecture
 
-| Platform | Installer / Binary Location | Description & Installation |
-| :--- | :--- | :--- |
-| 🤖 **Android (Local APK)** | `mobile/android/app/build/outputs/apk/debug/app-debug.apk` | **Local Debug APK** compiled natively via Gradle for package `org.godreams.snapnpay`.<br>Install directly via USB:<br>`& "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe" install -r "mobile/android/app/build/outputs/apk/debug/app-debug.apk"` |
-| 🤖 **Android (EAS Cloud)** | Generated via `npx eas build --platform android` | **EAS Development / Production APK / AAB** generated on Expo Cloud for `org.godreams.snapnpay`. |
-| 🍎 **iOS (EAS Cloud)** | Generated via `npx eas build --platform ios` | **EAS Development Build (.ipa / Ad-Hoc / TestFlight)** for `org.godreams.snapnpay`. |
-| 🍎 **iOS (Local macOS)** | `mobile/ios/SnapNPay.xcworkspace` | **Xcode Workspace** for local iOS simulator or physical device debugging on macOS. |
-
----
-
-## Quick Start: How to Run
-
-### 1. Prerequisites
-- **Node.js**: v18.0.0 or higher
-- **JDK**: JDK 17 (recommended for React Native Gradle builds)
-- **Android Platform-Tools**: `adb` installed and on system PATH
-- **Expo CLI / EAS CLI**: `npm install -g eas-cli`
-
-### 2. Environment & Firebase Setup
-1. **Backend Environment**: Copy `backend/.env.example` to `backend/.env`
-   ```env
-   PORT=4000
-   ENVIRONMENT=DEV
-   ALLOWED_DOMAINS=godreams.org,gmail.com
-   GOOGLE_CLIENT_ID=465799364385-mf2h2k57toak6u1qjlfsbtn5m9s21c5c.apps.googleusercontent.com,465799364385-up7f9lah33d92p64ht63a2k2vpbvttfu.apps.googleusercontent.com
-   FIREBASE_PROJECT_ID=snapnpay-30e78
-   FIREBASE_CLIENT_EMAIL=firebase-adminsdk-fbsvc@snapnpay-30e78.iam.gserviceaccount.com
-   DB_DRIVER=memory
-   ```
-2. **Mobile Environment**: Copy `mobile/.env.example` to `mobile/.env`
-   ```env
-   EXPO_PUBLIC_ENVIRONMENT=DEV
-   EXPO_PUBLIC_API_URL=http://localhost:4000
-   EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID=465799364385-mf2h2k57toak6u1qjlfsbtn5m9s21c5c.apps.googleusercontent.com
-   EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID=465799364385-mf2h2k57toak6u1qjlfsbtn5m9s21c5c.apps.googleusercontent.com
-   EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID=465799364385-up7f9lah33d92p64ht63a2k2vpbvttfu.apps.googleusercontent.com
-   ```
-3. **Firebase Credentials**: Ensure `google-services.json` and `GoogleService-Info.plist` are placed inside `mobile/`.
-
----
-
-### 3. Running Backend & Mobile App (USB / Local Dev)
-
-#### Step 1: Start Node.js Backend API (Port 4000)
-```powershell
-npm --prefix backend run dev
-```
-
-#### Step 2: Configure ADB Reverse USB Tunneling (Android)
-Connect your Android phone via USB with USB Debugging enabled, then run:
-```powershell
-adb reverse tcp:8081 tcp:8081
-adb reverse tcp:4000 tcp:4000
-```
-
-#### Step 3: Start Metro Dev Server (Port 8081)
-```powershell
-cd mobile
-npx expo start --dev-client --clear --port 8081
-```
-
-#### Step 4: Open App on Mobile Device
-- **On Android Phone / Emulator**: Open the installed **SnapNPay** app or enter `http://localhost:8081` in Expo Dev Launcher.
-- **Auto Launch via ADB**:
-  ```powershell
-  adb shell am start -n org.godreams.snapnpay/.MainActivity -a android.intent.action.VIEW -d "exp+snapnpay-mobile://expo-development-client/?url=http%3A%2F%2Flocalhost%3A8081"
-  ```
-
----
-
-## How to Build Android & iOS
-
-### 🤖 1. Build Android Local APK
-To build the native Android APK on your Windows or Linux PC:
-```powershell
-# Set JAVA_HOME to JDK 17
-$env:JAVA_HOME = "C:\Users\Vishwajeet\.gradle\jdks\eclipse_adoptium-17-amd64-windows.2"
-cd mobile/android
-.\gradlew assembleDebug
-
-# Install APK onto USB-connected Android phone/emulator:
-& "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe" install -r "app/build/outputs/apk/debug/app-debug.apk"
-```
-*Output APK Location:* `mobile/android/app/build/outputs/apk/debug/app-debug.apk`
-
-### 🤖 2. Build Android via EAS Cloud
-```powershell
-cd mobile
-npx eas-cli build --platform android --profile development
-```
-
----
-
-### 🍎 3. Build iOS via EAS Cloud (Windows / Linux)
-Because iOS builds require macOS, use EAS Cloud Build for Windows:
-```powershell
-cd mobile
-npx eas-cli build --platform ios --profile development
-```
-
-### 🍎 4. Build iOS Locally (macOS)
-```powershell
-cd mobile
-npx expo run:ios
-```
-
----
-
-## Testing & Verification
-
-Run all test suites before deploying:
-
-```powershell
-# 1. Backend API Unit Tests
-npm --prefix backend test
-
-# 2. Mobile React Native Unit Tests
-npm --prefix mobile test
-
-# 3. Expo Project Health Check
-cd mobile
-npx expo-doctor
-```
-
----
-
-## How It Works
+SnapNPay separates presentation, API security, offline persistence, and Google Workspace writes into independent layers with zero runtime dependency on Expo or Metro in release binaries:
 
 ```mermaid
 flowchart LR
-  subgraph Clients["1. Clients (Web & Mobile)"]
-    WEB["Google Workspace Web Portal\n(web/Index.html)"]
-    AND["Android App\n(org.godreams.snapnpay)"]
-    IOS["iOS App\n(org.godreams.snapnpay)"]
+  subgraph Clients["1. Standalone Clients (No Expo Runtime)"]
+    AND["Android App\nBare React Native + SQLite + Keychain"]
+    IOS["iOS App\nBare React Native + SQLite + Keychain"]
+    WEB["Web App (web/)\nReact + Vite + TypeScript (HTTPS)"]
   end
 
-  subgraph Security["2. Auth & Bridge Layer"]
-    FIREBASE["Firebase Authentication\n(snapnpay-30e78)"]
-    API["Node.js + TypeScript REST API\n(backend/src/app.ts)"]
+  subgraph Api["2. Cloud API & Identity"]
+    AUTH["Firebase Auth + Google OAuth\n& FCM Realtime Events"]
+    NODE["Node.js TypeScript API (backend/)\nZod Validation + Server RBAC + Rate Limits"]
+  end
+
+  subgraph Workspace["3. Google Workspace Integration"]
     BRIDGE["HMAC-SHA256 Signed Bridge\n(apps-script/bridge.gs)"]
-  end
-
-  subgraph Core["3. Google Workspace Engine"]
-    DRIVE["Google Drive\nEmployee Bill Folders"]
+    DRIVE["Google Drive Receipt Folders"]
     SHEET["Zero-Overwrite Writer\n(app/SheetWriter.gs + SheetService.gs)"]
-    REG["SnapNPay_Registry & Audit\n+ Annual Archive"]
-    MAIL["Branded HTML Gmail Alerts\n(app/GmailService.gs)"]
+    GMAIL["Branded HTML Alerts (app/GmailService.gs)"]
   end
 
-  WEB & AND & IOS --> FIREBASE --> API --> BRIDGE --> DRIVE
-  DRIVE --> SHEET --> REG --> MAIL
+  AND & IOS & WEB --> AUTH
+  AND & IOS & WEB --> NODE --> BRIDGE
+  BRIDGE --> DRIVE --> SHEET --> GMAIL
+```
+
+> **Note:** Legacy `web/Index.html` (`google.script.run`) has been relocated to [`apps-script/Index.html`](./apps-script/Index.html) strictly as an internal Workspace fallback. The standalone web frontend under [`web/`](./web) communicates solely over HTTPS with `backend/`.
+
+---
+
+## How to Run Each Platform
+
+### 1. Run Backend API (`backend/`)
+```powershell
+cd backend
+copy .env.example .env
+npm install
+npm run dev       # Port 4000 (development)
+npm run verify    # TypeScript check + automated API/auth/RBAC tests
+```
+
+### 2. Run Standalone Web App (`web/`)
+```powershell
+cd web
+copy .env.example .env
+npm install
+npm run dev       # Vite dev server on http://localhost:5173
+npm run verify    # TypeScript check + Vite build + tests
+```
+
+### 3. Run Android App (`mobile/` — Bare React Native CLI)
+```powershell
+cd mobile
+copy .env.example .env
+npm install
+# Ensure mobile/google-services.json -> mobile/android/app/google-services.json
+adb reverse tcp:4000 tcp:4000   # Forward local backend to emulator/USB phone
+npm run android
+```
+
+### 4. Run iOS App (`mobile/` — macOS + Xcode)
+```bash
+cd mobile/ios && pod install && cd ../..
+npm --prefix mobile run ios
 ```
 
 ---
 
-## Features & Admin Controls
+## Sync & Propagation Flows
 
-### Employee Experience
-- **Guided Submission Flow**: Expense Info, Details, Multi-Bill Upload, Comments, Summary Review, and Single-RPC Submit.
-- **Direct Excel & Drive Access**: Header buttons open **Open My Excel / Sheet**, **Open My Drive Folder**, **View Bill**, and **View Attachment**.
-- **Transparent Failure Recovery**: Failed entries retain uploaded bills safely in Drive, display error codes, and support 1-click **Retry** without creating duplicate rows or IDs.
-
-### Admin Control Center
-- **Branding & Multi-Format Logo Cropper**: Custom primary/secondary colors, Guardians of Dreams fallback icon, SVG/PNG logo upload.
-- **Entries & 1-Click Auto-Fix**: Compares `SnapNPay_Registry` against actual Sheet row tags (`[SnapNPay RNP-...]`), flags conflicts, and lets Admins click **Fix Automatically** to detach stale mappings and re-sync cleanly into free rows.
-- **Users, Tabs & Drive Folders**: Create/map employee tabs from templates, create Drive folders, and run mapping diagnostics (`adminCheckMappings`).
-- **Annual Registry Archive**: Preview and safely archive completed `SYNCED` rows older than a financial-year cutoff into `SnapNPay_Registry_Archive`.
+- **How Authentication Works:** Clients sign in via Firebase Authentication (`Email/Password` with required email verification, or `Google Sign-In`), send the Firebase/Google ID token to `POST /api/auth/login`, and receive a SnapNPay session JWT validated against `SnapNPay_Users`, `Active`, `Role`, and `ALLOWED_DOMAINS`. Mobile stores JWTs encrypted inside OS Keystore/Keychain via `react-native-keychain`.
+- **How Offline Sync Works:** Mobile drafts (all 13 stages) and offline submissions (including up to 5 bill files + 1 proof photo) persist in local SQLite (`mobile/src/db/sqlite.ts`). `@react-native-community/netinfo` triggers automatic upload & idempotent `POST /api/records` (`clientRequestId`) when connectivity returns.
+- **How Sheets & Drive Sync Work:** Uploads validate extension, MIME type, binary magic bytes, and size on the Node API before HMAC-SHA256 dispatch to `apps-script/bridge.gs`, which uploads to employee Drive folders, verifies `fileId` + access, acquires `LockService`, checks header mappings, protects summary/formula rows, and verifies read-back before marking `SYNCED`.
+- **How Admin Changes Propagate (No App Reinstall):** Every dropdown option edit, user role change, or organization rule update bumps `configVersion` on the server and dispatches an FCM `CONFIG_UPDATED` push + refreshes `/api/config/version` on foreground across Android, iOS, and Web. Code changes require a new release APK/IPA build.
 
 ---
 
-## 100% Independent Production Cloud Deployment Plan (Solving SNP-NET-002)
+## Release Builds & Deployment
 
-To run your app **completely independently** anywhere (on 4G/5G mobile data, offline, or Wi-Fi) without needing your PC or local server running (`http://192.168.1.136:4000` timing out):
-
-### Step 1: Deploy Backend to Vercel (FREE)
-1. Push your `backend/` folder to GitHub.
-2. Import the project into [Vercel](https://vercel.com) (Root directory: `backend`).
-3. Add Environment Variables in Vercel Dashboard:
-   - `JWT_SECRET`
-   - `BRIDGE_SHARED_SECRET`
-   - `FIREBASE_PROJECT_ID=snapnpay-30e78`
-   - `FIREBASE_CLIENT_EMAIL=firebase-adminsdk-fbsvc@snapnpay-30e78.iam.gserviceaccount.com`
-   - `APPS_SCRIPT_BRIDGE_URL=https://script.google.com/macros/s/.../exec`
-4. Deploy! Vercel gives you a live production URL: `https://snapnpay.vercel.app`.
-
-### Step 2: Configure Mobile for Cloud Production (`mobile/.env`)
-Update `mobile/.env` to point to your live Vercel backend:
-```env
-EXPO_PUBLIC_ENVIRONMENT=PRODUCTION
-EXPO_PUBLIC_API_URL=https://snapnpay.vercel.app
-EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID=465799364385-mf2h2k57toak6u1qjlfsbtn5m9s21c5c.apps.googleusercontent.com
-EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID=465799364385-mf2h2k57toak6u1qjlfsbtn5m9s21c5c.apps.googleusercontent.com
-EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID=465799364385-up7f9lah33d92p64ht63a2k2vpbvttfu.apps.googleusercontent.com
+### Build Standalone Release Android APK (Zero Metro Dependency)
+```powershell
+cd mobile/android
+$env:JAVA_HOME="C:\Users\Vishwajeet\.gradle\jdks\eclipse_adoptium-17-amd64-windows.2"
+.\gradlew.bat assembleRelease
+# Output: mobile/android/app/build/outputs/apk/release/app-release.apk
 ```
 
-### Step 3: Build & Install Standalone App
-Once configured with a live cloud backend, build the standalone APK or IPA. The mobile app will communicate directly with Vercel + Firebase + Google Workspace from anywhere in the world!
+### Build iOS Release Archive (macOS)
+```bash
+npm --prefix mobile run bundle:ios
+cd mobile/ios && pod install
+xcodebuild -workspace SnapNPay.xcworkspace -scheme SnapNPay -configuration Release -archivePath build/SnapNPay.xcarchive archive
+```
+
+### Deploy Backend (`backend/`)
+- **Vercel:** Existing Vercel project deploys **only** `backend/` (`rootDirectory: "backend"`). Configure all secrets (`JWT_SECRET`, `BRIDGE_SHARED_SECRET`, `FIREBASE_*`, `APPS_SCRIPT_BRIDGE_URL`, `BRIDGE_SERVICE_ACTOR_EMAIL`) in Vercel Environment Variables.
+
+### Deploy Standalone Web App (`web/`)
+- **Cloudflare Pages / Workers Assets (Recommended Free Organizational Tier):**
+  ```bash
+  npm --prefix web run build
+  npx --prefix web wrangler deploy
+  ```
+- **Or Separate Vercel Web Project:** Connect `web/` as Root Directory with Build Command `npm run build` and Output Directory `dist`.
 
 ---
+
+## Credentials & Git Safety
+
+| Credential | Where Stored | Client Safe? | Commit to Git? |
+| :--- | :--- | :--- | :--- |
+| `SNAPNPAY_API_URL`, `VITE_API_URL`, Firebase Web public config, Google Web/iOS Client IDs | `mobile/.env`, `web/.env` | Yes | Never commit `.env` |
+| `JWT_SECRET`, `BRIDGE_SHARED_SECRET`, `FIREBASE_PRIVATE_KEY`, `GEMINI_API_KEY`, `OCR_SPACE_API_KEY` | Vercel / API Host Env & Apps Script Script Properties | **NEVER** | **NEVER** |
+| Release Keystores (`*.jks`), `google-services.json`, `GoogleService-Info.plist`, service-account JSONs | Local secure build environment only | N/A | **NEVER** (`.gitignore` protected) |
+
+---
+
+## Documentation Index
+
+- [`docs/ARCHITECTURE.md`](./docs/ARCHITECTURE.md) — Multi-platform system boundaries & trust model
+- [`docs/MOBILE_SETUP.md`](./docs/MOBILE_SETUP.md) — Bare React Native CLI Android & iOS setup & release builds
+- [`docs/WEB_SETUP.md`](./docs/WEB_SETUP.md) — Independent React + Vite web portal setup
+- [`docs/BACKEND_SETUP.md`](./docs/BACKEND_SETUP.md) — Node.js API & Firebase Admin configuration
+- [`docs/DEPLOYMENT.md`](./docs/DEPLOYMENT.md) — Separate Backend Vercel + Cloudflare Web + Apps Script deployment
+- [`docs/OFFLINE_SYNC.md`](./docs/OFFLINE_SYNC.md) — SQLite offline queue, attachments & `clientRequestId` idempotency
+- [`docs/SECURITY.md`](./docs/SECURITY.md) — Token storage, RBAC, upload magic-bytes & Sheet write guards
+- [`docs/MIGRATION_FROM_EXPO.md`](./docs/MIGRATION_FROM_EXPO.md) — Removed Expo packages vs Bare Native modules
+- [`docs/TROUBLESHOOTING.md`](./docs/TROUBLESHOOTING.md) — Android, OAuth SHA-1, & Bridge diagnostics
+- [`docs/PRODUCTION_CHECKLIST.md`](./docs/PRODUCTION_CHECKLIST.md) — Release verification sign-off checklist
 
 <div align="center">
   <img src="./assets/brand/guardians-logo.png" alt="Guardians of Dreams" width="42"><br>

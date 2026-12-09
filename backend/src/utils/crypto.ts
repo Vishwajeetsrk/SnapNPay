@@ -4,8 +4,14 @@ export function newUuid(): string {
   return crypto.randomUUID();
 }
 
-export function newReimbursementId(): string {
-  const d = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+export function newReimbursementId(timeZone = 'Asia/Kolkata'): string {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date());
+  const d = parts.replace(/-/g, '');
   const rand = crypto.randomBytes(4).toString('hex').toUpperCase();
   return `RNP-${d}-${rand}`;
 }

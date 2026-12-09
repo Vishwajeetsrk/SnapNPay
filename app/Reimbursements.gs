@@ -3,7 +3,7 @@
  */
 
 function doGet() {
-  const paths = ['web/Index', 'Index'];
+  const paths = ['apps-script/Index', 'Index', 'web/Index'];
   let output = null;
   for (let i = 0; i < paths.length; i++) {
     try {
@@ -754,7 +754,10 @@ function updateJustification(reimbursementId, comments, gpayProof) {
   const ss = getMainSpreadsheet_();
   const runtime = getRuntimeSettings_(ss);
   const user = getCurrentUser(runtime, ss);
+  return updateJustification_(user, reimbursementId, comments, gpayProof, runtime, ss);
+}
 
+function updateJustification_(user, reimbursementId, comments, gpayProof, runtime, ss) {
   if (!comments || !String(comments).trim()) {
     throw new Error('Comments are required for an amount mismatch.');
   }
@@ -788,6 +791,13 @@ function updateJustification(reimbursementId, comments, gpayProof) {
     let gpayUpload = null;
     if (validatedGpay) {
       gpayUpload = uploadSubmissionFile_(employeeUser, reimbursementId, validatedGpay, 'GPAY', runtime);
+      updateRegistryById_(reimbursementId, {
+        GPayFileId: gpayUpload.id,
+        GPayURL: gpayUpload.url,
+        Comments: cleanComments
+      }, ss);
+    } else if (cleanComments !== record.comments) {
+      updateRegistryById_(reimbursementId, { Comments: cleanComments }, ss);
     }
 
     const hasGpayProof = Boolean(gpayUpload || record.gpayUrl);
@@ -817,17 +827,33 @@ function updateJustification(reimbursementId, comments, gpayProof) {
 
     appendAudit_(reimbursementId, user.email, 'JUSTIFICATION_ADDED', 'NEEDS_JUSTIFICATION', 'READY_FOR_SHEET_SYNC', 'Comments recorded.', ss);
 
-    return finalizeSyncToEmployeeSheet_(
-      employeeUser,
-      reimbursementId,
-      payloadForSheet,
-      amountResult,
-      gpayUpload,
-      'NEEDS_JUSTIFICATION',
-      user.email,
-      runtime,
-      ss
-    );
+    try {
+      return finalizeSyncToEmployeeSheet_(
+        employeeUser,
+        reimbursementId,
+        payloadForSheet,
+        amountResult,
+        gpayUpload,
+        'NEEDS_JUSTIFICATION',
+        user.email,
+        runtime,
+        ss
+      );
+    } catch (syncErr) {
+      notifySubmissionFailure_(employeeUser, {
+        err: syncErr,
+        reimbursementId: reimbursementId,
+        clientRequestId: record.clientRequestId,
+        amount: record.enteredAmount,
+        billUrls: record.driveUrl || '',
+        gpayUrl: (gpayUpload && gpayUpload.url) || record.gpayUrl || '',
+        operation: 'updateJustification',
+        actorEmail: user.email,
+        oldStatus: 'NEEDS_JUSTIFICATION',
+        newStatus: 'FAILED_RETRYABLE'
+      }, runtime, ss);
+      throw syncErr;
+    }
   });
 }
 
@@ -835,6 +861,10 @@ function retryReimbursement(reimbursementId) {
   const ss = getMainSpreadsheet_();
   const runtime = getRuntimeSettings_(ss);
   const user = getCurrentUser(runtime, ss);
+  return retryReimbursement_(user, reimbursementId, runtime, ss);
+}
+
+function retryReimbursement_(user, reimbursementId, runtime, ss) {
 
   return withScriptLock_(function() {
     const record = findRegistryById_(reimbursementId, ss);
@@ -1136,7 +1166,7 @@ function getAdminDashboardData() {
     const aVals = auditSh.getRange(2, 1, auditSh.getLastRow() - 1, aCols).getValues();
     audits = aVals.slice(-80).reverse().map(function(r) {
       return {
-        timestamp: r[0],
+        timestamp: (r[0] instanceof Date) ? r[0].toISOString() : String(r[0] || ''),
         reimbursementId: r[1],
         actorEmail: r[2],
         action: r[3],
@@ -1265,6 +1295,10 @@ function adminVerifyRegistryDuplicates() {
 
 function adminFixRegistryDuplicatesAndResync() {
   const auth = requireAdmin_();
+  return fixRegistryDuplicatesAndResync_(auth);
+}
+
+function fixRegistryDuplicatesAndResync_(auth) {
   const ss = auth.spreadsheet;
   const rt = auth.runtime;
 
@@ -1633,7 +1667,7 @@ function getAuditLogs(page, pageSize, filters) {
   for (let i = aVals.length - 1; i >= 0; i--) {
     const r = aVals[i];
     const item = {
-      timestamp: r[0],
+      timestamp: (r[0] instanceof Date) ? r[0].toISOString() : String(r[0] || ''),
       reimbursementId: r[1],
       actorEmail: r[2],
       action: r[3],
@@ -1774,9 +1808,13 @@ function getLazyAdminData(section, options) {
 }
 
 function runSystemHealthCheck(options) {
+  const auth = requireAdmin_();
+  return runSystemHealthCheck_(auth, options);
+}
+
+function runSystemHealthCheck_(auth, options) {
   const opts = options || {};
   const quick = Boolean(opts.quick);
-  const auth = requireAdmin_();
   const ss = auth.spreadsheet;
   const rt = auth.runtime;
   const propHealth = getConfigHealthStatus_();
@@ -2003,6 +2041,14 @@ function repairEmployeeSheet(employeeEmail, options) {
   }
 
   const tplMeta = detectTemplateSheet_(ss, rt);
+  if (typeof classifySheet_ === 'function') {
+    const activeSet = {};
+    activeSet[String(targetUser.sheetName || '').trim().toLowerCase()] = true;
+    const cls = classifySheet_(sheet, tplMeta, activeSet, rt);
+    if (cls === 'CLOSED_ARCHIVE' || cls === 'NON_REIMBURSEMENT') {
+      throw new Error('Cannot repair "' + sheet.getName() + '" because it is classified as ' + cls + '.');
+    }
+  }
   const listsData = getLists(ss);
   const res = ensureSheetStructure(sheet, null, {
     dryRun: dryRun,
@@ -2015,11 +2061,18 @@ function repairEmployeeSheet(employeeEmail, options) {
 
   if (!dryRun) {
     const env = rt.environment.environment || 'DEV';
-    ['FORMULA_MISSING', 'HEADER_REPAIRED', 'DROPDOWN_MISSING', 'SHEET_MISSING'].forEach(function(cat) {
-      if (typeof resolveNotesByIssueKey_ === 'function') {
+    if (typeof resolveNotesBySheetCategory_ === 'function') {
+      resolveNotesBySheetCategory_(
+        targetUser.sheetName,
+        ['FORMULA_MISSING', 'HEADER_REPAIRED', 'HEADER_MISSING', 'DROPDOWN_MISSING', 'SHEET_MISSING'],
+        auth.user.email,
+        ss
+      );
+    } else if (typeof resolveNotesByIssueKey_ === 'function') {
+      ['FORMULA_MISSING', 'HEADER_REPAIRED', 'DROPDOWN_MISSING', 'SHEET_MISSING'].forEach(function(cat) {
         resolveNotesByIssueKey_(env + '|' + targetUser.sheetName + '|' + cat + '|GENERAL', auth.user.email, ss);
-      }
-    });
+      });
+    }
     appendAudit_('SYSTEM-REPAIR', auth.user.email, 'SHEET_REPAIRED', '', targetUser.sheetName, JSON.stringify({
       repairedHeaders: res.repairedHeaders,
       repairedFormulas: res.repairedFormulas,
@@ -2074,7 +2127,10 @@ function writeListMetaRow_(sh, rowNumber, meta) {
 
 function adminUpsertListItem(item) {
   const auth = requireAdmin_();
-  const ss = auth.spreadsheet;
+  return adminUpsertListItem_(auth.user.email, item, auth.spreadsheet);
+}
+
+function adminUpsertListItem_(actorEmail, item, ss) {
   const sh = ensureSheetWithHeaders_(ss, SHEETS.LISTS, LIST_HEADERS);
   if (!sh) throw new Error('SnapNPay_Lists sheet missing.');
 
@@ -2102,43 +2158,47 @@ function adminUpsertListItem(item) {
           sortOrder: item.sortOrder !== undefined && !isNaN(Number(item.sortOrder)) ? Number(item.sortOrder) : existing[i].sortOrder,
           createdAt: existing[i].createdAt || now,
           updatedAt: now,
-          createdBy: existing[i].createdBy || auth.user.email,
-          updatedBy: auth.user.email,
+          createdBy: existing[i].createdBy || actorEmail,
+          updatedBy: actorEmail,
           isSystemOption: existing[i].isSystemOption,
           notes: notes || existing[i].notes
         });
-        bumpConfigVersion_(ss, auth.user.email);
-        appendAudit_('SYSTEM-LISTS', auth.user.email, 'LIST_ITEM_UPDATED', '', active ? 'ACTIVE' : 'INACTIVE', field + '=' + value, ss);
-        return { ok: true, action: 'UPDATED' };
+        bumpConfigVersion_(ss, actorEmail);
+        appendAudit_('SYSTEM-LISTS', actorEmail, 'LIST_ITEM_UPDATED', '', active ? 'ACTIVE' : 'INACTIVE', field + '=' + value, ss);
+        return { ok: true, action: 'UPDATED', id: existing[i].id };
       }
     }
     const maxSort = existing.reduce(function(m, r) { return Math.max(m, Number(r.sortOrder) || 0); }, 0);
     const nextRow = Math.max(2, sh.getLastRow() + 1);
     const sortOrder = item.sortOrder !== undefined && !isNaN(Number(item.sortOrder)) ? Number(item.sortOrder) : (maxSort + 1);
+    const newId = String((item && item.id) || ('LST-' + Date.now().toString(36).toUpperCase())).trim();
     writeListMetaRow_(sh, nextRow, {
       field: field,
       value: value,
       active: active,
       sourceDetail: source,
-      id: 'LST-' + Date.now().toString(36).toUpperCase(),
+      id: newId,
       displayLabel: displayLabel,
       sortOrder: sortOrder,
       createdAt: now,
       updatedAt: now,
-      createdBy: auth.user.email,
-      updatedBy: auth.user.email,
+      createdBy: actorEmail,
+      updatedBy: actorEmail,
       isSystemOption: Boolean(item.isSystemOption),
       notes: notes
     });
-    bumpConfigVersion_(ss, auth.user.email);
-    appendAudit_('SYSTEM-LISTS', auth.user.email, 'LIST_ITEM_CREATED', '', active ? 'ACTIVE' : 'INACTIVE', field + '=' + value, ss);
-    return { ok: true, action: 'CREATED' };
+    bumpConfigVersion_(ss, actorEmail);
+    appendAudit_('SYSTEM-LISTS', actorEmail, 'LIST_ITEM_CREATED', '', active ? 'ACTIVE' : 'INACTIVE', field + '=' + value, ss);
+    return { ok: true, action: 'CREATED', id: newId };
   });
 }
 
 function adminEditListItem(rowNumber, updates) {
   const auth = requireAdmin_();
-  const ss = auth.spreadsheet;
+  return adminEditListItem_(auth.user.email, rowNumber, updates, auth.spreadsheet);
+}
+
+function adminEditListItem_(actorEmail, rowNumber, updates, ss) {
   const sh = ensureSheetWithHeaders_(ss, SHEETS.LISTS, LIST_HEADERS);
   if (!sh) throw new Error('SnapNPay_Lists sheet missing.');
 
@@ -2189,20 +2249,23 @@ function adminEditListItem(rowNumber, updates) {
       sortOrder: newSort,
       createdAt: cur.createdAt || now,
       updatedAt: now,
-      createdBy: cur.createdBy || auth.user.email,
-      updatedBy: auth.user.email,
+      createdBy: cur.createdBy || actorEmail,
+      updatedBy: actorEmail,
       isSystemOption: cur.isSystemOption,
       notes: newNotes
     });
-    bumpConfigVersion_(ss, auth.user.email);
-    appendAudit_('SYSTEM-LISTS', auth.user.email, 'LIST_ITEM_EDITED', cur.value, newValue, newField + ' (row ' + rNum + ')', ss);
-    return { ok: true, rowNumber: rNum, field: newField, value: newValue, displayLabel: newLabel, active: active, sortOrder: newSort };
+    bumpConfigVersion_(ss, actorEmail);
+    appendAudit_('SYSTEM-LISTS', actorEmail, 'LIST_ITEM_EDITED', cur.value, newValue, newField + ' (row ' + rNum + ')', ss);
+    return { ok: true, id: cur.id, rowNumber: rNum, field: newField, value: newValue, displayLabel: newLabel, active: active, sortOrder: newSort };
   });
 }
 
 function adminReorderListItem(rowNumber, direction) {
   const auth = requireAdmin_();
-  const ss = auth.spreadsheet;
+  return adminReorderListItem_(auth.user.email, rowNumber, direction, auth.spreadsheet);
+}
+
+function adminReorderListItem_(actorEmail, rowNumber, direction, ss) {
   const sh = ensureSheetWithHeaders_(ss, SHEETS.LISTS, LIST_HEADERS);
   if (!sh) throw new Error('SnapNPay_Lists sheet missing.');
 
@@ -2237,18 +2300,21 @@ function adminReorderListItem(rowNumber, direction) {
     const partnerOrder = cur.sortOrder === partner.sortOrder ? (swapIdx + 1) : partner.sortOrder;
 
     // Swap SortOrder and sheet rows so both sheet order and SortOrder stay aligned.
-    writeListMetaRow_(sh, cur.rowNumber, Object.assign({}, partner, { sortOrder: curOrder, updatedAt: now, updatedBy: auth.user.email }));
-    writeListMetaRow_(sh, partner.rowNumber, Object.assign({}, cur, { sortOrder: partnerOrder, updatedAt: now, updatedBy: auth.user.email }));
+    writeListMetaRow_(sh, cur.rowNumber, Object.assign({}, partner, { sortOrder: curOrder, updatedAt: now, updatedBy: actorEmail }));
+    writeListMetaRow_(sh, partner.rowNumber, Object.assign({}, cur, { sortOrder: partnerOrder, updatedAt: now, updatedBy: actorEmail }));
 
-    bumpConfigVersion_(ss, auth.user.email);
-    appendAudit_('SYSTEM-LISTS', auth.user.email, 'LIST_ITEM_REORDERED', String(cur.rowNumber), String(partner.rowNumber), cur.field + '=' + cur.value, ss);
+    bumpConfigVersion_(ss, actorEmail);
+    appendAudit_('SYSTEM-LISTS', actorEmail, 'LIST_ITEM_REORDERED', String(cur.rowNumber), String(partner.rowNumber), cur.field + '=' + cur.value, ss);
     return { ok: true, swapped: true, newRowNumber: partner.rowNumber };
   });
 }
 
 function adminDeleteListItem(rowNumber) {
   const auth = requireAdmin_();
-  const ss = auth.spreadsheet;
+  return adminDeleteListItem_(auth.user.email, rowNumber, auth.spreadsheet);
+}
+
+function adminDeleteListItem_(actorEmail, rowNumber, ss) {
   const sh = ss.getSheetByName(SHEETS.LISTS);
   if (!sh) throw new Error('SnapNPay_Lists sheet missing.');
 
@@ -2269,8 +2335,8 @@ function adminDeleteListItem(rowNumber) {
     }
 
     sh.deleteRow(rNum);
-    bumpConfigVersion_(ss, auth.user.email);
-    appendAudit_('SYSTEM-LISTS', auth.user.email, 'LIST_ITEM_DELETED', cur.value, 'DELETED', cur.field + ' (row ' + rNum + ')', ss);
+    bumpConfigVersion_(ss, actorEmail);
+    appendAudit_('SYSTEM-LISTS', actorEmail, 'LIST_ITEM_DELETED', cur.value, 'DELETED', cur.field + ' (row ' + rNum + ')', ss);
     return { ok: true, deletedRow: rNum };
   });
 }
@@ -2807,6 +2873,10 @@ function adminTestAiOcr() {
 
 function adminRunAiCheck(reimbursementId) {
   const auth = requireAdmin_();
+  return runAiCheckForRecord_(auth, reimbursementId);
+}
+
+function runAiCheckForRecord_(auth, reimbursementId) {
   const ss = auth.spreadsheet;
   const rt = auth.runtime;
   const cfg = getConfig_();

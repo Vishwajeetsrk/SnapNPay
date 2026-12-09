@@ -20,11 +20,30 @@ export function validateEmail(email: unknown): string {
   return res.data;
 }
 
-export function validateExpensePayload(input: Record<string, unknown>, activeLists: Map<string, Set<string>>) {
+export function validateExpensePayload(
+  input: Record<string, unknown>,
+  activeLists: Map<string, Set<string>>,
+  branding?: OrganizationBranding
+) {
   const parsed = expenseCreateSchema.safeParse(input);
   const errors: string[] = parsed.success ? [] : parsed.error.issues.map((i) => i.message);
 
   if (parsed.success) {
+    const maxAmt = branding?.maxAmountInr || 100000;
+    if (parsed.data.enteredAmount > maxAmt) {
+      errors.push(`enteredAmount cannot exceed ${maxAmt}.`);
+    }
+    if (branding && !branding.allowFutureDates) {
+      const todayIst = new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'Asia/Kolkata',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+      }).format(new Date());
+      if (parsed.data.expenseDate > todayIst) {
+        errors.push('Expense date cannot be in the future.');
+      }
+    }
     if (
       activeLists.has('type of expense') &&
       !activeLists.get('type of expense')!.has(parsed.data.expenseType.toLowerCase())
@@ -33,6 +52,12 @@ export function validateExpensePayload(input: Record<string, unknown>, activeLis
     }
     if (activeLists.has('location') && !activeLists.get('location')!.has(parsed.data.location.toLowerCase())) {
       errors.push(`Unsupported Location "${parsed.data.location}".`);
+    }
+    if (branding?.requireCciForTravel && /intercity|intracity|travel/i.test(parsed.data.expenseType) && !parsed.data.cciName) {
+      errors.push('CCI Name is required for travel expenses.');
+    }
+    if (branding?.requireProjectAdmin && !parsed.data.projectAdmin) {
+      errors.push('Project / Admin is required.');
     }
   }
 

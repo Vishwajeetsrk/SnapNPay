@@ -1,5 +1,6 @@
 import type { BackendEnv } from '../config/env.ts';
 import type { IDataRepository } from '../repositories/types.ts';
+import { verifyFirebaseIdToken, type FirebaseTokenVerifier } from '../services/firebaseService.ts';
 import type { UserRecord, UserRole } from '../types/domain.ts';
 import { verifyJwt } from '../utils/crypto.ts';
 
@@ -17,18 +18,33 @@ export class AuthError extends Error {
 export async function authenticateRequest(
   authHeader: string | undefined,
   env: BackendEnv,
-  repo: IDataRepository
+  repo: IDataRepository,
+  firebaseVerifier?: FirebaseTokenVerifier
 ): Promise<UserRecord> {
   if (!authHeader || !authHeader.startsWith('Bearer ')) {
     throw new AuthError(401, 'SNP-AUTH-001', 'Missing or invalid Authorization header.');
   }
   const token = authHeader.slice(7).trim();
-  const claims = verifyJwt(token, env.jwtSecret);
-  if (!claims) {
-    throw new AuthError(401, 'SNP-AUTH-002', 'Session expired or invalid token.');
+  let email = '';
+
+  const jwtClaims = verifyJwt(token, env.jwtSecret);
+  if (jwtClaims) {
+    email = String(jwtClaims.email || '').trim().toLowerCase();
+  } else {
+    try {
+      const fbClaims = firebaseVerifier
+        ? await firebaseVerifier(token)
+        : await verifyFirebaseIdToken(token, env);
+      email = String(fbClaims.email || '').trim().toLowerCase();
+    } catch (err) {
+      if (err instanceof AuthError) throw err;
+      throw new AuthError(401, 'SNP-AUTH-002', 'Session expired or invalid token.');
+    }
   }
 
-  const email = String(claims.email || '').toLowerCase();
+  if (!email) {
+    throw new AuthError(401, 'SNP-AUTH-002', 'Token did not contain a valid email.');
+  }
   const domain = email.split('@')[1] || '';
   if (env.allowedDomains.length && !env.allowedDomains.includes(domain)) {
     throw new AuthError(403, 'SNP-AUTH-003', 'Only official work email accounts are allowed.');

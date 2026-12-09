@@ -128,8 +128,9 @@ function resolveEmailInlineLogo_(logoRaw, showLogo, useInlineCid) {
   if (!s) return { imgSrc: '', inlineImages: null };
   if (/^https:\/\//i.test(s)) return { imgSrc: s, inlineImages: null };
 
-  // Gmail blocks data:image/* URIs in HTML img tags, so attach raster uploads via inline CID blobs.
-  const m = s.match(/^data:(image\/(?:png|jpeg|jpg|webp|gif));base64,([A-Za-z0-9+/=\s]+)$/i);
+  // Gmail blocks SVG and inline data:image/* URIs in HTML img tags, so convert SVG fallback or attach raster via CID.
+  const effectiveRaw = /^data:image\/svg\+xml/i.test(s) ? getDefaultGuardiansLogoDataUrl_() : s;
+  const m = effectiveRaw.match(/^data:(image\/(?:png|jpeg|jpg|webp|gif));base64,([A-Za-z0-9+/=\s]+)$/i);
   if (!m) return { imgSrc: '', inlineImages: null };
 
   const mime = m[1].toLowerCase() === 'image/jpg' ? 'image/jpeg' : m[1].toLowerCase();
@@ -141,7 +142,7 @@ function resolveEmailInlineLogo_(logoRaw, showLogo, useInlineCid) {
       return { imgSrc: 'cid:orgLogo', inlineImages: { orgLogo: blob } };
     } catch (ignore) {}
   }
-  return { imgSrc: s, inlineImages: null };
+  return { imgSrc: effectiveRaw, inlineImages: null };
 }
 
 function buildEmailVisualOutput_(templateKey, context, links, rt, opts) {

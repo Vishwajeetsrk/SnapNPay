@@ -38,7 +38,7 @@ for (const bridgeFile of walkDir(path.join(root, 'apps-script'), '.gs')) {
   checkFileSyntax(bridgeFile, fs.readFileSync(bridgeFile, 'utf8'));
 }
 
-for (const htmlFile of walkDir(path.join(root, 'web'), '.html')) {
+for (const htmlFile of walkDir(path.join(root, 'apps-script'), '.html')) {
   const html = fs.readFileSync(htmlFile, 'utf8');
   const scriptRegex = /<script\b[^>]*>([\s\S]*?)<\/script>/gi;
   let match;

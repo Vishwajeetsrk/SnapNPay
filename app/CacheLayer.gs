@@ -100,6 +100,7 @@ function invalidateAllSnapNPayCaches_(templateName) {
     const prefix = getCacheScopePrefix_();
     const keys = [
       prefix + CACHE_KEYS_.LISTS,
+      prefix + CACHE_KEYS_.LISTS + '_BACKUP',
       prefix + CACHE_KEYS_.USERS,
       prefix + CACHE_KEYS_.RUNTIME,
       prefix + CACHE_KEYS_.TAB_IDS
@@ -124,8 +125,20 @@ function getCacheStats_() {
  * Cached reader for SnapNPay_Lists.
  * Reads SnapNPay_Lists once and caches for configured TTL.
  */
+function isMainSpreadsheetInstance_(ss) {
+  if (!ss) return true;
+  try {
+    const cfgId = typeof getConfig_ === 'function' ? String(getConfig_().spreadsheetId || '').trim() : '';
+    const ssId = typeof ss.getId === 'function' ? String(ss.getId() || '').trim() : '';
+    return !cfgId || !ssId || cfgId === ssId;
+  } catch (e) {
+    return false;
+  }
+}
+
 function getLists(ss, forceRefresh) {
-  if (!forceRefresh) {
+  const mainScope = isMainSpreadsheetInstance_(ss);
+  if (!forceRefresh && mainScope) {
     const cached = cacheGetJson_(CACHE_KEYS_.LISTS);
     if (cached && cached.lists && cached.lookup) return cached;
   }
@@ -176,6 +189,7 @@ function getLists(ss, forceRefresh) {
 
     const payload = { lists: lists, lookup: lookup, displayLabels: displayLabels, fromFallbackCache: false };
     const ttl = 300;
+    if (!mainScope) return payload;
     cachePutJson_(CACHE_KEYS_.LISTS + '_BACKUP', payload, 21600);
     return cachePutJson_(CACHE_KEYS_.LISTS, payload, ttl);
   } catch (err) {

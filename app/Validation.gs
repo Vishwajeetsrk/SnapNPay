@@ -99,7 +99,8 @@ function validateFilePayload_(fileInput, maxFileMb, allowedMimeTypes, label) {
   };
 }
 
-function validateSubmission_(payload, user, runtime, ss) {
+function validateSubmission_(payload, user, runtime, ss, opts) {
+  const options = opts || {};
   if (!payload || typeof payload !== 'object') throw new Error('Invalid submission payload.');
   if (!payload.clientRequestId || !String(payload.clientRequestId).trim()) {
     throw new Error('Missing clientRequestId.');
@@ -117,11 +118,13 @@ function validateSubmission_(payload, user, runtime, ss) {
   const spreadsheet = ss || getMainSpreadsheet_();
   const rt = runtime || getRuntimeSettings_(spreadsheet);
 
-  if (!Array.isArray(payload.files) || payload.files.length < 1) {
-    throw new Error('At least one bill file is required.');
-  }
-  if (payload.files.length > rt.app.maxFilesPerSubmission) {
-    throw new Error('At most ' + rt.app.maxFilesPerSubmission + ' bill files are allowed per submission.');
+  if (!options.skipFilesCheck) {
+    if (!Array.isArray(payload.files) || payload.files.length < 1) {
+      throw new Error('At least one bill file is required.');
+    }
+    if (payload.files.length > rt.app.maxFilesPerSubmission) {
+      throw new Error('At most ' + rt.app.maxFilesPerSubmission + ' bill files are allowed per submission.');
+    }
   }
 
   if (!user || !user.sheetName || !user.driveFolderId) {
@@ -159,9 +162,11 @@ function validateSubmission_(payload, user, runtime, ss) {
     throw new Error('Project / Admin is required.');
   }
 
-  const validatedFiles = payload.files.map(function(f, idx) {
-    return validateFilePayload_(f, rt.app.maxFileMb, rt.app.allowedMimeTypes, 'Bill #' + (idx + 1));
-  });
+  const validatedFiles = options.skipFilesCheck
+    ? []
+    : (payload.files || []).map(function(f, idx) {
+        return validateFilePayload_(f, rt.app.maxFileMb, rt.app.allowedMimeTypes, 'Bill #' + (idx + 1));
+      });
 
   let validatedGpayProof = null;
   if (payload.gpayProof && payload.gpayProof.dataUrl) {

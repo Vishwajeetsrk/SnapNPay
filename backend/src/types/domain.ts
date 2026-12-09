@@ -22,6 +22,7 @@ export interface UserRecord {
   defaultProject: string;
   avatarUrl?: string;
   expoPushToken?: string;
+  fcmToken?: string;
   sheetUrl?: string;
   driveFolderUrl?: string;
   createdAt: string;
@@ -75,8 +76,9 @@ export interface DocumentRecord {
   folderId: string;
   mimeType: string;
   fileSize: number;
-  status: 'UPLOADED' | 'FAILED';
+  status: 'UPLOADED' | 'FAILED' | 'VERIFIED';
   createdAt: string;
+  uploadedAt?: string;
 }
 
 export interface DropdownOption {
@@ -134,6 +136,12 @@ export interface OrganizationBranding {
   maxFilesPerSubmission: number;
   allowedMimeTypes: string[];
   gpayPolicy: 'OPTIONAL' | 'REQUIRED_ON_MISMATCH' | 'ALWAYS_REQUIRED';
-  ocrMode: 'MANUAL' | 'WEBHOOK' | 'OFF';
+  ocrMode: 'MANUAL' | 'GEMINI_FREE' | 'OCR_SPACE_FREE' | 'WEBHOOK' | 'OFF';
   environment: 'DEV' | 'STAGING' | 'PRODUCTION';
+  configVersion?: string;
+  updatedAt?: string;
+  allowFutureDates?: boolean;
+  maxAmountInr?: number;
+  requireCciForTravel?: boolean;
+  requireProjectAdmin?: boolean;
 }

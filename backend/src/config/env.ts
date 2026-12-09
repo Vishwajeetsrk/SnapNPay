@@ -11,6 +11,10 @@ export interface BackendEnv {
   appsScriptBridgeUrl: string;
   bridgeServiceActorEmail: string;
   corsAllowedOrigins: string[];
+  firebaseProjectId: string;
+  firebaseClientEmail: string;
+  firebasePrivateKey: string;
+  devAdminEmail: string;
   googleSpreadsheetId: string;
   googleRootDriveFolderId: string;
   databaseUrl: string;
@@ -59,9 +63,15 @@ export function validateProductionEnv(env: BackendEnv): void {
     if (isPlaceholderValue(env.appsScriptBridgeUrl) || !env.appsScriptBridgeUrl.startsWith('https://')) {
       errors.push('APPS_SCRIPT_BRIDGE_URL must be a valid https:// deployment URL when DB_DRIVER=apps_script in PRODUCTION.');
     }
+    if (isPlaceholderValue(env.bridgeServiceActorEmail)) {
+      errors.push('BRIDGE_SERVICE_ACTOR_EMAIL must reference an active SnapNPay admin account when DB_DRIVER=apps_script in PRODUCTION.');
+    }
   }
   if (env.dbDriver === 'postgres' && isPlaceholderValue(env.databaseUrl)) {
     errors.push('DATABASE_URL must be configured when DB_DRIVER=postgres in PRODUCTION.');
+  }
+  if (env.dbDriver === 'google_workspace' && (isPlaceholderValue(env.googleSpreadsheetId) || isPlaceholderValue(env.googleRootDriveFolderId))) {
+    errors.push('GOOGLE_SPREADSHEET_ID and GOOGLE_ROOT_DRIVE_FOLDER_ID must be configured when DB_DRIVER=google_workspace in PRODUCTION.');
   }
 
   if (errors.length > 0) {
@@ -81,8 +91,13 @@ export function loadEnv(): BackendEnv {
       ? driverRaw
       : 'memory';
 
+  const parsePositiveInt = (raw: string | undefined, fallback: number): number => {
+    const n = Number(raw);
+    return Number.isFinite(n) && n > 0 ? Math.floor(n) : fallback;
+  };
+
   const env: BackendEnv = {
-    port: Number(process.env.PORT || 4000),
+    port: parsePositiveInt(process.env.PORT, 4000),
     environment,
     jwtSecret: process.env.JWT_SECRET || DEV_JWT_FALLBACK,
     bridgeSharedSecret: process.env.BRIDGE_SHARED_SECRET || DEV_BRIDGE_FALLBACK,
@@ -98,11 +113,15 @@ export function loadEnv(): BackendEnv {
       .split(',')
       .map((o) => o.trim())
       .filter(Boolean),
+    firebaseProjectId: (process.env.FIREBASE_PROJECT_ID || 'snapnpay-30e78').trim(),
+    firebaseClientEmail: (process.env.FIREBASE_CLIENT_EMAIL || '').trim(),
+    firebasePrivateKey: process.env.FIREBASE_PRIVATE_KEY || '',
+    devAdminEmail: (process.env.DEV_ADMIN_EMAIL || '').trim().toLowerCase(),
     googleSpreadsheetId: process.env.GOOGLE_SPREADSHEET_ID || '',
     googleRootDriveFolderId: process.env.GOOGLE_ROOT_DRIVE_FOLDER_ID || '',
     databaseUrl: process.env.DATABASE_URL || '',
-    maxFileMb: Number(process.env.MAX_FILE_MB || 8),
-    maxFilesPerSubmission: Number(process.env.MAX_FILES_PER_SUBMISSION || 5),
+    maxFileMb: parsePositiveInt(process.env.MAX_FILE_MB, 8),
+    maxFilesPerSubmission: parsePositiveInt(process.env.MAX_FILES_PER_SUBMISSION, 5),
   };
 
   validateProductionEnv(env);

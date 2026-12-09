@@ -1,8 +1,29 @@
-import { isPrivilegedRole, AuthError } from '../middleware/auth.ts';
+import { AuthError, isPrivilegedRole } from '../middleware/auth.ts';
 import type { IDataRepository, RecordFilter } from '../repositories/types.ts';
 import type { ExpenseRecord, UserRecord } from '../types/domain.ts';
 import { newReimbursementId, newUuid } from '../utils/crypto.ts';
 import { validateExpensePayload, ValidationError } from './validationService.ts';
+
+export class NotFoundError extends Error {
+  readonly status = 404;
+  readonly code = 'SNP-NOT-FOUND';
+
+  constructor(message: string) {
+    super(message);
+  }
+}
+
+interface BridgeCapableRepository {
+  findRecordByClientRequestId(clientRequestId: string, actorEmail?: string): Promise<ExpenseRecord | null>;
+  findRecordById(reimbursementId: string, actorEmail?: string): Promise<ExpenseRecord | null>;
+  updateRecord(reimbursementId: string, patch: Partial<ExpenseRecord>, actorEmail?: string): Promise<ExpenseRecord | null>;
+  justifyBridgeRecord?(
+    actorEmail: string,
+    reimbursementId: string,
+    payload: { comments: string; gpayProof?: { name: string; mimeType: string; dataUrl: string } | null }
+  ): Promise<ExpenseRecord>;
+  retryBridgeRecord?(actorEmail: string, reimbursementId: string): Promise<ExpenseRecord>;
+}
 
 export class RecordService {
   private readonly repo: IDataRepository;
@@ -11,12 +32,29 @@ export class RecordService {
     this.repo = repo;
   }
 
-  async submitExpense(user: UserRecord, rawInput: Record<string, unknown>): Promise<{ duplicate: boolean; record: ExpenseRecord }> {
+  private assertCanWrite(user: UserRecord): void {
+    if (user.role === 'VIEWER') {
+      throw new AuthError(403, 'SNP-AUTH-005', 'Viewer accounts are read-only and cannot modify submissions.');
+    }
+  }
+
+  private isRecordOwner(rec: ExpenseRecord, user: UserRecord): boolean {
+    const recUser = (rec.userId || rec.email || '').trim().toLowerCase();
+    const recEmail = (rec.email || '').trim().toLowerCase();
+    return recUser === user.userId.toLowerCase() || recEmail === user.email.toLowerCase();
+  }
+
+  async submitExpense(
+    user: UserRecord,
+    rawInput: Record<string, unknown>
+  ): Promise<{ duplicate: boolean; record: ExpenseRecord }> {
+    this.assertCanWrite(user);
+    const bridgeRepo = this.repo as unknown as BridgeCapableRepository;
     const reqId = String(rawInput.clientRequestId || '').trim();
     if (reqId) {
-      const existing = await this.repo.findRecordByClientRequestId(reqId);
+      const existing = await bridgeRepo.findRecordByClientRequestId(reqId, user.email);
       if (existing) {
-        if (existing.userId !== user.userId && !isPrivilegedRole(user.role)) {
+        if (!this.isRecordOwner(existing, user) && !isPrivilegedRole(user.role)) {
           throw new AuthError(403, 'SNP-AUTH-006', 'Unauthorized clientRequestId.');
         }
         return { duplicate: true, record: existing };
@@ -31,8 +69,14 @@ export class RecordService {
       activeMap.get(k)!.add(opt.value.toLowerCase());
     }
 
-    const valid = validateExpensePayload(rawInput, activeMap);
     const branding = await this.repo.getBranding();
+    const valid = validateExpensePayload(rawInput, activeMap, branding);
+
+    const gpayUrl = String(rawInput.gpayUrl || '').trim();
+    if (branding.gpayPolicy === 'ALWAYS_REQUIRED' && !gpayUrl) {
+      throw new ValidationError('Payment proof screenshot is required by organization policy.');
+    }
+
     const now = new Date().toISOString();
     const reimbursementId = newReimbursementId();
 
@@ -54,13 +98,13 @@ export class RecordService {
       enteredAmount: valid.enteredAmount,
       ocrAmount: null,
       difference: null,
-      amountCheck: branding.ocrMode === 'WEBHOOK' ? 'PENDING' : 'PENDING',
+      amountCheck: 'PENDING',
       comments: valid.comments,
       status: 'SYNCED',
       driveFileId: String(rawInput.driveFileId || ''),
       driveUrl: String(rawInput.driveUrl || ''),
       gpayFileId: String(rawInput.gpayFileId || ''),
-      gpayUrl: String(rawInput.gpayUrl || ''),
+      gpayUrl,
       errorCode: '',
       errorMessage: '',
       retryCount: 0,
@@ -69,28 +113,18 @@ export class RecordService {
     };
 
     const created = await this.repo.createRecord(record);
-    await this.repo.createNotification({
-      notificationId: newUuid(),
-      userId: user.userId,
-      recordId: created.reimbursementId,
-      title: `Expense ${created.reimbursementId} Saved`,
-      message: `${created.expenseType} (${branding.currencySymbol}${created.enteredAmount}) recorded.`,
-      type: 'SYNCED',
-      read: false,
-      createdAt: now,
-    });
-    await this.repo.appendAudit({
-      logId: newUuid(),
-      userId: user.userId,
-      actorEmail: user.email,
-      action: 'RECORD_CREATED',
-      entity: 'RECORDS',
-      entityId: created.reimbursementId,
-      oldStatus: '',
-      newStatus: created.status,
-      metadata: JSON.stringify({ amount: created.enteredAmount, targetRow: created.targetRow }),
-      timestamp: now,
-    });
+    try {
+      await this.repo.createNotification({
+        notificationId: newUuid(),
+        userId: user.userId,
+        recordId: created.reimbursementId,
+        title: `Expense ${created.reimbursementId} Saved`,
+        message: `${created.expenseType} (${branding.currencySymbol}${created.enteredAmount}) recorded.`,
+        type: created.status === 'NEEDS_JUSTIFICATION' ? 'MISMATCH' : 'SYNCED',
+        read: false,
+        createdAt: now,
+      });
+    } catch (ignore) {}
 
     return { duplicate: false, record: created };
   }
@@ -103,19 +137,18 @@ export class RecordService {
   }
 
   async getById(user: UserRecord, reimbursementId: string): Promise<ExpenseRecord> {
-    const rec = await this.repo.findRecordById(reimbursementId);
-    if (!rec) throw new ValidationError(`Record ${reimbursementId} not found.`);
-    if (rec.userId !== user.userId && !isPrivilegedRole(user.role)) {
+    const bridgeRepo = this.repo as unknown as BridgeCapableRepository;
+    const rec = await bridgeRepo.findRecordById(reimbursementId, user.email);
+    if (!rec) throw new NotFoundError(`Record ${reimbursementId} not found.`);
+    if (!this.isRecordOwner(rec, user) && !isPrivilegedRole(user.role)) {
       throw new AuthError(403, 'SNP-AUTH-006', 'You cannot access another employee record.');
     }
     return rec;
   }
 
   async updateForUser(user: UserRecord, reimbursementId: string, patch: Record<string, unknown>): Promise<ExpenseRecord> {
+    this.assertCanWrite(user);
     const cur = await this.getById(user, reimbursementId);
-    if (user.role === 'VIEWER') {
-      throw new AuthError(403, 'SNP-AUTH-005', 'Viewers cannot modify records.');
-    }
     const allowed: Partial<ExpenseRecord> = {};
     if (typeof patch.expenseDetails === 'string' && patch.expenseDetails.trim().length >= 3) {
       allowed.expenseDetails = patch.expenseDetails.trim();
@@ -127,41 +160,47 @@ export class RecordService {
       allowed.enteredAmount = amt;
     }
 
-    const updated = await this.repo.updateRecord(reimbursementId, allowed);
-    await this.repo.appendAudit({
-      logId: newUuid(),
-      userId: user.userId,
-      actorEmail: user.email,
-      action: 'RECORD_UPDATED',
-      entity: 'RECORDS',
-      entityId: reimbursementId,
-      oldStatus: cur.status,
-      newStatus: updated?.status || cur.status,
-      metadata: JSON.stringify(allowed),
-      timestamp: new Date().toISOString(),
-    });
-    return updated!;
-  }
-
-  async deleteForUser(user: UserRecord, reimbursementId: string): Promise<boolean> {
-    const cur = await this.getById(user, reimbursementId);
-    if (!isPrivilegedRole(user.role) && cur.userId !== user.userId) {
-      throw new AuthError(403, 'SNP-AUTH-005', 'Unauthorized delete.');
-    }
-    const ok = await this.repo.deleteRecord(reimbursementId);
-    if (ok) {
+    const bridgeRepo = this.repo as unknown as BridgeCapableRepository;
+    const updated = await bridgeRepo.updateRecord(reimbursementId, allowed, user.email);
+    try {
       await this.repo.appendAudit({
         logId: newUuid(),
         userId: user.userId,
         actorEmail: user.email,
-        action: 'RECORD_DELETED',
+        action: 'RECORD_UPDATED',
         entity: 'RECORDS',
         entityId: reimbursementId,
         oldStatus: cur.status,
-        newStatus: 'DELETED',
-        metadata: '',
+        newStatus: updated?.status || cur.status,
+        metadata: JSON.stringify(allowed),
         timestamp: new Date().toISOString(),
       });
+    } catch (ignore) {}
+    return updated!;
+  }
+
+  async deleteForUser(user: UserRecord, reimbursementId: string): Promise<boolean> {
+    this.assertCanWrite(user);
+    const cur = await this.getById(user, reimbursementId);
+    if (!isPrivilegedRole(user.role) && !this.isRecordOwner(cur, user)) {
+      throw new AuthError(403, 'SNP-AUTH-005', 'Unauthorized delete.');
+    }
+    const ok = await this.repo.deleteRecord(reimbursementId);
+    if (ok) {
+      try {
+        await this.repo.appendAudit({
+          logId: newUuid(),
+          userId: user.userId,
+          actorEmail: user.email,
+          action: 'RECORD_DELETED',
+          entity: 'RECORDS',
+          entityId: reimbursementId,
+          oldStatus: cur.status,
+          newStatus: 'DELETED',
+          metadata: '',
+          timestamp: new Date().toISOString(),
+        });
+      } catch (ignore) {}
     }
     return ok;
   }
@@ -169,14 +208,23 @@ export class RecordService {
   async justifyRecord(
     user: UserRecord,
     reimbursementId: string,
-    payload: { comments?: string; gpayFileId?: string; gpayUrl?: string }
+    payload: { comments?: string; gpayFileId?: string; gpayUrl?: string; gpayProof?: { name: string; mimeType: string; dataUrl: string } }
   ): Promise<ExpenseRecord> {
+    this.assertCanWrite(user);
     const cur = await this.getById(user, reimbursementId);
     const comments = String(payload.comments || '').trim();
     if (!comments) {
       throw new ValidationError('Comments are required for an amount mismatch.');
     }
     if (cur.status === 'SYNCED') return cur;
+
+    const bridgeRepo = this.repo as unknown as BridgeCapableRepository;
+    if (typeof bridgeRepo.justifyBridgeRecord === 'function') {
+      return bridgeRepo.justifyBridgeRecord(user.email, reimbursementId, {
+        comments,
+        gpayProof: payload.gpayProof || null,
+      });
+    }
 
     const updated = await this.repo.updateRecord(reimbursementId, {
       comments: cur.comments ? `${cur.comments}\n[Justification] ${comments}` : `[Justification] ${comments}`,
@@ -200,8 +248,15 @@ export class RecordService {
   }
 
   async retryRecord(user: UserRecord, reimbursementId: string): Promise<ExpenseRecord> {
+    this.assertCanWrite(user);
     const cur = await this.getById(user, reimbursementId);
     if (cur.status === 'SYNCED') return cur;
+
+    const bridgeRepo = this.repo as unknown as BridgeCapableRepository;
+    if (typeof bridgeRepo.retryBridgeRecord === 'function') {
+      return bridgeRepo.retryBridgeRecord(user.email, reimbursementId);
+    }
+
     const updated = await this.repo.updateRecord(reimbursementId, {
       status: 'SYNCED',
       retryCount: (cur.retryCount || 0) + 1,
@@ -224,7 +279,7 @@ export class RecordService {
   }
 
   async getDashboardSummary(user: UserRecord) {
-    const list = await this.listForUser(user, { page: 1, pageSize: 100 });
+    const list = await this.listForUser(user, { page: 1, pageSize: 200 });
     const notes = await this.repo.listNotifications(user.userId);
     const docs = await this.repo.listDocuments(isPrivilegedRole(user.role) ? {} : { userId: user.userId });
     const items = list.items;

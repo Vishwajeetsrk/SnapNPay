@@ -1,43 +1,24 @@
-# SnapNPay — Troubleshooting Guide
+# SnapNPay Troubleshooting Guide
 
-| Document Info | Value |
-| :--- | :--- |
-| **Version** | 2.4.0 |
-| **Date** | 2026-12-03 |
-| **Application Version** | v2.4.0 (`@14`) |
-| **Environment** | DEV / STAGING / PRODUCTION |
-| **Last Updated** | 2026-12-03 |
+## Mobile App
 
-## Feature Availability at a Glance
-- **Currently Available**: Error Center in **Admin → System Health**, Error Codes on failures, safe **Retry** on failed claims, Dry-Run **Analyze Workbook**, and Safe Sheet Repair.
-- **Depends on Configuration**: Automated OCR errors only occur when `OCR_MODE = WEBHOOK`.
-- **Future Features**: Automated Slack/Chat alerts and self-healing Drive re-linking.
+### 1. Android build fails with `google-services.json not found`
+- Confirm `mobile/android/app/google-services.json` exists locally and matches package `org.godreams.snapnpay`.
+- Note: `google-services.json` is intentionally gitignored; CI builds without it skip Firebase plugin automatically.
 
----
+### 2. Google Sign-In throws `SNP-OAUTH-002` (`DEVELOPER_ERROR`)
+- Confirm the signing keystore SHA-1 (debug or release upload keystore) is registered under Android App `org.godreams.snapnpay` in Firebase Console -> Project Settings, then re-download `google-services.json`.
+- Ensure `SNAPNPAY_GOOGLE_WEB_CLIENT_ID` matches the **Web application** OAuth 2.0 Client ID (type 3), NOT the Android client ID.
 
-## Part 1: Employee Troubleshooting
+### 3. Physical phone cannot reach local backend in DEV (`http://localhost:4000`)
+- Use ADB reverse port forwarding: `adb reverse tcp:4000 tcp:4000`, OR set `SNAPNPAY_API_URL=http://<PC_LAN_IP>:4000` in `mobile/.env` and ensure Node listens on TCP `4000` allowed on Private Wi-Fi firewall. Never use port `8081` as API URL, and never embed LAN IPs in PRODUCTION APK builds.
 
-| Problem | What Happened | Who Fixes It | What to Do |
-| :--- | :--- | :--- | :--- |
-| **Access Denied / Cannot Sign In** | Your Google account is not on the authorized domain or not marked **Active** in Users. | Admin | Switch to your official work Google account, or ask your Admin to add/activate your email. |
-| **Bill Upload Rejected** | File exceeds max size (default `8 MB`) or is an unsupported file type. | Employee | Use `JPG`, `PNG`, `WEBP`, or `PDF` under the size limit, and try again. |
-| **Missing Dropdown Option** | Required Expense Type, Location, CCI, or Project is not in the active list. | Admin | Ask your Admin to add or enable the option under **Admin → Lists**. |
-| **Amount Mismatch (`Mismatch`)** | Entered amount differs from the verified bill amount. | Employee / Admin | Open the claim in **My Submissions**, add a clear comment and payment proof if requested, and submit. |
-| **Submission Failed (`Failed`)** | Temporary network, Drive, or Sheet save error. | Employee / Admin | Click **Retry** on the claim in **My Submissions**. Keep your **Reimbursement ID** and do not submit a duplicate claim. |
+### 4. App opens in offline mode & queues claims
+- Check `Submissions` -> `Sync Offline Queue` or restore Wi-Fi/cellular data. Claims are stored in SQLite (`submission_queue`) with idempotent `clientRequestId`, so retrying never creates duplicate Sheet rows.
 
----
+## Backend & Google Workspace
 
-## Part 2: Administrator Troubleshooting
-
-| Error / Warning | Error Code / Status | Meaning & Impact | How to Fix |
-| :--- | :--- | :--- | :--- |
-| **Invalid App Name / Branding** | `INVALID_CONFIG` | App Name is blank, `.`, or placeholder, or HEX color/URL is invalid. | Open **Admin → Organization & Rules**, fix all highlighted fields (2–60 chars, 6-digit `#RRGGBB` hex, `https://` logo), and click **Save Branding & Currency**. |
-| **Legacy Branding Detected** | `LEGACY_BRANDING` | Old `Learnify AI` text found in organization config. | Open **Admin → Organization & Rules**, replace with your current organization name (e.g., `Guardians of Dreams`), and save. |
-| **Developer Resource in Production** | `DEVELOPER_RESOURCE_DETECTED` | `PRODUCTION` uses a personal Gmail or legacy branding. | Replace Support Email and resources with official company workspace email/Sheet/Drive. |
-| **Duplicate Sheet Row Mapping** | `SNP-REGISTRY-ROW-DUPLICATE` (`CRITICAL`) | Two Reimbursement IDs reference the same employee Sheet row. | **Do not overwrite.** Open **Admin → Entries & Audit**, inspect both IDs and the employee Sheet tab, verify which row belongs to which claim, and repair the mapping. |
-| **Sheet Write Verification Failed** | `SNP-SHEET-VERIFY-001` (`CRITICAL`) | Read-back after writing did not match expected ID/amount. | Inspect the target row in the employee Sheet and `SnapNPay_Registry` before retrying. |
-| **Could Not Save Dropdown Option** | `SNP-LIST-001` | Duplicate active value/label, missing field, or historical rename guard triggered. | Use **Disable & Create New Option** if the option is already used by existing claims, or check for duplicates. |
-| **No Valid Email Recipients** | Notification Warning | Test Email / alerts cannot run because no Admin email is configured. | Open **Admin → Organization & Rules → Notifications**, add Admin Emails (or an active `ADMIN` user), save, and click **Test Email**. |
-| **Missing Employee Tab / Formula / Dropdown** | `SHEET_MISSING` / `FORMULA_MISSING` / `DROPDOWN_MISSING` | An employee Sheet tab does not exist or is missing required structure. | Click **Analyze Workbook** (dry-run), back up the workbook, then click **Repair Configured Sheets** (or **Create Missing Tab** in Users). |
-| **Drive Folder Unavailable** | `DRIVE_ERROR` | Mapped Drive folder ID is invalid or inaccessible. | Open **Admin → Users**, click **Verify Mappings**, select or create a valid Drive folder, and save. |
-| **OCR Unavailable** | `OCR_ERROR` / `PENDING` | Webhook OCR failed or `OCR_MODE` is `MANUAL`. | Use **Verify** in **Admin → Entries & Audit** to enter the verified bill amount manually. |
+### 5. `/health?deep=1` returns `503` with `bridge.ok: false`
+- Check `BRIDGE_SERVICE_ACTOR_EMAIL` is an active ADMIN email inside `SnapNPay_Users`.
+- Check `BRIDGE_SHARED_SECRET` in Vercel matches `MOBILE_BRIDGE_SECRET` in Apps Script Script Properties.
+- Confirm the deployed Apps Script `/exec` deployment in `APPS_SCRIPT_BRIDGE_URL` uses the latest version with `ANYONE_ANONYMOUS` access.

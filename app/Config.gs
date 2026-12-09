@@ -360,8 +360,14 @@ function getRuntimeSettings_(spreadsheet, forceRefresh) {
       mismatchRequireExplicitConfirm: sheetCfg.MISMATCH_REQUIRE_EXPLICIT_CONFIRM === ''
         ? true
         : toBool_(sheetCfg.MISMATCH_REQUIRE_EXPLICIT_CONFIRM),
-      ocrConfidenceThreshold: Number(sheetCfg.OCR_CONFIDENCE_THRESHOLD || DEFAULTS.OCR_CONFIDENCE_THRESHOLD),
-      ocrToleranceInr: Number(sheetCfg.OCR_TOLERANCE_INR || DEFAULTS.OCR_TOLERANCE_INR),
+      ocrConfidenceThreshold: (function() {
+        const raw = Number(sheetCfg.OCR_CONFIDENCE_THRESHOLD || DEFAULTS.OCR_CONFIDENCE_THRESHOLD);
+        return Number.isFinite(raw) && raw >= 0 && raw <= 1 ? raw : Number(DEFAULTS.OCR_CONFIDENCE_THRESHOLD);
+      })(),
+      ocrToleranceInr: (function() {
+        const raw = Number(sheetCfg.OCR_TOLERANCE_INR !== '' ? sheetCfg.OCR_TOLERANCE_INR : DEFAULTS.OCR_TOLERANCE_INR);
+        return Number.isFinite(raw) && raw >= 0 ? raw : Number(DEFAULTS.OCR_TOLERANCE_INR);
+      })(),
       requireCciForTravel: toBool_(sheetCfg.REQUIRE_CCI_FOR_TRAVEL),
       requireProjectAdmin: toBool_(sheetCfg.REQUIRE_PROJECT_ADMIN),
       minEmployeeDataRow: Math.max(3, Number(sheetCfg.MIN_EMPLOYEE_DATA_ROW || DEFAULTS.MIN_EMPLOYEE_DATA_ROW)),
@@ -480,11 +486,18 @@ function getConfigHealthStatus_() {
 function bumpConfigVersion_(ss, actorEmail) {
   const targetSs = ss || getMainSpreadsheet_();
   const envSheet = targetSs.getSheetByName(SHEETS.ENVIRONMENT);
-  if (!envSheet) return '1';
-  const current = readKeyValueSheet_(envSheet, ENVIRONMENT_DEFAULTS);
-  const nextVer = String((parseInt(current.config_version || '1', 10) || 1) + 1);
-  upsertKeyValueSheet_(envSheet, { config_version: nextVer }, function() {
-    return { UpdatedAt: nowIso_(), UpdatedBy: actorEmail || '' };
-  });
+  let nextVer = '1';
+  if (envSheet) {
+    const current = readKeyValueSheet_(envSheet, ENVIRONMENT_DEFAULTS);
+    nextVer = String((parseInt(current.config_version || '1', 10) || 1) + 1);
+    upsertKeyValueSheet_(envSheet, { config_version: nextVer }, function() {
+      return { UpdatedAt: nowIso_(), UpdatedBy: actorEmail || '' };
+    });
+  }
+  if (typeof cacheRemove_ === 'function' && typeof CACHE_KEYS_ !== 'undefined') {
+    cacheRemove_(CACHE_KEYS_.LISTS);
+    cacheRemove_(CACHE_KEYS_.LISTS + '_BACKUP');
+    cacheRemove_(CACHE_KEYS_.RUNTIME);
+  }
   return nextVer;
 }

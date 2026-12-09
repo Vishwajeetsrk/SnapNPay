@@ -258,6 +258,7 @@ test('Backend Env: PRODUCTION fails closed on missing or placeholder credentials
     'GOOGLE_CLIENT_ID',
     'DB_DRIVER',
     'APPS_SCRIPT_BRIDGE_URL',
+    'BRIDGE_SERVICE_ACTOR_EMAIL',
   ] as const;
   const saved = Object.fromEntries(keys.map((k) => [k, process.env[k]]));
   t.after(() => {
@@ -282,8 +283,129 @@ test('Backend Env: PRODUCTION fails closed on missing or placeholder credentials
   process.env.GOOGLE_CLIENT_ID = 'real-client.apps.googleusercontent.com';
   process.env.ALLOWED_DOMAINS = 'godreams.org';
   process.env.APPS_SCRIPT_BRIDGE_URL = 'https://script.google.com/macros/s/AKfycbRealDeployment/exec';
+  process.env.BRIDGE_SERVICE_ACTOR_EMAIL = 'admin@godreams.org';
 
   const prodEnv = loadEnv();
   assert.equal(prodEnv.environment, 'PRODUCTION');
   assert.equal(prodEnv.googleClientId, 'real-client.apps.googleusercontent.com');
+});
+
+test('Backend Phase 2+ Hardening: Firebase ID token, VIEWER read-only, config version bump, and 404/400 guards', async (t) => {
+  const env = {
+    ...loadEnv(),
+    environment: 'PRODUCTION' as const,
+    firebaseProjectId: 'snapnpay-test',
+    googleClientId: 'expected-web-id',
+  };
+  const repo = new MemoryRepository();
+  await repo.upsertUser({
+    userId: 'viewer@example.org',
+    email: 'viewer@example.org',
+    name: 'Audit Viewer',
+    role: 'VIEWER',
+    active: true,
+    sheetName: 'Audit Viewer',
+    driveFolderId: 'FOLDER_VIEW',
+    defaultProject: 'General',
+    createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+  });
+
+  const mockFirebaseVerifier = async (token: string) => {
+    if (token === 'fb-alice-valid') {
+      return {
+        uid: 'uid-alice',
+        email: 'alice@example.org',
+        emailVerified: true,
+        name: 'Alice',
+        provider: 'password',
+      };
+    }
+    if (token === 'fb-viewer-valid') {
+      return {
+        uid: 'uid-viewer',
+        email: 'viewer@example.org',
+        emailVerified: true,
+        name: 'Audit Viewer',
+        provider: 'google.com',
+      };
+    }
+    throw new Error('Invalid Firebase token');
+  };
+
+  const server = createAppServer(env, repo, undefined, mockFirebaseVerifier);
+  await new Promise<void>((resolve) => server.listen(0, resolve));
+  const addr = server.address() as { port: number };
+  const baseUrl = `http://127.0.0.1:${addr.port}`;
+  t.after(() => new Promise<void>((resolve) => server.close(() => resolve())));
+
+  // 1. Login via Firebase ID token
+  const fbLogin = await apiJson(baseUrl, '/api/auth/login', 'POST', { firebaseIdToken: 'fb-alice-valid' });
+  assert.equal(fbLogin.status, 200);
+  assert.equal(fbLogin.json.user.email, 'alice@example.org');
+
+  // 2. Direct Firebase ID token works as Bearer token on /api/bootstrap & /api/config/version
+  const boot = await apiJson(baseUrl, '/api/bootstrap', 'GET', undefined, 'fb-alice-valid');
+  assert.equal(boot.status, 200);
+  assert.equal(boot.json.user.email, 'alice@example.org');
+
+  const v1 = await apiJson(baseUrl, '/api/config/version', 'GET', undefined, 'fb-alice-valid');
+  assert.equal(v1.status, 200);
+  assert.ok(v1.json.version);
+
+  // 3. Admin branding update bumps config version
+  const adminToken = (await apiJson(baseUrl, '/api/auth/login', 'POST', {
+    firebaseIdToken: 'fb-alice-valid',
+  })).json.token;
+  // Make Alice ADMIN temporarily to test admin branding & config version propagation
+  await repo.upsertUser({ ...(await repo.findUserByEmail('alice@example.org'))!, role: 'ADMIN' });
+  const brandRes = await apiJson(baseUrl, '/api/admin/branding', 'PUT', { tagline: 'New Tagline' }, adminToken);
+  assert.equal(brandRes.status, 200);
+  const v2 = await apiJson(baseUrl, '/api/config/version', 'GET', undefined, 'fb-alice-valid');
+  assert.equal(v2.status, 200);
+  assert.notEqual(v1.json.version, v2.json.version);
+
+  // 4. VIEWER role cannot create expenses or upload files (server-side RBAC)
+  const viewerCreate = await apiJson(
+    baseUrl,
+    '/api/records',
+    'POST',
+    {
+      clientRequestId: 'VIEWER-REQ-1',
+      expenseDate: '2026-12-03',
+      expenseType: 'Intracity',
+      location: 'BLR',
+      expenseDetails: 'Should be blocked',
+      enteredAmount: 50,
+    },
+    'fb-viewer-valid'
+  );
+  assert.equal(viewerCreate.status, 403);
+
+  const pngBytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00]);
+  const viewerUpload = await apiJson(
+    baseUrl,
+    '/api/documents/upload',
+    'POST',
+    { filename: 'v.png', mimeType: 'image/png', base64Content: pngBytes.toString('base64') },
+    'fb-viewer-valid'
+  );
+  assert.equal(viewerUpload.status, 403);
+
+  // 5. Unknown record returns 404 (not 403)
+  const missingRec = await apiJson(baseUrl, '/api/records/RNP-DOES-NOT-EXIST', 'GET', undefined, adminToken);
+  assert.equal(missingRec.status, 404);
+
+  // 6. FCM token registration
+  const fcmSave = await apiJson(baseUrl, '/api/notifications/push-token', 'POST', { fcmToken: 'fcm_tok_123' }, adminToken);
+  assert.equal(fcmSave.status, 200);
+  assert.equal(fcmSave.json.saved, true);
+
+  // 7. JSON array body is rejected with 400
+  const rawArrRes = await fetch(`${baseUrl}/api/records`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+    body: JSON.stringify([1, 2, 3]),
+  });
+  assert.equal(rawArrRes.status, 400);
 });

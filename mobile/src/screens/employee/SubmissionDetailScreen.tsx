@@ -1,0 +1,182 @@
+import React, { useState } from 'react';
+import { Alert, Linking, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import type { NativeStackScreenProps } from '@react-navigation/native-stack';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { mobileApi } from '../../api/client';
+import { Card, PrimaryButton, SkeletonCard, StatusBadge } from '../../components/UiComponents';
+import { DEFAULT_MOBILE_THEME as T } from '../../constants/theme';
+import type { MainStackParamList } from '../../navigation/types';
+
+type Props = NativeStackScreenProps<MainStackParamList, 'SubmissionDetail'>;
+
+export function SubmissionDetailScreen({ route }: Props) {
+  const { id } = route.params;
+  const qc = useQueryClient();
+  const q = useQuery({ queryKey: ['record', id], queryFn: () => mobileApi.getRecord(id), enabled: Boolean(id) });
+  const [note, setNote] = useState('');
+  const [busyAction, setBusyAction] = useState<string | null>(null);
+  const r = q.data?.record;
+
+  async function runAction(actionKey: string, task: () => Promise<void>) {
+    if (busyAction) return;
+    setBusyAction(actionKey);
+    try {
+      await task();
+    } catch (err) {
+      Alert.alert('Action Failed', err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusyAction(null);
+    }
+  }
+
+  async function handleSaveComment() {
+    if (!r) return;
+    await runAction('comment', async () => {
+      await mobileApi.updateRecord(r.reimbursementId, { comments: note || r.comments });
+      qc.invalidateQueries({ queryKey: ['record', id] });
+      Alert.alert('Updated', 'Record comments saved.');
+    });
+  }
+
+  async function handleJustify() {
+    if (!r) return;
+    if (!note.trim()) {
+      Alert.alert('Justification Required', 'Enter an explanation before submitting.');
+      return;
+    }
+    await runAction('justify', async () => {
+      await mobileApi.justifyRecord(r.reimbursementId, { comments: note.trim() });
+      qc.invalidateQueries({ queryKey: ['record', id] });
+      qc.invalidateQueries({ queryKey: ['records'] });
+      Alert.alert('Submitted ✓', 'Mismatch justification recorded.');
+    });
+  }
+
+  async function handleRetry() {
+    if (!r) return;
+    await runAction('retry', async () => {
+      await mobileApi.retryRecord(r.reimbursementId);
+      qc.invalidateQueries({ queryKey: ['record', id] });
+      qc.invalidateQueries({ queryKey: ['records'] });
+      Alert.alert('Retried', 'Submission retried safely.');
+    });
+  }
+
+  return (
+    <ScrollView style={styles.root} contentContainerStyle={{ padding: 16 }}>
+      {q.isLoading ? (
+        <SkeletonCard rows={5} />
+      ) : r ? (
+        <Card title={r.reimbursementId}>
+          <StatusBadge status={r.status} />
+          <Text style={styles.line}>Date: {r.expenseDate}</Text>
+          <Text style={styles.line}>Type: {r.expenseType} • {r.location}</Text>
+          <Text style={styles.line}>Amount: ₹{r.enteredAmount.toFixed(2)} ({r.amountCheck})</Text>
+          <Text style={styles.line}>Details: {r.expenseDetails}</Text>
+          <Text style={styles.line}>Sheet Row: {r.targetRow ?? 'Pending'}</Text>
+          {r.errorMessage ? (
+            <View style={styles.errBox}>
+              <Text style={styles.errText}>
+                {r.errorCode ? `[${r.errorCode}] ` : ''}
+                {r.errorMessage}
+              </Text>
+            </View>
+          ) : null}
+          {r.driveUrl || r.gpayUrl || r.sheetUrl || r.driveFolderUrl ? (
+            <View style={{ gap: 8, marginTop: 12 }}>
+              {r.sheetUrl ? (
+                <PrimaryButton
+                  label={r.targetRow ? `Open Sheet (Row ${r.targetRow})` : 'Open Sheet Tab'}
+                  variant="secondary"
+                  onPress={() => Linking.openURL(r.sheetUrl!)}
+                />
+              ) : null}
+              {r.driveFolderUrl ? (
+                <PrimaryButton
+                  label="Open Drive Folder"
+                  variant="secondary"
+                  onPress={() => Linking.openURL(r.driveFolderUrl!)}
+                />
+              ) : null}
+              {r.driveUrl ? (
+                <PrimaryButton
+                  label="Open Bill in Drive"
+                  variant="secondary"
+                  onPress={() => Linking.openURL(r.driveUrl.split('\n')[0])}
+                />
+              ) : null}
+              {r.gpayUrl ? (
+                <PrimaryButton
+                  label="Open Payment Proof in Drive"
+                  variant="secondary"
+                  onPress={() => Linking.openURL(r.gpayUrl.split('\n')[0])}
+                />
+              ) : null}
+            </View>
+          ) : null}
+          <TextInput
+            value={note}
+            onChangeText={setNote}
+            placeholder="Add justification or note…"
+            style={styles.input}
+            multiline
+          />
+          <View style={{ gap: 10 }}>
+            {r.status === 'NEEDS_JUSTIFICATION' ? (
+              <PrimaryButton
+                label="Submit Mismatch Justification"
+                onPress={handleJustify}
+                loading={busyAction === 'justify'}
+                disabled={Boolean(busyAction)}
+              />
+            ) : null}
+            {r.status === 'FAILED_RETRYABLE' || r.status === 'SYNCED_NOTIFICATION_FAILED' ? (
+              <PrimaryButton
+                label="Retry Sync Now"
+                onPress={handleRetry}
+                loading={busyAction === 'retry'}
+                disabled={Boolean(busyAction)}
+              />
+            ) : null}
+            <PrimaryButton
+              label="Save Comment"
+              variant="secondary"
+              onPress={handleSaveComment}
+              loading={busyAction === 'comment'}
+              disabled={Boolean(busyAction)}
+            />
+          </View>
+        </Card>
+      ) : (
+        <Card title="Record Not Found">
+          <Text style={styles.line}>Could not load details for {id}.</Text>
+        </Card>
+      )}
+    </ScrollView>
+  );
+}
+
+const styles = StyleSheet.create({
+  root: { flex: 1, backgroundColor: T.warmSurface },
+  line: { fontSize: 14, color: T.text, marginTop: 6 },
+  errBox: {
+    marginTop: 10,
+    backgroundColor: '#FEF2F2',
+    borderWidth: 1,
+    borderColor: '#FECACA',
+    borderRadius: 10,
+    padding: 10,
+  },
+  errText: { fontSize: 12.5, color: T.danger, fontWeight: '600' },
+  input: {
+    minHeight: 80,
+    borderWidth: 1,
+    borderColor: T.border,
+    borderRadius: 10,
+    padding: 10,
+    marginTop: 12,
+    marginBottom: 12,
+    backgroundColor: '#fff',
+    textAlignVertical: 'top',
+  },
+});

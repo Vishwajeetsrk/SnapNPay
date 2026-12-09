@@ -2,8 +2,8 @@ import { getSessionToken } from '../services/secureSession';
 import {
   formatNetworkFailureMessage,
   getAppEnvironmentMode,
+  getPublicApiUrl,
   redactHeadersForDevLog,
-  validateApiEndpointUrl,
 } from '../config/environment';
 import type {
   MobileBranding,
@@ -13,8 +13,7 @@ import type {
   MobileUser,
 } from '../types/models';
 
-// Standard Expo public env configuration (never embed secrets in mobile bundles)
-export const API_BASE_URL = validateApiEndpointUrl(process.env.EXPO_PUBLIC_API_URL);
+export const API_BASE_URL = getPublicApiUrl();
 
 export class ApiError extends Error {
   readonly status: number;
@@ -62,7 +61,7 @@ async function apiRequest<T>(
         0,
         'SNP-NET-002',
         envMode === 'DEV'
-          ? `Request timed out connecting to ${API_BASE_URL} (${path}). Verify backend (port 4000) is running and reachable.`
+          ? `Request timed out connecting to ${API_BASE_URL} (${path}). Verify backend is running.`
           : 'SnapNPay is temporarily unavailable. Please check your internet connection and try again.'
       );
     }
@@ -90,17 +89,24 @@ async function apiRequest<T>(
 }
 
 export const mobileApi = {
-  login: (payload: { idToken?: string; email?: string }) =>
+  login: (payload: { firebaseIdToken?: string; idToken?: string }) =>
     apiRequest<{ token: string; user: MobileUser }>('/api/auth/login', {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
+  getConfigVersion: () =>
+    apiRequest<{ version: string; updatedAt?: string; appName?: string; maintenanceMode?: boolean }>(
+      '/api/config/version',
+      {},
+      6000
+    ),
   getBootstrap: (timeoutMs = 15000) =>
     apiRequest<{ user: MobileUser; branding: MobileBranding; lists: MobileDropdownOption[] }>(
       '/api/bootstrap',
       {},
       timeoutMs
     ),
+  getLists: () => apiRequest<{ items: MobileDropdownOption[] }>('/api/lists'),
   deactivateSelf: () => apiRequest<{ deactivated: boolean }>('/api/users/me', { method: 'DELETE' }),
   getDashboard: () =>
     apiRequest<{
@@ -115,10 +121,11 @@ export const mobileApi = {
         recentRecords: MobileExpenseRecord[];
       };
     }>('/api/dashboard'),
-  listRecords: (params: { query?: string; status?: string; page?: number; pageSize?: number }) => {
+  listRecords: (params: { query?: string; status?: string; category?: string; page?: number; pageSize?: number }) => {
     const qs = new URLSearchParams();
     if (params.query) qs.set('query', params.query);
     if (params.status) qs.set('status', params.status);
+    if (params.category) qs.set('category', params.category);
     qs.set('page', String(params.page || 1));
     qs.set('pageSize', String(params.pageSize || 20));
     return apiRequest<{ items: MobileExpenseRecord[]; total: number; page: number; totalPages: number }>(
@@ -153,28 +160,43 @@ export const mobileApi = {
     recordId?: string;
     kind?: 'BILL' | 'GPAY';
   }) =>
-    apiRequest<{ document: MobileDocument }>('/api/documents/upload', {
+    apiRequest<{ document: MobileDocument }>(
+      '/api/documents/upload',
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      },
+      30000
+    ),
+  listDocuments: () => apiRequest<{ items: MobileDocument[] }>('/api/documents'),
+  registerPushToken: (payload: { fcmToken?: string; expoPushToken?: string }) =>
+    apiRequest<{ saved: boolean }>('/api/notifications/push-token', {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
-  listDocuments: () => apiRequest<{ items: MobileDocument[] }>('/api/documents'),
   listNotifications: () =>
-    apiRequest<{ items: Array<{ notificationId: string; title: string; message: string; type: string; read: boolean; createdAt: string }> }>(
-      '/api/notifications'
-    ),
+    apiRequest<{
+      items: Array<{ notificationId: string; title: string; message: string; type: string; read: boolean; createdAt: string }>;
+    }>('/api/notifications'),
   markNotificationRead: (id: string) =>
     apiRequest<{ updated: boolean }>(`/api/notifications/${encodeURIComponent(id)}/read`, { method: 'PATCH' }),
   getReports: () =>
-    apiRequest<{ report: { totalRecords: number; totalAmount: number; byCategory: Record<string, { count: number; amount: number }> } }>(
-      '/api/reports'
-    ),
+    apiRequest<{
+      report: { totalRecords: number; totalAmount: number; byCategory: Record<string, { count: number; amount: number }> };
+    }>('/api/reports'),
   adminGetHealth: () =>
-    apiRequest<{ health: { status: string; driver: string; categories: Array<{ name: string; status: string; detail: string }> } }>(
-      '/api/admin/health'
-    ),
+    apiRequest<{
+      health: {
+        status: string;
+        driver?: string;
+        categories: Array<{ name: string; status: string; detail: string }>;
+        notes?: Array<{ category?: string; title?: string; errorCode?: string; detail?: string; status?: string }>;
+      };
+    }>('/api/admin/health'),
   adminListUsers: () => apiRequest<{ items: MobileUser[] }>('/api/admin/users'),
   adminSaveUser: (payload: Record<string, unknown>) =>
     apiRequest<{ user: MobileUser }>('/api/admin/users', { method: 'POST', body: JSON.stringify(payload) }),
+  adminListLists: () => apiRequest<{ items: MobileDropdownOption[] }>('/api/admin/lists'),
   adminSaveDropdown: (payload: Record<string, unknown>) =>
     apiRequest<{ option: MobileDropdownOption }>('/api/admin/lists', {
       method: 'POST',
@@ -185,10 +207,47 @@ export const mobileApi = {
       method: 'PATCH',
       body: JSON.stringify(patch),
     }),
+  adminDeleteDropdown: (id: string) =>
+    apiRequest<{ deleted: boolean }>(`/api/admin/lists/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   adminReorderDropdown: (id: string, direction: 'UP' | 'DOWN') =>
     apiRequest<{ reordered: boolean }>('/api/admin/lists/reorder', {
       method: 'POST',
       body: JSON.stringify({ id, direction }),
+    }),
+  adminUpdateBranding: (patch: Partial<MobileBranding>) =>
+    apiRequest<{ branding: MobileBranding }>('/api/admin/branding', {
+      method: 'PUT',
+      body: JSON.stringify(patch),
+    }),
+  adminListAudits: (page = 1, pageSize = 20, query = '') => {
+    const qs = new URLSearchParams({ page: String(page), pageSize: String(pageSize) });
+    if (query) qs.set('query', query);
+    return apiRequest<{
+      items: Array<{
+        logId: string;
+        actorEmail: string;
+        action: string;
+        entity: string;
+        entityId: string;
+        oldStatus: string;
+        newStatus: string;
+        metadata: string;
+        timestamp: string;
+      }>;
+      total: number;
+      page: number;
+      totalPages: number;
+    }>(`/api/admin/audit?${qs.toString()}`);
+  },
+  adminRunAiCheck: (reimbursementId: string) =>
+    apiRequest<{ result: Record<string, unknown> }>(
+      `/api/admin/records/${encodeURIComponent(reimbursementId)}/ai-check`,
+      { method: 'POST', body: JSON.stringify({}) }
+    ),
+  adminResolveNotes: (options: Record<string, unknown> = {}) =>
+    apiRequest<{ ok: boolean; resolvedCount: number }>('/api/admin/health/resolve-notes', {
+      method: 'POST',
+      body: JSON.stringify(options),
     }),
   adminVerifyDuplicates: () =>
     apiRequest<{

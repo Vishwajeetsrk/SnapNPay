@@ -50,8 +50,13 @@ function detectSummaryRow(rowValues, rowFormulas, rt) {
     if (f && (/SUM\s*\(|SUBTOTAL\s*\(/i.test(f))) {
       return { isSummary: true, reason: 'Summary formula detected (' + f + ')' };
     }
+  }
+  const hasLeadDate = vals[0] instanceof Date || /^\d{4}-\d{2}-\d{2}$/.test(String(vals[0] || '').trim());
+  for (let c = 0; c < Math.max(vals.length, fmls.length); c++) {
     const raw = String(vals[c] || '').trim().toLowerCase();
     if (!raw) continue;
+    // Skip Expense Details/Comments text on a real dated transaction row (e.g. "Total lunch")
+    if (hasLeadDate && c >= 4) continue;
     for (let m = 0; m < markers.length; m++) {
       if (raw === markers[m] || raw.indexOf(markers[m] + ':') === 0 || raw.indexOf(markers[m] + ' ') === 0) {
         return { isSummary: true, reason: 'Summary keyword detected ("' + vals[c] + '")' };

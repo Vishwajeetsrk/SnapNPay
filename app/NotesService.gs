@@ -63,6 +63,7 @@ const NOTE_CATEGORY = {
 function sanitizeLogText_(text) {
   return String(text || '')
     .replace(/Bearer\s+[A-Za-z0-9._-]+/gi, 'Bearer [REDACTED]')
+    .replace(/([?&](?:api[_-]?key|key|token)=)[^&\s]+/gi, '$1[REDACTED]')
     .replace(/(api[_-]?key|token|secret|password)\s*[:=]\s*[^\s,;]+/gi, '$1=[REDACTED]')
     .slice(0, 1000);
 }
@@ -78,8 +79,9 @@ function buildIssueKey_(entry) {
   const env = String(e.environment || (typeof getConfig_ === 'function' ? getConfig_().environment : 'DEV') || 'DEV').toUpperCase();
   const sheet = String(e.sheetName || 'GLOBAL').trim();
   const cat = String(e.category || 'SYSTEM').toUpperCase();
-  const field = String(e.field || e.operation || e.errorCode || e.reimbursementId || 'GENERAL').trim();
-  return [env, sheet, cat, field].join('|');
+  const base = String(e.field || e.operation || e.errorCode || 'GENERAL').trim();
+  const idSuffix = (!e.field && e.reimbursementId) ? (':' + String(e.reimbursementId).trim()) : '';
+  return [env, sheet, cat, base + idSuffix].join('|');
 }
 
 function appendNote_(entry, ss) {
@@ -254,6 +256,47 @@ function resolveNotesBulk_(options, resolvedBy, ss) {
   return updated;
 }
 
+function resolveNotesBySheetCategory_(sheetName, categories, resolvedBy, ss) {
+  const targetSheet = String(sheetName || '').trim().toLowerCase();
+  const cats = (categories || []).map(function(c) { return String(c || '').trim().toUpperCase(); }).filter(Boolean);
+  if (!targetSheet || !cats.length) return 0;
+  const spreadsheet = ss || getMainSpreadsheet_();
+  const sh = spreadsheet.getSheetByName(SHEETS.NOTES);
+  if (!sh || sh.getLastRow() < 2) return 0;
+
+  const lastCol = Math.max(NOTES_HEADERS.length, sh.getLastColumn());
+  const headers = sh.getRange(1, 1, 1, lastCol).getValues()[0];
+  const hMap = buildHeaderIndexMap_(headers);
+  const rIdx = hMap['resolved'];
+  const sIdx = hMap['status'];
+  const catIdx = hMap['category'];
+  const shIdx = hMap['sheetname'];
+  const raIdx = hMap['resolvedat'];
+  const rbIdx = hMap['resolvedby'];
+  if (catIdx === undefined || shIdx === undefined) return 0;
+
+  const rows = sh.getRange(2, 1, sh.getLastRow() - 1, lastCol).getValues();
+  const now = nowIso_();
+  let count = 0;
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i];
+    const isResolved = rIdx !== undefined ? toBool_(row[rIdx]) : false;
+    const curStatus = sIdx !== undefined ? String(row[sIdx] || '').toUpperCase() : '';
+    if (isResolved || curStatus === 'RESOLVED') continue;
+    const rowSheet = String(row[shIdx] || '').trim().toLowerCase();
+    const rowCat = String(row[catIdx] || '').trim().toUpperCase();
+    if (rowSheet === targetSheet && cats.indexOf(rowCat) !== -1) {
+      if (rIdx !== undefined) row[rIdx] = true;
+      if (sIdx !== undefined) row[sIdx] = 'RESOLVED';
+      if (raIdx !== undefined) row[raIdx] = now;
+      if (rbIdx !== undefined) row[rbIdx] = resolvedBy || 'admin';
+      count++;
+    }
+  }
+  if (count > 0) sh.getRange(2, 1, rows.length, lastCol).setValues(rows);
+  return count;
+}
+
 function listNotesRecords_(filters, page, pageSize, ss) {
   const spreadsheet = ss || getMainSpreadsheet_();
   const sh = spreadsheet.getSheetByName(SHEETS.NOTES);
@@ -301,7 +344,7 @@ function listNotesRecords_(filters, page, pageSize, ss) {
 
     const rec = {
       rowNumber: i + 2,
-      timestamp: get(r, 'Timestamp'),
+      timestamp: (get(r, 'Timestamp') instanceof Date) ? get(r, 'Timestamp').toISOString() : String(get(r, 'Timestamp') || ''),
       severity: severity,
       category: String(get(r, 'Category') || ''),
       reimbursementId: String(get(r, 'ReimbursementId') || ''),

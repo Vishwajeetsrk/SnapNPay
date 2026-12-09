@@ -43,6 +43,12 @@ export class MemoryRepository implements IDataRepository {
       gpayPolicy: 'OPTIONAL',
       ocrMode: 'MANUAL',
       environment: 'DEV',
+      configVersion: '1',
+      updatedAt: t,
+      allowFutureDates: false,
+      maxAmountInr: 100000,
+      requireCciForTravel: false,
+      requireProjectAdmin: false,
     };
 
     // Active Organization & Test Harness Users
@@ -211,8 +217,10 @@ export class MemoryRepository implements IDataRepository {
       })
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 
-    const page = filter.page || 1;
-    const pageSize = filter.pageSize || 20;
+    const pageRaw = Number(filter.page);
+    const sizeRaw = Number(filter.pageSize);
+    const page = Number.isFinite(pageRaw) && pageRaw >= 1 ? Math.floor(pageRaw) : 1;
+    const pageSize = Number.isFinite(sizeRaw) && sizeRaw >= 1 ? Math.min(500, Math.floor(sizeRaw)) : 20;
     const total = matched.length;
     const totalPages = Math.max(1, Math.ceil(total / pageSize));
     const start = (page - 1) * pageSize;
@@ -253,18 +261,22 @@ export class MemoryRepository implements IDataRepository {
   }
 
   async storeDocument(file: UploadedFilePayload): Promise<DocumentRecord> {
+    const fileId = `DRV_FILE_${newUuid().slice(0, 8)}`;
+    const now = NOW();
     const doc: DocumentRecord = {
       documentId: `DOC-${newUuid().slice(0, 8)}`,
       userId: file.userId,
       recordId: file.recordId,
       kind: file.kind,
       originalFilename: file.originalFilename,
+      folderId: file.folderId || 'ROOT',
       mimeType: file.mimeType,
       fileSize: file.fileSize,
-      driveFileId: `DRV_FILE_${newUuid().slice(0, 8)}`,
-      driveUrl: `https://drive.google.com/open?id=DRV_FILE_${newUuid().slice(0, 8)}`,
-      status: 'VERIFIED',
-      uploadedAt: NOW(),
+      driveFileId: fileId,
+      driveUrl: `https://drive.google.com/open?id=${fileId}`,
+      status: 'UPLOADED',
+      createdAt: now,
+      uploadedAt: now,
     };
     this.documents.unshift(doc);
     return doc;
@@ -294,14 +306,22 @@ export class MemoryRepository implements IDataRepository {
     return this.lists.filter((x) => x.active);
   }
 
+  private bumpVersion(): void {
+    const cur = parseInt(this.branding.configVersion || '1', 10) || 1;
+    this.branding.configVersion = String(cur + 1);
+    this.branding.updatedAt = NOW();
+  }
+
   async upsertDropdown(opt: DropdownOption): Promise<DropdownOption> {
     const idx = this.lists.findIndex((x) => x.id === opt.id || (x.field.toLowerCase() === opt.field.toLowerCase() && x.value.toLowerCase() === opt.value.toLowerCase()));
     if (idx >= 0) {
       this.lists[idx] = { ...this.lists[idx], ...opt, updatedAt: NOW() };
+      this.bumpVersion();
       return this.lists[idx];
     }
     const created = { ...opt, createdAt: NOW(), updatedAt: NOW() };
     this.lists.push(created);
+    this.bumpVersion();
     return created;
   }
 
@@ -309,6 +329,7 @@ export class MemoryRepository implements IDataRepository {
     const idx = this.lists.findIndex((x) => x.id === id);
     if (idx < 0) return null;
     this.lists[idx] = { ...this.lists[idx], ...patch, updatedAt: NOW() };
+    this.bumpVersion();
     return this.lists[idx];
   }
 
@@ -325,6 +346,7 @@ export class MemoryRepository implements IDataRepository {
     this.lists.forEach((item, i) => {
       item.sortOrder = i + 1;
     });
+    this.bumpVersion();
     return true;
   }
 
@@ -332,6 +354,7 @@ export class MemoryRepository implements IDataRepository {
     const idx = this.lists.findIndex((x) => x.id === id);
     if (idx < 0) return false;
     this.lists.splice(idx, 1);
+    this.bumpVersion();
     return true;
   }
 
@@ -341,6 +364,7 @@ export class MemoryRepository implements IDataRepository {
 
   async updateBranding(patch: Partial<OrganizationBranding>): Promise<OrganizationBranding> {
     this.branding = { ...this.branding, ...patch };
+    this.bumpVersion();
     return { ...this.branding };
   }
 
@@ -369,12 +393,14 @@ export class MemoryRepository implements IDataRepository {
     const q = (query || '').trim().toLowerCase();
     const filtered = this.audits.filter((a) => {
       if (!q) return true;
-      return [a.action, a.actorEmail, a.entity, a.details].join(' ').toLowerCase().includes(q);
+      return [a.action, a.actorEmail, a.entity, a.entityId, a.metadata].join(' ').toLowerCase().includes(q);
     });
+    const p = Number.isFinite(Number(page)) && Number(page) >= 1 ? Math.floor(Number(page)) : 1;
+    const sz = Number.isFinite(Number(pageSize)) && Number(pageSize) >= 1 ? Math.min(100, Math.floor(Number(pageSize))) : 20;
     const total = filtered.length;
-    const totalPages = Math.max(1, Math.ceil(total / pageSize));
-    const start = (page - 1) * pageSize;
-    const items = filtered.slice(start, start + pageSize);
-    return { items, total, page, pageSize, totalPages };
+    const totalPages = Math.max(1, Math.ceil(total / sz));
+    const start = (p - 1) * sz;
+    const items = filtered.slice(start, start + sz);
+    return { items, total, page: p, pageSize: sz, totalPages };
   }
 }

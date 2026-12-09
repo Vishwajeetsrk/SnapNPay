@@ -1927,3 +1927,75 @@ test('58. Admin Error Center adminResolveNotes enforces admin RBAC and supports 
   assert.equal(allRes.notes.summary.open, 0);
   assert.equal(allRes.notes.summary.resolved, 4);
 });
+
+test('59. Bridge storeDocument returns driveFileId/fileSize, records include userId, headless admin healthCheck works, and dropdown mutations clear cache', () => {
+  const crypto = require('crypto');
+  const h = setupStandardEnvironment();
+  h.api.setConfigProperty_('BRIDGE_SHARED_SECRET', 'bridge-test-secret-59');
+
+  const signCall = (action, payload, actorEmail) => {
+    const ts = Date.now();
+    const nonce = 'nonce-' + Math.random().toString(36).slice(2);
+    const canonical = `${ts}:${nonce}:${action}:${JSON.stringify(payload || {})}:${String(actorEmail || '').toLowerCase()}`;
+    const sig = crypto.createHmac('sha256', 'bridge-test-secret-59').update(canonical, 'utf8').digest('hex');
+    return { postData: { contents: JSON.stringify({ action, payload, actorEmail, ts, nonce, sig }) } };
+  };
+
+  // Simulate anonymous Web App doPost where Session.getActiveUser() returns ''
+  h.setActiveUser('');
+
+  // 1. storeDocument strips optional data: prefix and returns real driveFileId + fileSize
+  const b64 = VALID_PNG_DATAURL.split(',')[1];
+  const docRes = JSON.parse(h.api.doPost(signCall('storeDocument', {
+    file: {
+      recordId: 'RNP-TMP-1',
+      originalFilename: 'receipt.png',
+      mimeType: 'image/png',
+      base64Content: b64,
+      kind: 'BILL'
+    }
+  }, 'alice@example.org')).getContent());
+  assert.equal(docRes.ok, true, docRes.error);
+  assert.ok(docRes.data.driveFileId, 'driveFileId must be mapped from uploaded.id');
+  assert.ok(docRes.data.driveUrl.includes(docRes.data.driveFileId));
+  assert.ok(docRes.data.fileSize > 0, 'fileSize must be populated');
+
+  // 2. createRecord validates & returns userId + targetRow; getRecord returns userId
+  const recRes = JSON.parse(h.api.doPost(signCall('createRecord', {
+    record: {
+      clientRequestId: 'REQ-BRG-59',
+      expenseDate: '2026-12-03',
+      expenseType: 'Food Allowance',
+      location: 'BLR',
+      expenseDetails: 'Team lunch',
+      enteredAmount: 220,
+      driveFileId: docRes.data.driveFileId,
+      driveUrl: docRes.data.driveUrl
+    }
+  }, 'alice@example.org')).getContent());
+  assert.equal(recRes.ok, true, recRes.error);
+  assert.equal(recRes.data.userId, 'alice@example.org');
+  assert.ok(Number(recRes.data.targetRow) >= 4);
+
+  const got = JSON.parse(h.api.doPost(signCall('getRecord', { reimbursementId: recRes.data.reimbursementId }, 'alice@example.org')).getContent());
+  assert.equal(got.ok, true, got.error);
+  assert.equal(got.data.userId, 'alice@example.org');
+
+  // 3. Headless admin healthCheck + fixDuplicates work without Session.getActiveUser()
+  const hRes = JSON.parse(h.api.doPost(signCall('healthCheck', {}, 'admin@example.org')).getContent());
+  assert.equal(hRes.ok, true, hRes.error);
+  assert.ok(Array.isArray(hRes.data.categories));
+
+  const fixRes = JSON.parse(h.api.doPost(signCall('fixDuplicates', {}, 'admin@example.org')).getContent());
+  assert.equal(fixRes.ok, true, fixRes.error);
+
+  // 4. Bridge upsertDropdown invalidates CACHE_KEYS_.LISTS immediately
+  const beforeLists = h.api.getLists(h.mainSs);
+  assert.equal((beforeLists.lists['Location'] || []).includes('COK-TEST'), false);
+  const upRes = JSON.parse(h.api.doPost(signCall('upsertDropdown', {
+    item: { field: 'Location', value: 'COK-TEST', displayLabel: 'Kochi Test', active: true }
+  }, 'admin@example.org')).getContent());
+  assert.equal(upRes.ok, true, upRes.error);
+  const afterLists = h.api.getLists(h.mainSs);
+  assert.equal((afterLists.lists['Location'] || []).includes('COK-TEST'), true);
+});

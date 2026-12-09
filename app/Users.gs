@@ -40,7 +40,8 @@ function mapUserRow_(row, hMap) {
 }
 
 function getAllUsers_(ss, forceRefresh) {
-  if (!forceRefresh && !ss && typeof cacheGetJson_ === 'function') {
+  const canCache = (typeof isMainSpreadsheetInstance_ === 'function' ? isMainSpreadsheetInstance_(ss) : !ss) && typeof cacheGetJson_ === 'function';
+  if (!forceRefresh && canCache) {
     const cached = cacheGetJson_(CACHE_KEYS_.USERS);
     if (Array.isArray(cached)) return cached;
   }
@@ -61,7 +62,7 @@ function getAllUsers_(ss, forceRefresh) {
       users.push(mapped);
     }
   });
-  if (!ss && typeof cachePutJson_ === 'function') {
+  if (canCache && typeof cachePutJson_ === 'function') {
     cachePutJson_(CACHE_KEYS_.USERS, users, 300);
   }
   return users;

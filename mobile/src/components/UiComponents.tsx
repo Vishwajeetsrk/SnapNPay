@@ -1,6 +1,6 @@
 import React from 'react';
 import { ActivityIndicator, Image, Pressable, StyleSheet, Text, View } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from 'react-native-vector-icons/Ionicons';
 import { GoogleGLogo } from './BrandMark';
 import { DEFAULT_MOBILE_THEME as T } from '../constants/theme';
 import type { StructuredAuthError } from '../services/authService';
@@ -26,7 +26,7 @@ export function PrimaryButton({
   onPress: () => void;
   loading?: boolean;
   disabled?: boolean;
-  iconName?: keyof typeof Ionicons.glyphMap;
+  iconName?: string;
   variant?: 'primary' | 'secondary' | 'danger';
 }) {
   const bg = variant === 'danger' ? T.danger : variant === 'secondary' ? '#fff' : T.primary;
@@ -62,7 +62,7 @@ export function StatusBadge({ status }: { status: string }) {
   const isErr = s.includes('FAIL') || s === 'CRITICAL';
   const bg = isOk ? '#DCFCE7' : isWarn ? '#FEF3C7' : isErr ? '#FEE2E2' : '#F3F4F6';
   const fg = isOk ? '#166534' : isWarn ? '#92400E' : isErr ? '#991B1B' : '#374151';
-  const icon: keyof typeof Ionicons.glyphMap = isOk
+  const icon = isOk
     ? 'checkmark-circle'
     : isWarn
       ? 'alert-circle'
@@ -185,6 +185,25 @@ export function EmptyState({ title, subtitle }: { title: string; subtitle?: stri
       </View>
       <Text style={styles.emptyTitle}>{title}</Text>
       {subtitle ? <Text style={styles.emptySub}>{subtitle}</Text> : null}
+    </View>
+  );
+}
+
+export function SkeletonCard({ rows = 3 }: { rows?: number }) {
+  return (
+    <View style={styles.card}>
+      {Array.from({ length: rows }).map((_, i) => (
+        <View
+          key={i}
+          style={{
+            height: i === 0 ? 18 : 12,
+            width: i === 0 ? '55%' : i === rows - 1 ? '40%' : '88%',
+            backgroundColor: '#E5EDE6',
+            borderRadius: 6,
+            marginBottom: i === rows - 1 ? 0 : 10,
+          }}
+        />
+      ))}
     </View>
   );
 }

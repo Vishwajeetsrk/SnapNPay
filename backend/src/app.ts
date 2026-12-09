@@ -1,12 +1,14 @@
 import http from 'node:http';
 import { loadEnv, type BackendEnv } from './config/env.ts';
-import { AuthError, authenticateRequest, isPrivilegedRole } from './middleware/auth.ts';
+import { AuthError, authenticateRequest, isPrivilegedRole, requireRole } from './middleware/auth.ts';
 import { RateLimiter } from './middleware/rateLimit.ts';
+import { BridgeError } from './repositories/appsScriptBridgeRepository.ts';
 import { createRepository } from './repositories/index.ts';
 import type { IDataRepository } from './repositories/types.ts';
 import { AdminService } from './services/adminService.ts';
 import { AuthService, type GoogleTokenVerifier } from './services/authService.ts';
-import { RecordService } from './services/recordService.ts';
+import { dispatchFcmNotification, type FirebaseTokenVerifier } from './services/firebaseService.ts';
+import { NotFoundError, RecordService } from './services/recordService.ts';
 import { validateUploadedFile, ValidationError } from './services/validationService.ts';
 import { newUuid } from './utils/crypto.ts';
 
@@ -53,16 +55,29 @@ function sendJson(
   res.end(JSON.stringify(body));
 }
 
+const MAX_JSON_BODY_BYTES = 6 * 1024 * 1024;
+
 async function readJsonBody(req: http.IncomingMessage): Promise<Record<string, unknown>> {
   const chunks: Buffer[] = [];
+  let totalBytes = 0;
   for await (const chunk of req) {
-    chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+    const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+    totalBytes += buf.length;
+    if (totalBytes > MAX_JSON_BODY_BYTES) {
+      throw new ValidationError('Request payload exceeds maximum 6 MB limit.');
+    }
+    chunks.push(buf);
   }
   const raw = Buffer.concat(chunks).toString('utf8').trim();
   if (!raw) return {};
   try {
-    return JSON.parse(raw) as Record<string, unknown>;
-  } catch {
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      throw new ValidationError('Request body must be a JSON object.');
+    }
+    return parsed as Record<string, unknown>;
+  } catch (err) {
+    if (err instanceof ValidationError) throw err;
     throw new ValidationError('Request body must be valid JSON.');
   }
 }
@@ -70,32 +85,82 @@ async function readJsonBody(req: http.IncomingMessage): Promise<Record<string, u
 export function createAppServer(
   env: BackendEnv,
   repo: IDataRepository,
-  googleTokenVerifier?: GoogleTokenVerifier
+  googleTokenVerifier?: GoogleTokenVerifier,
+  firebaseTokenVerifier?: FirebaseTokenVerifier
 ): http.Server {
-  const authSvc = new AuthService(env, repo, googleTokenVerifier);
+  const authSvc = new AuthService(env, repo, googleTokenVerifier, firebaseTokenVerifier);
   const recordsSvc = new RecordService(repo);
-  const adminSvc = new AdminService(repo);
+  const adminSvc = new AdminService(repo, env);
   const limiter = new RateLimiter(180, 60_000);
+  const authLimiter = new RateLimiter(40, 60_000);
+
+  async function notifyConfigUpdate(scope: string): Promise<void> {
+    try {
+      const users = await repo.listUsers();
+      const tokens = users.filter((u) => u.active && u.fcmToken).map((u) => String(u.fcmToken));
+      if (tokens.length) {
+        await dispatchFcmNotification(env, tokens, {
+          type: 'CONFIG_UPDATED',
+          scope,
+          ts: String(Date.now()),
+        });
+      }
+    } catch {
+      // Non-fatal push broadcast
+    }
+  }
+
+  async function notifyRecordUpdate(userId: string, reimbursementId: string, status: string): Promise<void> {
+    try {
+      const target = userId.includes('@') ? await repo.findUserByEmail(userId) : await repo.findUserById(userId);
+      if (target?.fcmToken) {
+        await dispatchFcmNotification(
+          env,
+          [target.fcmToken],
+          {
+            type: 'REIMBURSEMENT_UPDATED',
+            reimbursementId,
+            status,
+            ts: String(Date.now()),
+          },
+          {
+            title: `Expense ${reimbursementId}`,
+            body: `Status updated to ${status}`,
+          }
+        );
+      }
+    } catch {
+      // Non-fatal push broadcast
+    }
+  }
 
   return http.createServer(async (req, res) => {
     const requestId = newUuid();
     const cors = resolveCorsHeaders(req, env);
+    const respond = (status: number, body: unknown, cacheControl?: string) =>
+      sendJson(res, status, body, requestId, cacheControl, cors);
+
     if (req.method === 'OPTIONS') {
-      sendJson(res, 204, {}, requestId, undefined, cors);
+      respond(204, {});
       return;
     }
 
     const clientIp = req.socket.remoteAddress || 'unknown';
     if (!limiter.allow(clientIp)) {
-      sendJson(res, 429, { ok: false, errorCode: 'SNP-RATE-001', message: 'Too many requests.', requestId }, requestId);
+      respond(429, { ok: false, errorCode: 'SNP-RATE-001', message: 'Too many requests.', requestId }, 'no-store');
       return;
     }
 
-    const url = new URL(req.url || '/', 'http://localhost');
-    const path = url.pathname;
-    const method = req.method || 'GET';
-
     try {
+      let url: URL;
+      try {
+        url = new URL(req.url || '/', 'http://localhost');
+      } catch {
+        throw new ValidationError('Malformed request URL.');
+      }
+      const path = url.pathname;
+      const method = req.method || 'GET';
+
       // Health probe (public). ?deep=1 also verifies the signed Apps Script bridge.
       if (method === 'GET' && path === '/health') {
         const deep = url.searchParams.get('deep') === '1';
@@ -118,61 +183,85 @@ export function createAppServer(
             bridge = { ok: false, actorConfigured: Boolean(env.bridgeServiceActorEmail) };
           }
         }
-        sendJson(res, 200, {
-          ok: true,
+        const healthy = bridge ? Boolean(bridge.ok) : true;
+        respond(healthy ? 200 : 503, {
+          ok: healthy,
           service: 'snapnpay-backend',
           driver: repo.driverName,
           environment: env.environment,
           version: '1.0.0',
           timestamp: new Date().toISOString(),
           ...(bridge ? { bridge } : {}),
-        }, undefined, 'no-store', cors);
+        }, 'no-store');
         return;
       }
 
       // Public service index: keeps the deployment root and /api from returning an auth error.
       // Every data route below still requires a Bearer token.
       if (method === 'GET' && (path === '/' || path === '/api' || path === '/api/')) {
-        sendJson(res, 200, {
+        respond(200, {
           ok: true,
           service: 'snapnpay-backend',
           environment: env.environment,
           health: '/health',
           login: 'POST /api/auth/login',
           auth: 'Send "Authorization: Bearer <token>" for all /api routes except /api and /api/auth/login.',
-        }, undefined, 'public, max-age=300, s-maxage=300');
+        }, 'public, max-age=300, s-maxage=300');
         return;
       }
 
-      // Public Login / Google Token Exchange
+      // Public Login / Firebase ID Token / Google Token Exchange
       if (method === 'POST' && path === '/api/auth/login') {
+        if (!authLimiter.allow(`auth:${clientIp}`)) {
+          respond(429, { ok: false, errorCode: 'SNP-RATE-AUTH', message: 'Too many sign-in attempts. Wait 60 seconds.', requestId }, 'no-store');
+          return;
+        }
         const body = await readJsonBody(req);
         const result = await authSvc.login(body);
-        sendJson(res, 200, { ok: true, ...result }, undefined, 'no-store');
+        respond(200, { ok: true, ...result }, 'no-store');
         return;
       }
 
       // Only /api/* and protected /admin/health require Auth below.
       if (!path.startsWith('/api/') && path !== '/admin/health') {
-        sendJson(res, 404, { ok: false, errorCode: 'SNP-NOT-FOUND', message: 'Endpoint not found.', requestId }, requestId, undefined, cors);
+        respond(404, { ok: false, errorCode: 'SNP-NOT-FOUND', message: 'Endpoint not found.', requestId });
         return;
       }
 
       // Authenticated routes below
-      const user = await authenticateRequest(req.headers.authorization, env, repo);
+      const user = await authenticateRequest(req.headers.authorization, env, repo, firebaseTokenVerifier);
 
       if (method === 'GET' && path === '/admin/health') {
-        sendJson(res, 200, { ok: true, health: await adminSvc.getHealthReport(user) }, requestId, 'no-store', cors);
+        respond(200, { ok: true, health: await adminSvc.getHealthReport(user) }, 'no-store');
         return;
       }
 
       if (method === 'GET' && path === '/api/users/me') {
-        sendJson(res, 200, { ok: true, user });
+        respond(200, { ok: true, user });
         return;
       }
       if (method === 'DELETE' && path === '/api/users/me') {
         await repo.upsertUser({ ...user, active: false });
-        sendJson(res, 200, { ok: true, deactivated: true });
+        respond(200, { ok: true, deactivated: true });
+        return;
+      }
+
+      if (method === 'GET' && path === '/api/config/version') {
+        const bridgeCapable = repo as unknown as {
+          getConfigVersion?: () => Promise<{ version: string; appVersion?: string; maintenanceMode?: boolean }>;
+        };
+        if (typeof bridgeCapable.getConfigVersion === 'function') {
+          const cv = await bridgeCapable.getConfigVersion();
+          respond(200, { ok: true, ...cv }, 'no-store');
+          return;
+        }
+        const branding = await repo.getBranding();
+        respond(200, {
+          ok: true,
+          version: branding.configVersion || branding.updatedAt || '1',
+          updatedAt: branding.updatedAt,
+          appName: branding.appName,
+        }, 'no-store');
         return;
       }
 
@@ -185,19 +274,19 @@ export function createAppServer(
             user.driveFolderUrl ||
             (user.driveFolderId ? `https://drive.google.com/drive/folders/${encodeURIComponent(user.driveFolderId)}` : ''),
         };
-        sendJson(res, 200, { ok: true, user: enrichedUser, branding, lists });
+        respond(200, { ok: true, user: enrichedUser, branding, lists }, 'no-store');
         return;
       }
 
       if (method === 'GET' && path === '/api/lists') {
         const lists = await repo.listDropdowns(false);
-        sendJson(res, 200, { ok: true, items: lists });
+        respond(200, { ok: true, items: lists }, 'no-store');
         return;
       }
 
       if (method === 'GET' && path === '/api/dashboard') {
         const summary = await recordsSvc.getDashboardSummary(user);
-        sendJson(res, 200, { ok: true, summary });
+        respond(200, { ok: true, summary }, 'no-store');
         return;
       }
 
@@ -211,14 +300,15 @@ export function createAppServer(
           page: Number(url.searchParams.get('page') || 1),
           pageSize: Number(url.searchParams.get('pageSize') || 20),
         });
-        sendJson(res, 200, { ok: true, ...result });
+        respond(200, { ok: true, ...result }, 'no-store');
         return;
       }
 
       if (method === 'POST' && path === '/api/records') {
         const body = await readJsonBody(req);
         const result = await recordsSvc.submitExpense(user, body);
-        sendJson(res, result.duplicate ? 200 : 201, { ok: true, ...result });
+        void notifyRecordUpdate(user.userId, result.record.reimbursementId, result.record.status);
+        respond(result.duplicate ? 200 : 201, { ok: true, ...result });
         return;
       }
 
@@ -227,18 +317,19 @@ export function createAppServer(
         const id = decodeURIComponent(recMatch[1]);
         if (method === 'GET') {
           const record = await recordsSvc.getById(user, id);
-          sendJson(res, 200, { ok: true, record });
+          respond(200, { ok: true, record }, 'no-store');
           return;
         }
         if (method === 'PATCH') {
           const body = await readJsonBody(req);
           const record = await recordsSvc.updateForUser(user, id, body);
-          sendJson(res, 200, { ok: true, record });
+          void notifyRecordUpdate(record.userId, record.reimbursementId, record.status);
+          respond(200, { ok: true, record });
           return;
         }
         if (method === 'DELETE') {
           const deleted = await recordsSvc.deleteForUser(user, id);
-          sendJson(res, 200, { ok: true, deleted });
+          respond(200, { ok: true, deleted });
           return;
         }
       }
@@ -247,18 +338,23 @@ export function createAppServer(
       if (recJustifyMatch && method === 'POST') {
         const body = await readJsonBody(req);
         const record = await recordsSvc.justifyRecord(user, decodeURIComponent(recJustifyMatch[1]), body);
-        sendJson(res, 200, { ok: true, record });
+        void notifyRecordUpdate(record.userId, record.reimbursementId, record.status);
+        respond(200, { ok: true, record });
         return;
       }
 
       const recRetryMatch = path.match(/^\/api\/records\/([^/]+)\/retry$/);
       if (recRetryMatch && method === 'POST') {
         const record = await recordsSvc.retryRecord(user, decodeURIComponent(recRetryMatch[1]));
-        sendJson(res, 200, { ok: true, record });
+        void notifyRecordUpdate(record.userId, record.reimbursementId, record.status);
+        respond(200, { ok: true, record });
         return;
       }
 
       if (method === 'POST' && path === '/api/documents/upload') {
+        if (user.role === 'VIEWER') {
+          throw new AuthError(403, 'SNP-AUTH-005', 'Viewer accounts have read-only access.');
+        }
         const body = await readJsonBody(req);
         const branding = await repo.getBranding();
         const filename = String(body.filename || 'receipt.bin');
@@ -291,13 +387,13 @@ export function createAppServer(
           metadata: `${doc.originalFilename} (${doc.fileSize} bytes)`,
           timestamp: new Date().toISOString(),
         });
-        sendJson(res, 201, { ok: true, document: doc });
+        respond(201, { ok: true, document: doc });
         return;
       }
 
       if (method === 'GET' && path === '/api/documents') {
         const docs = await repo.listDocuments(isPrivilegedRole(user.role) ? {} : { userId: user.userId });
-        sendJson(res, 200, { ok: true, items: docs });
+        respond(200, { ok: true, items: docs }, 'no-store');
         return;
       }
 
@@ -306,124 +402,179 @@ export function createAppServer(
         const docId = decodeURIComponent(docMatch[1]);
         const doc = await repo.findDocumentById(docId);
         if (!doc) {
-          sendJson(res, 404, { ok: false, errorCode: 'SNP-DOC-404', message: 'Document not found.' });
+          respond(404, { ok: false, errorCode: 'SNP-DOC-404', message: 'Document not found.', requestId });
           return;
         }
         if (doc.userId !== user.userId && !isPrivilegedRole(user.role)) {
           throw new AuthError(403, 'SNP-AUTH-006', 'Unauthorized document access.');
         }
         if (method === 'GET') {
-          sendJson(res, 200, { ok: true, document: doc });
+          respond(200, { ok: true, document: doc });
           return;
         }
         if (method === 'DELETE') {
+          if (user.role === 'VIEWER') {
+            throw new AuthError(403, 'SNP-AUTH-005', 'Viewer accounts have read-only access.');
+          }
           await repo.deleteDocument(docId);
-          sendJson(res, 200, { ok: true, deleted: true });
+          respond(200, { ok: true, deleted: true });
           return;
         }
       }
 
       if (method === 'POST' && path === '/api/notifications/push-token') {
         const body = await readJsonBody(req);
-        const pushToken = String(body.expoPushToken || '').trim();
-        await repo.upsertUser({ ...user, expoPushToken: pushToken });
-        sendJson(res, 200, { ok: true, saved: Boolean(pushToken) });
+        const fcmToken = String(body.fcmToken || body.pushToken || '').trim();
+        const expoPushToken = String(body.expoPushToken || '').trim();
+        await repo.upsertUser({
+          ...user,
+          fcmToken: fcmToken || user.fcmToken,
+          expoPushToken: expoPushToken || user.expoPushToken,
+        });
+        respond(200, { ok: true, saved: Boolean(fcmToken || expoPushToken) });
         return;
       }
 
       if (method === 'GET' && path === '/api/notifications') {
         const items = await repo.listNotifications(user.userId);
-        sendJson(res, 200, { ok: true, items });
+        respond(200, { ok: true, items }, 'no-store');
         return;
       }
 
       const notifReadMatch = path.match(/^\/api\/notifications\/([^/]+)\/read$/);
       if (method === 'PATCH' && notifReadMatch) {
         const updated = await repo.markNotificationRead(decodeURIComponent(notifReadMatch[1]), user.userId);
-        sendJson(res, 200, { ok: true, updated });
+        respond(200, { ok: true, updated });
         return;
       }
 
       if (method === 'GET' && path === '/api/reports') {
         const report = await adminSvc.getReportsSummary(user);
-        sendJson(res, 200, { ok: true, report });
+        respond(200, { ok: true, report }, 'no-store');
         return;
       }
 
       // Admin Endpoints
       if (method === 'GET' && path === '/api/admin/users') {
-        sendJson(res, 200, { ok: true, items: await adminSvc.listUsers(user) });
+        respond(200, { ok: true, items: await adminSvc.listUsers(user) }, 'no-store');
         return;
       }
       if (method === 'POST' && path === '/api/admin/users') {
         const body = await readJsonBody(req);
-        sendJson(res, 200, { ok: true, user: await adminSvc.saveUser(user, body) });
+        const savedUser = await adminSvc.saveUser(user, body);
+        void notifyConfigUpdate('USERS');
+        respond(200, { ok: true, user: savedUser });
+        return;
+      }
+      if (method === 'GET' && path === '/api/admin/lists') {
+        requireRole(user, ['ADMIN', 'FINANCE']);
+        respond(200, { ok: true, items: await repo.listDropdowns(true) }, 'no-store');
         return;
       }
       if (method === 'POST' && path === '/api/admin/lists') {
         const body = await readJsonBody(req);
-        sendJson(res, 200, { ok: true, option: await adminSvc.saveDropdownOption(user, body) });
+        const option = await adminSvc.saveDropdownOption(user, body);
+        void notifyConfigUpdate('LISTS');
+        respond(200, { ok: true, option });
         return;
       }
       const listIdMatch = path.match(/^\/api\/admin\/lists\/([^/]+)$/);
       if (listIdMatch && method === 'PATCH') {
         const body = await readJsonBody(req);
-        sendJson(res, 200, { ok: true, option: await adminSvc.editDropdownOption(user, decodeURIComponent(listIdMatch[1]), body) });
+        const option = await adminSvc.editDropdownOption(user, decodeURIComponent(listIdMatch[1]), body);
+        void notifyConfigUpdate('LISTS');
+        respond(200, { ok: true, option });
         return;
       }
       if (listIdMatch && method === 'DELETE') {
-        sendJson(res, 200, { ok: true, deleted: await adminSvc.deleteDropdownOption(user, decodeURIComponent(listIdMatch[1])) });
+        const deleted = await adminSvc.deleteDropdownOption(user, decodeURIComponent(listIdMatch[1]));
+        void notifyConfigUpdate('LISTS');
+        respond(200, { ok: true, deleted });
         return;
       }
       if (method === 'PUT' && path === '/api/admin/branding') {
         const body = await readJsonBody(req);
-        sendJson(res, 200, { ok: true, branding: await adminSvc.updateBranding(user, body) });
+        const branding = await adminSvc.updateBranding(user, body);
+        void notifyConfigUpdate('BRANDING');
+        respond(200, { ok: true, branding });
         return;
       }
       if (method === 'POST' && path === '/api/admin/lists/reorder') {
         const body = await readJsonBody(req);
-        const ok = await adminSvc.reorderDropdownOption(user, String(body.id || ''), String(body.direction || 'UP').toUpperCase() as 'UP' | 'DOWN');
-        sendJson(res, 200, { ok: true, reordered: ok });
+        const reordered = await adminSvc.reorderDropdownOption(user, String(body.id || ''), String(body.direction || 'UP').toUpperCase() as 'UP' | 'DOWN');
+        void notifyConfigUpdate('LISTS');
+        respond(200, { ok: true, reordered });
         return;
       }
       if (method === 'GET' && path === '/api/admin/lists/export') {
         const fmt = String(url.searchParams.get('format') || 'CSV').toUpperCase() === 'JSON' ? 'JSON' : 'CSV';
-        sendJson(res, 200, { ok: true, ...(await adminSvc.exportDropdowns(user, fmt)) });
+        respond(200, { ok: true, ...(await adminSvc.exportDropdowns(user, fmt)) }, 'no-store');
         return;
       }
       if (method === 'GET' && path === '/api/admin/audit') {
         const page = Number(url.searchParams.get('page') || 1);
         const pageSize = Number(url.searchParams.get('pageSize') || 20);
         const query = url.searchParams.get('query') || '';
-        sendJson(res, 200, { ok: true, ...(await adminSvc.listAudits(user, page, pageSize, query)) });
+        respond(200, { ok: true, ...(await adminSvc.listAudits(user, page, pageSize, query)) }, 'no-store');
         return;
       }
       if (method === 'GET' && path === '/api/admin/health') {
-        sendJson(res, 200, { ok: true, health: await adminSvc.getHealthReport(user) });
+        respond(200, { ok: true, health: await adminSvc.getHealthReport(user) }, 'no-store');
+        return;
+      }
+      const aiCheckMatch = path.match(/^\/api\/admin\/records\/([^/]+)\/ai-check$/);
+      if (aiCheckMatch && method === 'POST') {
+        requireRole(user, ['ADMIN', 'FINANCE']);
+        const rid = decodeURIComponent(aiCheckMatch[1]);
+        const bridgeCapable = repo as unknown as {
+          runAiCheck?: (email: string, id: string) => Promise<Record<string, unknown>>;
+        };
+        if (typeof bridgeCapable.runAiCheck === 'function') {
+          const result = await bridgeCapable.runAiCheck(user.email, rid);
+          respond(200, { ok: true, result });
+          return;
+        }
+        const rec = await repo.findRecordById(rid);
+        if (!rec) throw new NotFoundError('Reimbursement record not found.');
+        respond(200, { ok: true, result: { reimbursementId: rec.reimbursementId, amountCheck: rec.amountCheck } });
+        return;
+      }
+      if (method === 'POST' && path === '/api/admin/health/resolve-notes') {
+        requireRole(user, ['ADMIN']);
+        const body = await readJsonBody(req);
+        const bridgeCapable = repo as unknown as {
+          resolveHealthNotes?: (email: string, options: Record<string, unknown>) => Promise<{ ok: boolean; resolvedCount: number }>;
+        };
+        if (typeof bridgeCapable.resolveHealthNotes === 'function') {
+          const result = await bridgeCapable.resolveHealthNotes(user.email, body);
+          respond(200, result);
+          return;
+        }
+        respond(200, { ok: true, resolvedCount: 0 });
         return;
       }
       if (method === 'GET' && path === '/api/admin/duplicates/verify') {
-        if (!isPrivilegedRole(user.role)) throw new AuthError(403, 'SNP-AUTH-005', 'Admin role required.');
+        requireRole(user, ['ADMIN', 'FINANCE']);
         if (typeof (repo as unknown as { verifyDuplicates?: (email: string) => Promise<Record<string, unknown>> }).verifyDuplicates === 'function') {
           const data = await (repo as unknown as { verifyDuplicates: (email: string) => Promise<Record<string, unknown>> }).verifyDuplicates(user.email);
-          sendJson(res, 200, { ok: true, verification: data });
+          respond(200, { ok: true, verification: data }, 'no-store');
           return;
         }
-        sendJson(res, 200, { ok: true, verification: { ok: true, duplicates: [], missingInSheet: [], checkedSyncedCount: 0 } });
+        respond(200, { ok: true, verification: { ok: true, duplicates: [], missingInSheet: [], checkedSyncedCount: 0 } });
         return;
       }
       if (method === 'POST' && path === '/api/admin/duplicates/fix') {
-        if (!isPrivilegedRole(user.role)) throw new AuthError(403, 'SNP-AUTH-005', 'Admin role required.');
+        requireRole(user, ['ADMIN', 'FINANCE']);
         if (typeof (repo as unknown as { fixDuplicates?: (email: string) => Promise<Record<string, unknown>> }).fixDuplicates === 'function') {
           const result = await (repo as unknown as { fixDuplicates: (email: string) => Promise<Record<string, unknown>> }).fixDuplicates(user.email);
-          sendJson(res, 200, { ok: true, result });
+          respond(200, { ok: true, result });
           return;
         }
-        sendJson(res, 200, { ok: true, result: { ok: true, detachedCount: 0, reSyncedCount: 0, failedCount: 0 } });
+        respond(200, { ok: true, result: { ok: true, detachedCount: 0, reSyncedCount: 0, failedCount: 0 } });
         return;
       }
 
-      sendJson(res, 404, { ok: false, errorCode: 'SNP-NOT-FOUND', message: 'Endpoint not found.' });
+      respond(404, { ok: false, errorCode: 'SNP-NOT-FOUND', message: 'Endpoint not found.', requestId });
     } catch (err) {
       if (err instanceof AuthError) {
         const body: Record<string, unknown> = {
@@ -435,18 +586,31 @@ export function createAppServer(
         if (err.status === 401) {
           body.hint = 'Visit GET / or GET /api for the service index. Log in with POST /api/auth/login to obtain a Bearer token.';
         }
-        sendJson(res, err.status, body, requestId);
+        respond(err.status, body);
         return;
       }
       if (err instanceof ValidationError) {
-        sendJson(res, err.status, { ok: false, errorCode: err.code, message: err.message, details: err.details, requestId }, requestId);
+        respond(err.status, { ok: false, errorCode: err.code, message: err.message, details: err.details, requestId });
+        return;
+      }
+      if (err instanceof NotFoundError) {
+        respond(err.status, { ok: false, errorCode: err.code, message: err.message, requestId });
+        return;
+      }
+      if (err instanceof BridgeError) {
+        respond(err.status, {
+          ok: false,
+          errorCode: err.code,
+          message: env.environment === 'PRODUCTION' ? 'Upstream workspace sync error.' : err.message,
+          requestId,
+        });
         return;
       }
       console.error(
         `[snapnpay] Unhandled error requestId=${requestId} method=${req.method} url=${req.url}`,
         err instanceof Error ? err.stack || err.message : err
       );
-      sendJson(res, 500, { ok: false, errorCode: 'SNP-SYS-500', message: 'Internal server error.', requestId }, requestId);
+      respond(500, { ok: false, errorCode: 'SNP-SYS-500', message: 'Internal server error.', requestId });
     }
   });
 }

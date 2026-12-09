@@ -450,14 +450,17 @@ function appendToEmployeeSheet_(user, payload, reimbursementId, billUrls, amount
     if (!plan.ok || plan.mode === 'BLOCKED') {
       throw new Error(plan.errorCode + ': ' + (plan.reason || 'Potential existing finance/summary row detected.'));
     }
+    if (occupiedMap[plan.row]) {
+      throw new Error('SNP-REGISTRY-ROW-DUPLICATE: Row ' + plan.row + ' is already assigned to ' + occupiedMap[plan.row] + '.');
+    }
     targetRow = plan.mode === 'INSERT_BEFORE'
       ? insertSafeTransactionRow(sheet, plan.row, plan.templateRow, primaryEnd)
       : plan.row;
   } else {
     targetRow = findNextBlankPrimaryRow_(sheet, primaryEnd, rt.app.minEmployeeDataRow);
-  }
-  if (occupiedMap[targetRow]) {
-    throw new Error('SNP-REGISTRY-ROW-DUPLICATE: Row ' + targetRow + ' is already assigned to ' + occupiedMap[targetRow] + '.');
+    if (occupiedMap[targetRow]) {
+      throw new Error('SNP-REGISTRY-ROW-DUPLICATE: Row ' + targetRow + ' is already assigned to ' + occupiedMap[targetRow] + '.');
+    }
   }
 
   const rowRangeForDv = sheet.getRange(targetRow, 1, 1, Math.max(1, primaryEnd));
@@ -476,13 +479,17 @@ function appendToEmployeeSheet_(user, payload, reimbursementId, billUrls, amount
     range.setValue(compatible);
   };
 
+  const sanitizeSheetText = function(val) {
+    const s = String(val || '').trim();
+    return /^[=+\-@\t\r]/.test(s) ? ("'" + s) : s;
+  };
   const expenseDate = payload.parsedDate || parseLocalDate_(payload.date);
   write(['Date', 'Date of Expense'], expenseDate);
   write(['Type of Expense'], payload.expenseType, 'Type of Expense');
   write(['Location'], payload.location, 'Location');
   if (payload.cciName) write(['CCI Name'], payload.cciName, 'CCI Name');
   if (payload.modeOfTransport) write(['Mode of Transport'], payload.modeOfTransport, 'Mode of Transport');
-  write(['Expense Details'], payload.expenseDetails);
+  write(['Expense Details'], sanitizeSheetText(payload.expenseDetails));
 
   const billsCol = firstColumn_(map, ['Bills']);
   if (billsCol) {
@@ -518,7 +525,7 @@ function appendToEmployeeSheet_(user, payload, reimbursementId, billUrls, amount
   }
 
   const commentsCol = firstColumn_(map, ['Comments']);
-  const userComment = String(payload.comments || '').trim();
+  const userComment = sanitizeSheetText(payload.comments || '');
   const noteText = buildEmployeeRowNote_({
     reimbursementId: reimbursementId,
     statusLabel: statusLabel,
@@ -651,8 +658,8 @@ function rowToRegistryRecord_(row, hMap, rowNumber) {
     status: String(get('Status') || ''),
     errorCode: String(get('ErrorCode') || ''),
     errorMessage: String(get('ErrorMessage') || ''),
-    createdAt: get('CreatedAt'),
-    updatedAt: get('UpdatedAt'),
+    createdAt: (get('CreatedAt') instanceof Date) ? get('CreatedAt').toISOString() : get('CreatedAt'),
+    updatedAt: (get('UpdatedAt') instanceof Date) ? get('UpdatedAt').toISOString() : get('UpdatedAt'),
     appVersion: String(get('AppVersion') || ''),
     configVersion: String(get('ConfigVersion') || ''),
     environment: String(get('Environment') || ''),

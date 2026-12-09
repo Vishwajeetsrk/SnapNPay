@@ -520,6 +520,9 @@ function createEmployeeTabFromTemplate_(tabName, templateName, ss) {
     createdSheet = spreadsheet.insertSheet(cleanName);
   }
 
+  if (typeof cacheRemove_ === 'function' && typeof CACHE_KEYS_ !== 'undefined') {
+    cacheRemove_(CACHE_KEYS_.TAB_IDS);
+  }
   return { ok: true, created: true, sheetName: createdSheet.getName(), message: 'Created tab "' + createdSheet.getName() + '".' };
 }
 

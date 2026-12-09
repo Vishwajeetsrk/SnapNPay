@@ -1,9 +1,10 @@
 import type { BackendEnv } from '../config/env.ts';
 import { AuthError } from '../middleware/auth.ts';
 import type { IDataRepository } from '../repositories/types.ts';
+import { verifyFirebaseIdToken, type FirebaseTokenVerifier } from './firebaseService.ts';
+import { validateEmail } from '../services/validationService.ts';
 import type { UserRecord } from '../types/domain.ts';
 import { newUuid, signJwt } from '../utils/crypto.ts';
-import { validateEmail } from '../services/validationService.ts';
 
 export interface VerifiedGoogleClaims {
   email: string;
@@ -19,46 +20,69 @@ export interface VerifiedGoogleClaims {
 export type GoogleTokenVerifier = (idToken: string) => Promise<VerifiedGoogleClaims>;
 
 export async function defaultGoogleTokenVerifier(idToken: string): Promise<VerifiedGoogleClaims> {
-  const url = `https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(idToken)}`;
-  const res = await fetch(url);
-  if (!res.ok) {
-    throw new AuthError(401, 'SNP-AUTH-G01', 'Google ID token verification failed.');
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 8000);
+  try {
+    const url = `https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(idToken)}`;
+    const res = await fetch(url, { signal: controller.signal });
+    if (!res.ok) {
+      throw new AuthError(401, 'SNP-AUTH-G01', 'Google ID token verification failed.');
+    }
+    const data = (await res.json()) as Record<string, string>;
+    return {
+      email: String(data.email || '').trim().toLowerCase(),
+      emailVerified: String(data.email_verified || '') === 'true',
+      aud: String(data.aud || ''),
+      iss: String(data.iss || ''),
+      exp: Number(data.exp || 0),
+      hd: data.hd ? String(data.hd).toLowerCase() : undefined,
+      picture: data.picture ? String(data.picture) : undefined,
+      name: data.name ? String(data.name) : undefined,
+    };
+  } catch (err) {
+    if (err instanceof AuthError) throw err;
+    throw new AuthError(503, 'SNP-AUTH-G00', 'Unable to verify Google ID token right now.');
+  } finally {
+    clearTimeout(timer);
   }
-  const data = (await res.json()) as Record<string, string>;
-  return {
-    email: String(data.email || '').trim().toLowerCase(),
-    emailVerified: String(data.email_verified || '') === 'true',
-    aud: String(data.aud || ''),
-    iss: String(data.iss || ''),
-    exp: Number(data.exp || 0),
-    hd: data.hd ? String(data.hd).toLowerCase() : undefined,
-    picture: data.picture ? String(data.picture) : undefined,
-    name: data.name ? String(data.name) : undefined,
-  };
 }
 
 export class AuthService {
   private readonly env: BackendEnv;
   private readonly repo: IDataRepository;
   private readonly verifyGoogleToken: GoogleTokenVerifier;
+  private readonly verifyFirebaseToken: FirebaseTokenVerifier;
 
   constructor(
     env: BackendEnv,
     repo: IDataRepository,
-    verifyGoogleToken: GoogleTokenVerifier = defaultGoogleTokenVerifier
+    verifyGoogleToken: GoogleTokenVerifier = defaultGoogleTokenVerifier,
+    verifyFirebaseToken?: FirebaseTokenVerifier
   ) {
     this.env = env;
     this.repo = repo;
     this.verifyGoogleToken = verifyGoogleToken;
+    this.verifyFirebaseToken = verifyFirebaseToken || ((tok) => verifyFirebaseIdToken(tok, env));
   }
 
-  async login(body: Record<string, unknown>): Promise<{ token: string; user: UserRecord }> {
+  async login(body: Record<string, unknown>): Promise<{ token: string; user: UserRecord; authMethod: string }> {
     let email: string;
-    let googlePicture: string | undefined;
-    const idToken = typeof body.idToken === 'string' ? body.idToken.trim() : '';
+    let avatarPicture: string | undefined;
+    let authMethod = 'DEV_EMAIL';
 
-    if (idToken) {
-      const claims = await this.verifyGoogleToken(idToken);
+    const firebaseIdToken = typeof body.firebaseIdToken === 'string' ? body.firebaseIdToken.trim() : '';
+    const googleIdToken = typeof body.idToken === 'string' ? body.idToken.trim() : '';
+
+    if (firebaseIdToken) {
+      const claims = await this.verifyFirebaseToken(firebaseIdToken);
+      if (!claims.email || !claims.emailVerified) {
+        throw new AuthError(401, 'SNP-AUTH-FB04', 'Please verify your email address before signing in.');
+      }
+      email = validateEmail(claims.email);
+      avatarPicture = claims.picture;
+      authMethod = claims.provider === 'google.com' ? 'FIREBASE_GOOGLE' : 'FIREBASE_EMAIL';
+    } else if (googleIdToken) {
+      const claims = await this.verifyGoogleToken(googleIdToken);
       const nowSec = Math.floor(Date.now() / 1000);
       const validIss = claims.iss === 'https://accounts.google.com' || claims.iss === 'accounts.google.com';
       if (!claims.email || !claims.emailVerified) {
@@ -84,13 +108,11 @@ export class AuthService {
         throw new AuthError(403, 'SNP-AUTH-003', 'Only official work email accounts are allowed.');
       }
       email = validateEmail(claims.email);
-      googlePicture = claims.picture;
-      if (this.env.environment === 'DEV') {
-        console.log(`[AuthService] Google OIDC verified domain=${email.split('@')[1] || ''} audSuffix=...${String(claims.aud || '').slice(-12)}`);
-      }
+      avatarPicture = claims.picture;
+      authMethod = 'GOOGLE_OIDC';
     } else {
       if (this.env.environment !== 'DEV') {
-        throw new AuthError(401, 'SNP-AUTH-001', 'Google Sign-In idToken is required.');
+        throw new AuthError(401, 'SNP-AUTH-001', 'Firebase ID token or Google Sign-In idToken is required.');
       }
       email = validateEmail(body.email);
     }
@@ -104,24 +126,30 @@ export class AuthService {
     if (!user || !user.active) {
       throw new AuthError(403, 'SNP-AUTH-004', 'User account is missing or inactive.');
     }
-    if (googlePicture && googlePicture !== user.avatarUrl) {
-      user = await this.repo.upsertUser({ ...user, avatarUrl: googlePicture });
+    if (avatarPicture && avatarPicture !== user.avatarUrl) {
+      try {
+        user = await this.repo.upsertUser({ ...user, avatarUrl: avatarPicture });
+      } catch (err) {
+        console.warn('[AuthService] Avatar sync skipped:', err instanceof Error ? err.message : err);
+      }
     }
 
     const token = signJwt({ sub: user.userId, email: user.email, role: user.role }, this.env.jwtSecret);
-    await this.repo.appendAudit({
-      logId: newUuid(),
-      userId: user.userId,
-      actorEmail: user.email,
-      action: 'USER_LOGIN',
-      entity: 'AUTH',
-      entityId: user.userId,
-      oldStatus: '',
-      newStatus: idToken ? 'GOOGLE_OIDC' : 'DEV_EMAIL',
-      metadata: '',
-      timestamp: new Date().toISOString(),
-    });
+    try {
+      await this.repo.appendAudit({
+        logId: newUuid(),
+        userId: user.userId,
+        actorEmail: user.email,
+        action: 'USER_LOGIN',
+        entity: 'AUTH',
+        entityId: user.userId,
+        oldStatus: '',
+        newStatus: authMethod,
+        metadata: '',
+        timestamp: new Date().toISOString(),
+      });
+    } catch (ignore) {}
 
-    return { token, user };
+    return { token, user, authMethod };
   }
 }

@@ -36,7 +36,7 @@ test('Mobile Auth error mapping covers OAuth, Network, and Backend codes cleanly
 
   const devNet1 = mapAuthErrorToStructured({ status: 0, errorCode: 'SNP-DEV-NET-001', message: 'Dev unreachable' }, apiUrl);
   assert.equal(devNet1.errorCode, 'SNP-DEV-NET-001');
-  assert.match(devNet1.whatHappened, /cannot reach the local development server/i);
+  assert.match(devNet1.whatHappened, /cannot reach the local API server/i);
 
   const net2 = mapAuthErrorToStructured({ status: 0, errorCode: 'SNP-NET-002', message: 'Timeout' }, apiUrl);
   assert.equal(net2.errorCode, 'SNP-NET-002');

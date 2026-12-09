@@ -30,6 +30,12 @@ export interface MobileBranding {
   gpayPolicy: string;
   ocrMode: string;
   environment: string;
+  configVersion?: string;
+  updatedAt?: string;
+  allowFutureDates?: boolean;
+  maxAmountInr?: number;
+  requireCciForTravel?: boolean;
+  requireProjectAdmin?: boolean;
 }
 
 export interface MobileExpenseRecord {

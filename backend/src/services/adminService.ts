@@ -1,14 +1,38 @@
+import type { BackendEnv } from '../config/env.ts';
 import { isPrivilegedRole, requireRole } from '../middleware/auth.ts';
 import type { IDataRepository } from '../repositories/types.ts';
 import type { DropdownOption, OrganizationBranding, UserRecord, UserRole } from '../types/domain.ts';
 import { newUuid, normalizeAppName, sanitizeHexColor } from '../utils/crypto.ts';
+import { syncFirebaseAuthUser } from './firebaseService.ts';
 import { validateEmail, ValidationError } from './validationService.ts';
+
+function parseBoolInput(val: unknown, fallback: boolean): boolean {
+  if (val === undefined || val === null || val === '') return fallback;
+  if (typeof val === 'boolean') return val;
+  const s = String(val).trim().toLowerCase();
+  if (s === 'false' || s === '0' || s === 'no') return false;
+  if (s === 'true' || s === '1' || s === 'yes') return true;
+  return Boolean(val);
+}
+
+function escapeCsvCell(val: unknown): string {
+  let s = String(val ?? '');
+  if (/^[=+\-@\t\r]/.test(s)) {
+    s = `'${s}`;
+  }
+  if (/[",\r\n]/.test(s)) {
+    return `"${s.replace(/"/g, '""')}"`;
+  }
+  return s;
+}
 
 export class AdminService {
   private readonly repo: IDataRepository;
+  private readonly env?: BackendEnv;
 
-  constructor(repo: IDataRepository) {
+  constructor(repo: IDataRepository, env?: BackendEnv) {
     this.repo = repo;
+    this.env = env;
   }
 
   async listUsers(actor: UserRecord): Promise<UserRecord[]> {
@@ -19,6 +43,10 @@ export class AdminService {
   async saveUser(actor: UserRecord, payload: Record<string, unknown>): Promise<UserRecord> {
     requireRole(actor, ['ADMIN']);
     const email = validateEmail(payload.email);
+    const domain = email.split('@')[1] || '';
+    if (this.env?.allowedDomains.length && !this.env.allowedDomains.includes(domain)) {
+      throw new ValidationError(`Email domain "${domain}" is not in ALLOWED_DOMAINS.`);
+    }
     const name = String(payload.name ?? '').trim();
     if (!name) throw new ValidationError('Full name is required.');
     const roleRaw = String(payload.role || 'EMPLOYEE').trim().toUpperCase();
@@ -26,33 +54,43 @@ export class AdminService {
     if (!validRoles.includes(roleRaw as UserRole)) {
       throw new ValidationError(`Invalid role "${roleRaw}".`);
     }
+    const active = parseBoolInput(payload.active, true);
 
     const existing = await this.repo.findUserByEmail(email);
+    if (this.env) {
+      await syncFirebaseAuthUser(this.env, email, name, active, roleRaw as UserRole);
+    }
+
     const saved = await this.repo.upsertUser({
-      userId: existing?.userId || newUuid(),
+      userId: existing?.userId || email,
       email,
       name,
       phone: String(payload.phone ?? existing?.phone ?? ''),
       role: roleRaw as UserRole,
-      active: payload.active === undefined ? true : Boolean(payload.active),
+      active,
       sheetName: String(payload.sheetName ?? existing?.sheetName ?? name).trim(),
       driveFolderId: String(payload.driveFolderId ?? existing?.driveFolderId ?? '').trim(),
       defaultProject: String(payload.defaultProject ?? existing?.defaultProject ?? '').trim(),
+      avatarUrl: existing?.avatarUrl,
+      expoPushToken: existing?.expoPushToken,
+      fcmToken: existing?.fcmToken,
       createdAt: existing?.createdAt || new Date().toISOString(),
       updatedAt: new Date().toISOString(),
     });
-    await this.repo.appendAudit({
-      logId: newUuid(),
-      userId: actor.userId,
-      actorEmail: actor.email,
-      action: existing ? 'USER_UPDATED' : 'USER_CREATED',
-      entity: 'USERS',
-      entityId: saved.email,
-      oldStatus: existing?.role || '',
-      newStatus: saved.role,
-      metadata: JSON.stringify({ active: saved.active }),
-      timestamp: new Date().toISOString(),
-    });
+    try {
+      await this.repo.appendAudit({
+        logId: newUuid(),
+        userId: actor.userId,
+        actorEmail: actor.email,
+        action: existing ? 'USER_UPDATED' : 'USER_CREATED',
+        entity: 'USERS',
+        entityId: saved.email,
+        oldStatus: existing?.role || '',
+        newStatus: saved.role,
+        metadata: JSON.stringify({ active: saved.active }),
+        timestamp: new Date().toISOString(),
+      });
+    } catch (ignore) {}
     return saved;
   }
 
@@ -70,27 +108,29 @@ export class AdminService {
       field,
       value,
       displayLabel: String(payload.displayLabel || value).trim(),
-      active: payload.active === undefined ? true : Boolean(payload.active),
+      active: parseBoolInput(payload.active, true),
       sortOrder: payload.sortOrder !== undefined ? Number(payload.sortOrder) : maxOrder + 1,
       source: 'ADMIN',
-      isSystemOption: Boolean(payload.isSystemOption),
+      isSystemOption: parseBoolInput(payload.isSystemOption, false),
       notes: String(payload.notes || ''),
       usageCount: 0,
       createdAt: now,
       updatedAt: now,
     });
-    await this.repo.appendAudit({
-      logId: newUuid(),
-      userId: actor.userId,
-      actorEmail: actor.email,
-      action: 'LIST_ITEM_UPSERTED',
-      entity: 'LISTS',
-      entityId: opt.id,
-      oldStatus: '',
-      newStatus: opt.active ? 'ACTIVE' : 'DISABLED',
-      metadata: `${opt.field}=${opt.value}`,
-      timestamp: now,
-    });
+    try {
+      await this.repo.appendAudit({
+        logId: newUuid(),
+        userId: actor.userId,
+        actorEmail: actor.email,
+        action: 'LIST_ITEM_UPSERTED',
+        entity: 'LISTS',
+        entityId: opt.id,
+        oldStatus: '',
+        newStatus: opt.active ? 'ACTIVE' : 'DISABLED',
+        metadata: `${opt.field}=${opt.value}`,
+        timestamp: now,
+      });
+    } catch (ignore) {}
     return opt;
   }
 
@@ -107,7 +147,7 @@ export class AdminService {
       field: patch.field !== undefined ? String(patch.field).trim() : cur.field,
       value: nextVal,
       displayLabel: patch.displayLabel !== undefined ? String(patch.displayLabel).trim() : cur.displayLabel,
-      active: patch.active !== undefined ? Boolean(patch.active) : cur.active,
+      active: patch.active !== undefined ? parseBoolInput(patch.active, cur.active) : cur.active,
       sortOrder: patch.sortOrder !== undefined ? Number(patch.sortOrder) : cur.sortOrder,
       notes: patch.notes !== undefined ? String(patch.notes) : cur.notes,
     });
@@ -140,7 +180,9 @@ export class AdminService {
       return { format: 'JSON', content: JSON.stringify({ count: rows.length, lists: rows }, null, 2) };
     }
     const header = 'ID,Field,Value,DisplayLabel,Active,SortOrder,Source,UsageCount';
-    const lines = rows.map((r) => [r.id, r.field, r.value, r.displayLabel, r.active, r.sortOrder, r.source, r.usageCount].join(','));
+    const lines = rows.map((r) =>
+      [r.id, r.field, r.value, r.displayLabel, r.active, r.sortOrder, r.source, r.usageCount].map(escapeCsvCell).join(',')
+    );
     return { format: 'CSV', content: [header, ...lines].join('\n') };
   }
 
@@ -159,9 +201,44 @@ export class AdminService {
       }
       nextPatch.appName = normalizeAppName(raw);
     }
-    if (patch.organizationName !== undefined) nextPatch.organizationName = String(patch.organizationName).trim() || 'Organization';
-    if (patch.shortName !== undefined) nextPatch.shortName = String(patch.shortName).trim() || 'SN';
+    if (patch.organizationName !== undefined) nextPatch.organizationName = String(patch.organizationName).trim() || 'Guardians of Dreams';
+    if (patch.shortName !== undefined) nextPatch.shortName = String(patch.shortName).trim() || 'GoD';
     if (patch.tagline !== undefined) nextPatch.tagline = String(patch.tagline).trim() || 'Internal Expense & Reimbursement Portal';
+    if (patch.supportEmail !== undefined) nextPatch.supportEmail = String(patch.supportEmail).trim();
+    if (patch.websiteUrl !== undefined) {
+      const site = String(patch.websiteUrl).trim();
+      if (site && !/^https?:\/\//i.test(site)) throw new ValidationError('Website URL must start with http:// or https://');
+      nextPatch.websiteUrl = site;
+    }
+    if (patch.logoUrl !== undefined) {
+      const logo = String(patch.logoUrl).trim();
+      if (logo && !/^https:\/\//i.test(logo) && !/^data:image\//i.test(logo)) {
+        throw new ValidationError('Logo URL must be HTTPS or an image data URI.');
+      }
+      nextPatch.logoUrl = logo;
+    }
+    if (patch.currency !== undefined) nextPatch.currency = String(patch.currency).trim().toUpperCase() || 'INR';
+    if (patch.currencySymbol !== undefined) nextPatch.currencySymbol = String(patch.currencySymbol).trim() || '₹';
+    if (patch.gpayPolicy !== undefined) {
+      const gp = String(patch.gpayPolicy).trim().toUpperCase();
+      if (gp === 'OPTIONAL' || gp === 'REQUIRED_ON_MISMATCH' || gp === 'ALWAYS_REQUIRED') nextPatch.gpayPolicy = gp;
+    }
+    if (patch.ocrMode !== undefined) {
+      const om = String(patch.ocrMode).trim().toUpperCase();
+      if (om === 'MANUAL' || om === 'GEMINI_FREE' || om === 'OCR_SPACE_FREE' || om === 'WEBHOOK' || om === 'OFF') {
+        nextPatch.ocrMode = om;
+      }
+    }
+    if (patch.allowFutureDates !== undefined) nextPatch.allowFutureDates = parseBoolInput(patch.allowFutureDates, false);
+    if (patch.requireCciForTravel !== undefined) nextPatch.requireCciForTravel = parseBoolInput(patch.requireCciForTravel, false);
+    if (patch.requireProjectAdmin !== undefined) nextPatch.requireProjectAdmin = parseBoolInput(patch.requireProjectAdmin, false);
+    if (patch.maxFileMb !== undefined && Number(patch.maxFileMb) > 0) nextPatch.maxFileMb = Number(patch.maxFileMb);
+    if (patch.maxFilesPerSubmission !== undefined && Number(patch.maxFilesPerSubmission) > 0) {
+      nextPatch.maxFilesPerSubmission = Number(patch.maxFilesPerSubmission);
+    }
+    if (patch.maxAmountInr !== undefined && Number(patch.maxAmountInr) > 0) {
+      nextPatch.maxAmountInr = Number(patch.maxAmountInr);
+    }
     if (patch.primaryColor !== undefined) {
       const c = String(patch.primaryColor).trim();
       if (c && !/^#[0-9a-fA-F]{6}$/.test(c)) throw new ValidationError('Primary Color must be a 6-digit HEX color.');
@@ -173,23 +250,29 @@ export class AdminService {
       nextPatch.secondaryColor = sanitizeHexColor(c, '#245F30');
     }
     const saved = await this.repo.updateBranding(nextPatch);
-    await this.repo.appendAudit({
-      logId: newUuid(),
-      userId: actor.userId,
-      actorEmail: actor.email,
-      action: 'CONFIG_SAVED',
-      entity: 'BRANDING',
-      entityId: saved.environment,
-      oldStatus: '',
-      newStatus: 'UPDATED',
-      metadata: JSON.stringify(nextPatch),
-      timestamp: new Date().toISOString(),
-    });
+    try {
+      await this.repo.appendAudit({
+        logId: newUuid(),
+        userId: actor.userId,
+        actorEmail: actor.email,
+        action: 'CONFIG_SAVED',
+        entity: 'BRANDING',
+        entityId: saved.environment,
+        oldStatus: '',
+        newStatus: 'UPDATED',
+        metadata: JSON.stringify(nextPatch),
+        timestamp: new Date().toISOString(),
+      });
+    } catch (ignore) {}
     return saved;
   }
 
   async getHealthReport(actor: UserRecord) {
     requireRole(actor, ['ADMIN', 'FINANCE']);
+    const bridgeCapable = this.repo as unknown as { checkBridgeHealth?: () => Promise<Record<string, unknown>> };
+    if (typeof bridgeCapable.checkBridgeHealth === 'function') {
+      return bridgeCapable.checkBridgeHealth();
+    }
     const branding = await this.repo.getBranding();
     const users = await this.repo.listUsers();
     const lists = await this.repo.listDropdowns(false);
@@ -209,7 +292,7 @@ export class AdminService {
 
   async getReportsSummary(actor: UserRecord) {
     const scope = isPrivilegedRole(actor.role) ? { page: 1, pageSize: 500 } : { userId: actor.userId, page: 1, pageSize: 500 };
-    const { items } = await this.repo.listRecords(scope);
+    const { items, total } = await this.repo.listRecords(scope);
     const byCategory: Record<string, { count: number; amount: number }> = {};
     for (const r of items) {
       if (!byCategory[r.expenseType]) byCategory[r.expenseType] = { count: 0, amount: 0 };
@@ -217,7 +300,8 @@ export class AdminService {
       byCategory[r.expenseType].amount += r.enteredAmount;
     }
     return {
-      totalRecords: items.length,
+      totalRecords: total,
+      sampledRecords: items.length,
       totalAmount: items.reduce((s, r) => s + r.enteredAmount, 0),
       byCategory,
     };

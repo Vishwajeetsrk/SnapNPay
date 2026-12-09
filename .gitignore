@@ -16,14 +16,23 @@
 *service-account*.json
 google-services.json
 GoogleService-Info.plist
-/app.json
+.vercel/
 prd/
 
-# Dependencies & OS/IDE clutter
+# Dependencies, build outputs & OS/IDE clutter
 node_modules/
 .expo/
-mobile/android/
-mobile/ios/
+web/dist/
+mobile/android/.gradle/
+mobile/android/build/
+mobile/android/app/build/
+mobile/android/app/src/main/assets/index.android.bundle
+mobile/ios/Pods/
+mobile/ios/build/
+mobile/ios/*.xcworkspace/xcuserdata/
+*.apk
+*.aab
+*.ipa
 .DS_Store
 Thumbs.db
 *.log

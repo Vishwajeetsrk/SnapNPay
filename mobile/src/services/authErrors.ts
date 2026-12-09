@@ -59,19 +59,18 @@ export function mapAuthErrorToStructured(err: unknown, apiBaseUrl: string): Stru
         errorCode: 'SNP-OAUTH-003',
         title: 'Sign-In Cancelled',
         whatHappened: 'Google authentication was cancelled.',
-        why: 'You closed or cancelled the Google account selector before completing sign-in.',
-        whatYouCanDo: 'Tap Continue with Google again and select your authorized account.',
+        why: 'The account chooser was closed before sign-in finished.',
+        whatYouCanDo: 'Tap Continue with Google again and choose your organization account.',
         canRetry: true,
       };
     }
     if (err.code === 'SNP-OAUTH-002') {
       return {
         errorCode: 'SNP-OAUTH-002',
-        title: 'Google OAuth App Config Mismatch',
-        whatHappened: "Google sign-in couldn't start or verify this app build.",
+        title: 'Google OAuth Configuration Error',
+        whatHappened: "Google sign-in couldn't verify this app build.",
         why: err.message,
-        whatYouCanDo:
-          'Verify this is an EAS Development/Preview build for org.godreams.snapnpay and that its keystore SHA-1 is registered in Google Cloud Console.',
+        whatYouCanDo: 'Use Email & Password sign-in or ask your administrator to verify Google Play Services & OAuth SHA-1.',
         canRetry: true,
       };
     }
@@ -79,10 +78,44 @@ export function mapAuthErrorToStructured(err: unknown, apiBaseUrl: string): Stru
       errorCode: 'SNP-OAUTH-001',
       title: 'Google Sign-In Unavailable',
       whatHappened: "Google sign-in couldn't start.",
-      why: err.message || 'The Google OAuth configuration is incomplete.',
-      whatYouCanDo: 'Contact the SnapNPay administrator or retry after OAuth settings are verified.',
+      why: err.message || 'Google OAuth configuration is incomplete.',
+      whatYouCanDo: 'Sign in with Email & Password or contact your SnapNPay administrator.',
       canRetry: true,
     };
+  }
+
+  const fbCode = (err as { code?: string })?.code || '';
+  if (fbCode.startsWith('auth/')) {
+    if (fbCode === 'auth/invalid-credential' || fbCode === 'auth/wrong-password' || fbCode === 'auth/user-not-found') {
+      return {
+        errorCode: 'SNP-AUTH-FB',
+        title: 'Incorrect Email or Password',
+        whatHappened: 'The email or password did not match an active SnapNPay Firebase account.',
+        why: 'Please check your spelling or reset your password.',
+        whatYouCanDo: 'Verify your credentials, tap Forgot Password, or use Continue with Google.',
+        canRetry: true,
+      };
+    }
+    if (fbCode === 'auth/too-many-requests') {
+      return {
+        errorCode: 'SNP-RATE-AUTH',
+        title: 'Too Many Attempts',
+        whatHappened: 'Temporarily locked after repeated sign-in failures.',
+        why: 'Firebase rate protection triggered to keep your account safe.',
+        whatYouCanDo: 'Wait a few minutes or reset your password.',
+        canRetry: false,
+      };
+    }
+    if (fbCode === 'auth/network-request-failed') {
+      return {
+        errorCode: 'SNP-NET-001',
+        title: 'No Internet Connection',
+        whatHappened: 'SnapNPay could not reach the authentication service.',
+        why: 'Please check Wi-Fi or mobile data connectivity.',
+        whatYouCanDo: 'Reconnect to the internet and try again.',
+        canRetry: true,
+      };
+    }
   }
 
   if (isApiErrorLike(err)) {
@@ -90,109 +123,73 @@ export function mapAuthErrorToStructured(err: unknown, apiBaseUrl: string): Stru
       const isDevMode = err.errorCode === 'SNP-DEV-NET-001';
       return {
         errorCode: err.errorCode,
-        title: isDevMode ? 'Development Server Unavailable' : 'Server Unreachable',
+        title: isDevMode ? 'Local API Server Unreachable' : 'Server Unreachable',
         whatHappened: isDevMode
-          ? 'SnapNPay cannot reach the local development server.'
+          ? 'SnapNPay cannot reach the local API server.'
           : 'SnapNPay is temporarily unavailable.',
         why: isDevMode
-          ? `Could not connect to ${apiBaseUrl}. Verify Metro (8081) and Backend (4000) are running.`
+          ? `Could not reach ${apiBaseUrl}. Verify backend (port 4000) is running.`
           : 'Please check your internet connection and try again.',
         whatYouCanDo: isDevMode
-          ? 'Use same Wi-Fi LAN, open TCP 8081/4000 on Private firewall, or run npx expo start --tunnel.'
-          : 'Check your internet connection and try again.',
+          ? 'Start backend (`npm --prefix backend run dev`) and confirm network connectivity.'
+          : 'Retry in a few moments.',
         canRetry: true,
-        requestId: err.requestId,
       };
     }
-    if (err.errorCode === 'SNP-NET-002' || err.errorCode === 'SNP-NET-TIMEOUT') {
+
+    if (err.errorCode === 'SNP-NET-002') {
       return {
         errorCode: 'SNP-NET-002',
-        title: 'Connection Timed Out',
-        whatHappened: 'Authentication server timed out.',
-        why: `The server at ${apiBaseUrl} did not respond within 15 seconds.`,
-        whatYouCanDo: 'Check your connection stability and retry.',
+        title: 'Request Timed Out',
+        whatHappened: 'SnapNPay backend took too long to respond.',
+        why: 'Your network connection may be slow or interrupted.',
+        whatYouCanDo: 'Check your connection and retry.',
         canRetry: true,
         requestId: err.requestId,
       };
     }
-    if (err.errorCode === 'SNP-AUTH-001') {
-      return {
-        errorCode: 'SNP-AUTH-001',
-        title: 'Authentication Token Missing',
-        whatHappened: 'Missing or invalid Authorization header or Google sign-in token.',
-        why: err.message,
-        whatYouCanDo: 'Sign in again with Google.',
-        canRetry: true,
-        requestId: err.requestId,
-      };
-    }
-    if (err.errorCode === 'SNP-AUTH-002' || err.errorCode.startsWith('SNP-AUTH-G')) {
-      return {
-        errorCode: 'SNP-AUTH-002',
-        title: 'Google Token Verification Failed',
-        whatHappened: 'Google ID token verification failed.',
-        why: err.message,
-        whatYouCanDo: 'Retry signing in with Google or verify Google Client ID settings on backend.',
-        canRetry: true,
-        requestId: err.requestId,
-      };
-    }
-    if (err.errorCode === 'SNP-AUTH-005') {
-      return {
-        errorCode: 'SNP-AUTH-005',
-        title: 'Email Domain or Access Not Allowed',
-        whatHappened: 'Your email domain or role is not allowed for this operation.',
-        why: err.message,
-        whatYouCanDo: 'Switch to your authorized organization Google account or contact Admin.',
-        canRetry: true,
-        requestId: err.requestId,
-      };
-    }
-    if (err.errorCode === 'SNP-AUTH-003') {
-      const isDomain =
-        err.message.toLowerCase().includes('work email') ||
-        err.message.toLowerCase().includes('domain');
-      return {
-        errorCode: isDomain ? 'SNP-AUTH-005' : 'SNP-AUTH-003',
-        title: isDomain ? 'Email Domain Not Allowed' : 'Unauthorized Account',
-        whatHappened: isDomain
-          ? 'Email domain is not allowed for SnapNPay.'
-          : 'This user account is not authorized to access SnapNPay.',
-        why: err.message,
-        whatYouCanDo: 'Sign in with an approved organization account or ask Admin to authorize your email.',
-        canRetry: true,
-        requestId: err.requestId,
-      };
-    }
+
     if (err.errorCode === 'SNP-AUTH-004') {
       return {
         errorCode: 'SNP-AUTH-004',
-        title: 'Account Inactive or Missing',
-        whatHappened: 'User account is inactive or not registered in SnapNPay.',
+        title: 'Account Inactive',
+        whatHappened: 'Your SnapNPay account is currently disabled.',
         why: err.message,
-        whatYouCanDo: 'Ask your SnapNPay Finance Admin to activate your user record.',
+        whatYouCanDo: 'Ask your SnapNPay Admin to re-enable your account.',
         canRetry: false,
         requestId: err.requestId,
       };
     }
+
+    if (err.errorCode === 'SNP-AUTH-003') {
+      return {
+        errorCode: 'SNP-AUTH-005',
+        title: 'Access Not Enabled',
+        whatHappened: 'This email address is not authorized in SnapNPay.',
+        why: err.message,
+        whatYouCanDo: 'Sign in with your approved work email or ask Admin to add you in SnapNPay_Users.',
+        canRetry: false,
+        requestId: err.requestId,
+      };
+    }
+
     return {
-      errorCode: err.errorCode || 'SNP-API-ERR',
-      title: 'Sign-In Failed',
-      whatHappened: 'The SnapNPay server rejected the sign-in request.',
-      why: err.message,
-      whatYouCanDo: 'Retry in a moment or share the error code below with your Admin.',
+      errorCode: err.errorCode || 'SNP-AUTH-ERR',
+      title: 'Sign In Error',
+      whatHappened: err.message || 'Authentication failed.',
+      why: 'The server could not verify your sign-in session.',
+      whatYouCanDo: 'Retry signing in or contact SnapNPay Admin.',
       canRetry: true,
       requestId: err.requestId,
     };
   }
 
-  const msg = err instanceof Error ? err.message : String(err);
   return {
-    errorCode: 'SNP-OAUTH-001',
-    title: 'Google Authentication Failed',
-    whatHappened: 'Google authentication did not complete.',
-    why: msg || 'Unexpected sign-in failure.',
-    whatYouCanDo: 'Try again or contact your SnapNPay administrator.',
+    errorCode: 'SNP-AUTH-ERR',
+    title: 'Sign In Error',
+    whatHappened: err instanceof Error ? err.message : 'Unexpected sign-in error.',
+    why: 'Sign-in could not complete cleanly.',
+    whatYouCanDo: 'Verify your connection and try again.',
     canRetry: true,
   };
 }
