@@ -17,8 +17,17 @@ const firebaseConfig = {
   appId: import.meta.env.VITE_FIREBASE_APP_ID || '',
 };
 
+function isConfiguredValue(val: string): boolean {
+  const clean = val.trim();
+  return Boolean(clean) && !clean.startsWith('your-') && !clean.includes('REPLACE');
+}
+
 export function isFirebaseWebConfigured(): boolean {
-  return Boolean(firebaseConfig.apiKey && firebaseConfig.projectId);
+  return (
+    isConfiguredValue(firebaseConfig.apiKey) &&
+    isConfiguredValue(firebaseConfig.projectId) &&
+    isConfiguredValue(firebaseConfig.authDomain)
+  );
 }
 
 function getFirebaseAuthInstance(): Auth {
