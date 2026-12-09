@@ -45,7 +45,44 @@ export class MemoryRepository implements IDataRepository {
       environment: 'DEV',
     };
 
+    // Active Organization & Test Harness Users
     this.users = [
+      {
+        userId: 'usr-dev-vishwajeet',
+        email: 'vishwajeetsrk@gmail.com',
+        name: 'Vishwajeet',
+        role: 'ADMIN',
+        active: true,
+        sheetName: 'Vishwajeet',
+        driveFolderId: 'DRV_VISHWAJEET',
+        defaultProject: 'CAP',
+        createdAt: t,
+        updatedAt: t,
+      },
+      {
+        userId: 'usr-dev-liya',
+        email: 'liya@godreams.org',
+        name: 'Liya',
+        role: 'ADMIN',
+        active: true,
+        sheetName: 'Liya',
+        driveFolderId: 'DRV_LIYA',
+        defaultProject: 'CAP',
+        createdAt: t,
+        updatedAt: t,
+      },
+      {
+        userId: 'usr-dev-gloria',
+        email: 'globe1012@gmail.com',
+        name: 'Gloria',
+        role: 'EMPLOYEE',
+        active: true,
+        sheetName: 'Gloria',
+        driveFolderId: 'DRV_GLORIA',
+        defaultProject: 'CAP',
+        createdAt: t,
+        updatedAt: t,
+      },
       {
         userId: 'usr-admin-1',
         email: 'admin@example.org',
@@ -136,6 +173,18 @@ export class MemoryRepository implements IDataRepository {
     return created;
   }
 
+  async deleteUser(userIdOrEmail: string): Promise<boolean> {
+    const clean = userIdOrEmail.trim().toLowerCase();
+    const idx = this.users.findIndex(
+      (u) => u.userId.toLowerCase() === clean || u.email.toLowerCase() === clean
+    );
+    if (idx >= 0) {
+      this.users.splice(idx, 1);
+      return true;
+    }
+    return false;
+  }
+
   async findRecordById(reimbursementId: string): Promise<ExpenseRecord | null> {
     return this.records.find((r) => r.reimbursementId === reimbursementId) || null;
   }
@@ -162,65 +211,71 @@ export class MemoryRepository implements IDataRepository {
       })
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 
-    const pageSize = Math.max(1, Math.min(100, Number(filter.pageSize || 20)));
+    const page = filter.page || 1;
+    const pageSize = filter.pageSize || 20;
     const total = matched.length;
     const totalPages = Math.max(1, Math.ceil(total / pageSize));
-    const page = Math.max(1, Math.min(totalPages, Number(filter.page || 1)));
     const start = (page - 1) * pageSize;
-    return { items: matched.slice(start, start + pageSize), total, page, pageSize, totalPages };
+    const items = matched.slice(start, start + pageSize);
+
+    return { items, total, page, pageSize, totalPages };
   }
 
   async createRecord(record: ExpenseRecord): Promise<ExpenseRecord> {
-    const tabKey = record.sheetName || record.email;
-    const nextRow = this.nextSheetRowByTab.get(tabKey) || 4;
-    this.nextSheetRowByTab.set(tabKey, nextRow + 1);
-    const saved: ExpenseRecord = { ...record, targetRow: record.targetRow ?? nextRow };
-    this.records.push(saved);
-    return saved;
+    const created = { ...record, createdAt: NOW(), updatedAt: NOW() };
+    this.records.unshift(created);
+    this.lists.forEach((opt) => {
+      if (
+        (opt.field.toLowerCase() === 'type of expense' && opt.value.toLowerCase() === (record.expenseType || '').toLowerCase()) ||
+        (opt.field.toLowerCase() === 'location' && opt.value.toLowerCase() === (record.location || '').toLowerCase()) ||
+        (opt.field.toLowerCase() === 'cci name' && opt.value.toLowerCase() === (record.cciName || '').toLowerCase()) ||
+        (opt.field.toLowerCase() === 'mode of transport' && opt.value.toLowerCase() === (record.modeOfTransport || '').toLowerCase()) ||
+        (opt.field.toLowerCase() === 'project/admin' && opt.value.toLowerCase() === (record.projectAdmin || '').toLowerCase())
+      ) {
+        opt.usageCount = (opt.usageCount || 0) + 1;
+      }
+    });
+    return created;
   }
 
   async updateRecord(reimbursementId: string, patch: Partial<ExpenseRecord>): Promise<ExpenseRecord | null> {
     const idx = this.records.findIndex((r) => r.reimbursementId === reimbursementId);
-    if (idx === -1) return null;
+    if (idx < 0) return null;
     this.records[idx] = { ...this.records[idx], ...patch, updatedAt: NOW() };
     return this.records[idx];
   }
 
   async deleteRecord(reimbursementId: string): Promise<boolean> {
     const idx = this.records.findIndex((r) => r.reimbursementId === reimbursementId);
-    if (idx === -1) return false;
+    if (idx < 0) return false;
     this.records.splice(idx, 1);
     return true;
   }
 
   async storeDocument(file: UploadedFilePayload): Promise<DocumentRecord> {
-    const driveFileId = 'DRV_' + newUuid().replace(/-/g, '').slice(0, 12).toUpperCase();
     const doc: DocumentRecord = {
-      documentId: newUuid(),
+      documentId: `DOC-${newUuid().slice(0, 8)}`,
       userId: file.userId,
       recordId: file.recordId,
       kind: file.kind,
       originalFilename: file.originalFilename,
-      driveFileId,
-      driveUrl: `https://drive.google.com/file/d/${driveFileId}/view`,
-      folderId: file.folderId,
       mimeType: file.mimeType,
       fileSize: file.fileSize,
-      status: 'UPLOADED',
-      createdAt: NOW(),
+      driveFileId: `DRV_FILE_${newUuid().slice(0, 8)}`,
+      driveUrl: `https://drive.google.com/open?id=DRV_FILE_${newUuid().slice(0, 8)}`,
+      status: 'VERIFIED',
+      uploadedAt: NOW(),
     };
-    this.documents.push(doc);
+    this.documents.unshift(doc);
     return doc;
   }
 
   async listDocuments(filter: { userId?: string; recordId?: string }): Promise<DocumentRecord[]> {
-    return this.documents
-      .filter((d) => {
-        if (filter.userId && d.userId !== filter.userId) return false;
-        if (filter.recordId && d.recordId !== filter.recordId) return false;
-        return true;
-      })
-      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    return this.documents.filter((d) => {
+      if (filter.userId && d.userId !== filter.userId) return false;
+      if (filter.recordId && d.recordId !== filter.recordId) return false;
+      return true;
+    });
   }
 
   async findDocumentById(documentId: string): Promise<DocumentRecord | null> {
@@ -229,69 +284,53 @@ export class MemoryRepository implements IDataRepository {
 
   async deleteDocument(documentId: string): Promise<boolean> {
     const idx = this.documents.findIndex((d) => d.documentId === documentId);
-    if (idx === -1) return false;
+    if (idx < 0) return false;
     this.documents.splice(idx, 1);
     return true;
   }
 
-  private computeUsageCount(field: string, value: string): number {
-    const f = field.toLowerCase();
-    const v = value.toLowerCase();
-    return this.records.filter((r) => {
-      if (f === 'type of expense') return r.expenseType.toLowerCase() === v;
-      if (f === 'location') return r.location.toLowerCase() === v;
-      if (f === 'cci name') return r.cciName.toLowerCase() === v;
-      if (f === 'mode of transport') return r.modeOfTransport.toLowerCase() === v;
-      if (f === 'project/admin') return r.projectAdmin.toLowerCase() === v;
-      return false;
-    }).length;
-  }
-
   async listDropdowns(includeInactive = false): Promise<DropdownOption[]> {
-    return this.lists
-      .filter((x) => includeInactive || x.active)
-      .map((x) => ({ ...x, usageCount: this.computeUsageCount(x.field, x.value) }))
-      .sort((a, b) => a.sortOrder - b.sortOrder);
+    if (includeInactive) return [...this.lists];
+    return this.lists.filter((x) => x.active);
   }
 
   async upsertDropdown(opt: DropdownOption): Promise<DropdownOption> {
-    const idx = this.lists.findIndex(
-      (x) => x.field.toLowerCase() === opt.field.toLowerCase() && x.value.toLowerCase() === opt.value.toLowerCase()
-    );
+    const idx = this.lists.findIndex((x) => x.id === opt.id || (x.field.toLowerCase() === opt.field.toLowerCase() && x.value.toLowerCase() === opt.value.toLowerCase()));
     if (idx >= 0) {
       this.lists[idx] = { ...this.lists[idx], ...opt, updatedAt: NOW() };
-      return { ...this.lists[idx], usageCount: this.computeUsageCount(this.lists[idx].field, this.lists[idx].value) };
+      return this.lists[idx];
     }
-    this.lists.push(opt);
-    return { ...opt, usageCount: this.computeUsageCount(opt.field, opt.value) };
+    const created = { ...opt, createdAt: NOW(), updatedAt: NOW() };
+    this.lists.push(created);
+    return created;
   }
 
   async editDropdown(id: string, patch: Partial<DropdownOption>): Promise<DropdownOption | null> {
     const idx = this.lists.findIndex((x) => x.id === id);
-    if (idx === -1) return null;
+    if (idx < 0) return null;
     this.lists[idx] = { ...this.lists[idx], ...patch, updatedAt: NOW() };
-    return { ...this.lists[idx], usageCount: this.computeUsageCount(this.lists[idx].field, this.lists[idx].value) };
+    return this.lists[idx];
   }
 
   async reorderDropdown(id: string, direction: 'UP' | 'DOWN'): Promise<boolean> {
-    const cur = this.lists.find((x) => x.id === id);
-    if (!cur) return false;
-    const sameField = this.lists
-      .filter((x) => x.field.toLowerCase() === cur.field.toLowerCase())
-      .sort((a, b) => a.sortOrder - b.sortOrder);
-    const pos = sameField.findIndex((x) => x.id === id);
-    const targetPos = direction === 'UP' ? pos - 1 : pos + 1;
-    if (targetPos < 0 || targetPos >= sameField.length) return false;
-    const partner = sameField[targetPos];
-    const tmp = cur.sortOrder;
-    cur.sortOrder = partner.sortOrder;
-    partner.sortOrder = tmp;
+    const idx = this.lists.findIndex((x) => x.id === id);
+    if (idx < 0) return false;
+    const target = direction === 'UP' ? idx - 1 : idx + 1;
+    if (target < 0 || target >= this.lists.length) return false;
+
+    const tmp = this.lists[idx];
+    this.lists[idx] = this.lists[target];
+    this.lists[target] = tmp;
+
+    this.lists.forEach((item, i) => {
+      item.sortOrder = i + 1;
+    });
     return true;
   }
 
   async deleteDropdown(id: string): Promise<boolean> {
     const idx = this.lists.findIndex((x) => x.id === id);
-    if (idx === -1) return false;
+    if (idx < 0) return false;
     this.lists.splice(idx, 1);
     return true;
   }
@@ -306,36 +345,36 @@ export class MemoryRepository implements IDataRepository {
   }
 
   async listNotifications(userId: string): Promise<NotificationRecord[]> {
-    return this.notifications
-      .filter((n) => n.userId === userId)
-      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    return this.notifications.filter((n) => n.userId === userId).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   }
 
   async createNotification(note: NotificationRecord): Promise<NotificationRecord> {
-    this.notifications.push(note);
-    return note;
+    const created = { ...note, createdAt: NOW() };
+    this.notifications.unshift(created);
+    return created;
   }
 
   async markNotificationRead(notificationId: string, userId: string): Promise<boolean> {
-    const item = this.notifications.find((n) => n.notificationId === notificationId && n.userId === userId);
-    if (!item) return false;
-    item.read = true;
+    const idx = this.notifications.findIndex((n) => n.notificationId === notificationId && n.userId === userId);
+    if (idx < 0) return false;
+    this.notifications[idx].read = true;
     return true;
   }
 
   async appendAudit(entry: AuditLogRecord): Promise<void> {
-    this.audits.push(entry);
+    this.audits.unshift({ ...entry, timestamp: NOW() });
   }
 
-  async listAudits(page: number, pageSize: number, query?: string): Promise<PaginatedResult<AuditLogRecord>> {
+  async listAudits(page = 1, pageSize = 20, query?: string): Promise<PaginatedResult<AuditLogRecord>> {
     const q = (query || '').trim().toLowerCase();
-    const matched = [...this.audits]
-      .reverse()
-      .filter((a) => !q || [a.actorEmail, a.action, a.entity, a.entityId, a.metadata].join(' ').toLowerCase().includes(q));
-    const total = matched.length;
-    const size = Math.max(1, Math.min(100, pageSize));
-    const totalPages = Math.max(1, Math.ceil(total / size));
-    const p = Math.max(1, Math.min(totalPages, page));
-    return { items: matched.slice((p - 1) * size, p * size), total, page: p, pageSize: size, totalPages };
+    const filtered = this.audits.filter((a) => {
+      if (!q) return true;
+      return [a.action, a.actorEmail, a.entity, a.details].join(' ').toLowerCase().includes(q);
+    });
+    const total = filtered.length;
+    const totalPages = Math.max(1, Math.ceil(total / pageSize));
+    const start = (page - 1) * pageSize;
+    const items = filtered.slice(start, start + pageSize);
+    return { items, total, page, pageSize, totalPages };
   }
 }

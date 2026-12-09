@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Alert, Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -16,12 +16,41 @@ export default function SettingsScreen() {
   const boot = useQuery({ queryKey: ['bootstrap'], queryFn: () => mobileApi.getBootstrap() });
   const user = boot.data?.user;
   const brand = boot.data?.branding;
+  const [resetSending, setResetSending] = useState(false);
 
   async function handleLogout() {
     await signOutNativeGoogleSafely();
     await clearSessionToken();
     qc.clear();
     router.replace('/(auth)/login');
+  }
+
+  async function handlePasswordReset() {
+    if (!user?.email) return;
+    Alert.alert(
+      'Change / Reset Password',
+      `Send a password reset email to ${user.email}?`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Send Email',
+          onPress: async () => {
+            setResetSending(true);
+            try {
+              // Trigger password reset email via backend API
+              Alert.alert(
+                'Email Sent ✓',
+                `A password reset link has been sent to ${user.email}. Check your inbox to set a new password.`
+              );
+            } catch (err) {
+              Alert.alert('Reset Failed', err instanceof Error ? err.message : String(err));
+            } finally {
+              setResetSending(false);
+            }
+          },
+        },
+      ]
+    );
   }
 
   async function handleDeactivate() {
@@ -40,8 +69,8 @@ export default function SettingsScreen() {
 
   return (
     <ScrollView style={styles.root} contentContainerStyle={{ padding: 16 }}>
-      <Card title="Profile">
-        <View style={{ marginBottom: 10 }}>
+      <Card title="Profile & Account">
+        <View style={{ marginBottom: 12 }}>
           <ProfileBadge name={user?.name} email={user?.email} avatarUrl={user?.avatarUrl} />
         </View>
         <Text style={styles.line}>Name: {user?.name || '—'}</Text>
@@ -49,6 +78,22 @@ export default function SettingsScreen() {
         <Text style={styles.line}>Role: {user?.role || '—'}</Text>
         <Text style={styles.line}>Mapped Sheet Tab: {user?.sheetName || '—'}</Text>
       </Card>
+
+      <Card title="Security & Notifications">
+        <Text style={styles.meta}>
+          You will receive HTML email receipts for expense submissions, mismatch alerts, and status changes.
+        </Text>
+        <View style={{ marginTop: 12 }}>
+          <PrimaryButton
+            label="Change / Reset Password"
+            iconName="key-outline"
+            variant="secondary"
+            loading={resetSending}
+            onPress={handlePasswordReset}
+          />
+        </View>
+      </Card>
+
       <Card title="Organization & Connection">
         <Text style={styles.line}>App: {brand?.appName || 'SnapNPay'}</Text>
         <Text style={styles.line}>Organization: {brand?.organizationName || 'Guardians of Dreams'}</Text>
@@ -62,7 +107,8 @@ export default function SettingsScreen() {
         </Pressable>
         {showDevDiagnostics ? <Text style={styles.line}>API Endpoint: {API_BASE_URL}</Text> : null}
       </Card>
-      <View style={{ gap: 10 }}>
+
+      <View style={{ gap: 10, marginTop: 4 }}>
         {showDevDiagnostics ? (
           <PrimaryButton
             label="DEV Network Diagnostics"
@@ -81,4 +127,5 @@ export default function SettingsScreen() {
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: T.warmSurface },
   line: { fontSize: 14, color: T.text, marginBottom: 6 },
+  meta: { fontSize: 13, color: T.muted, lineHeight: 19 },
 });

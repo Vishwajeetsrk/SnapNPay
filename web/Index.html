@@ -2342,12 +2342,9 @@
         <!-- 6. System Health & Error Center -->
         <div id="admHealthPanel" class="admin-panel hidden">
           <div id="healthSummaryCards" class="kpi-grid"></div>
-          <div class="alert-card info" style="display:block;font-size:12.5px;line-height:1.5;margin-bottom:12px">
-            <strong>Performance &amp; Mobile Architecture Controls:</strong> Use <strong>Run Health Check</strong> below for instant day-to-day checks; reserve <strong>Analyze Workbook</strong> for schema/formula audits after editing employee tabs. Keep old FY rows trimmed via <em>Organization &amp; Rules → Annual Registry Archive</em>. For mobile speed on any network, deploy <code>backend/</code> with <code>STORAGE_DRIVER=postgres</code> on Cloud Run / Railway and configure Expo <code>updates</code> in <code>mobile/app.config.js</code> for instant OTA patches.
-          </div>
           <div class="section-card">
             <div class="section-head">
-              <span class="section-title">12-Category System Health</span>
+              <span class="section-title">System Health Categories</span>
               <button id="runHealthCheckTabBtn" type="button" class="btn-save">Run Health Check</button>
             </div>
             <div id="healthCategoriesGrid" class="grid-2"></div>
@@ -2356,7 +2353,7 @@
             <div class="section-head">
               <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
                 <span class="section-title">Error Center &amp; Active Issues</span>
-                <span id="adminNotesSummary" class="badge badge-ok">0 errors</span>
+                <span id="adminNotesSummary" class="badge badge-ok">0 open</span>
               </div>
               <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
                 <label class="check-pill"><input id="notesShowResolvedChk" type="checkbox"> Show Resolved</label>
@@ -5091,19 +5088,91 @@
         .adminResolveNotes(options);
     }
 
+    function HealthStatusBadge(status) {
+      const s = String(status || 'PASS').toUpperCase();
+      const span = document.createElement('span');
+      if (s === 'PASS') {
+        span.className = 'badge badge-ok';
+        span.textContent = '✓ Connected';
+      } else if (s === 'WARNING' || s === 'WARN') {
+        span.className = 'badge badge-warn';
+        span.textContent = '⚠ Warning';
+      } else if (s === 'FAILED' || s === 'CRITICAL' || s === 'ERROR') {
+        span.className = 'badge badge-err';
+        span.textContent = '✕ Error';
+      } else {
+        span.className = 'badge';
+        span.style.background = '#F1F5F9';
+        span.style.color = '#475569';
+        span.textContent = '○ Not Checked';
+      }
+      return span;
+    }
+
+    function IssueStatusBadge(item) {
+      const status = String((item && (item.status || (item.resolved ? 'RESOLVED' : 'OPEN'))) || 'OPEN').toUpperCase();
+      const severity = String((item && item.severity) || 'WARNING').toUpperCase();
+      const span = document.createElement('span');
+      if (status === 'RESOLVED') {
+        span.className = 'badge badge-ok';
+        span.textContent = '✓ Resolved';
+      } else if (status === 'ACKNOWLEDGED') {
+        span.className = 'badge';
+        span.style.background = '#E0F2FE';
+        span.style.color = '#0369A1';
+        span.textContent = 'Acknowledged';
+      } else if (status === 'IN_PROGRESS') {
+        span.className = 'badge';
+        span.style.background = '#F3E8FF';
+        span.style.color = '#6B21A8';
+        span.textContent = 'In Progress';
+      } else if (status === 'IGNORED') {
+        span.className = 'badge';
+        span.style.background = '#F1F5F9';
+        span.style.color = '#64748B';
+        span.textContent = 'Ignored';
+      } else {
+        if (severity === 'CRITICAL' || severity === 'ERROR') {
+          span.className = 'badge badge-err';
+          span.textContent = severity === 'CRITICAL' ? '✕ Critical Issue' : '✕ Open Error';
+        } else {
+          span.className = 'badge badge-warn';
+          span.textContent = '⚠ Open Warning';
+        }
+      }
+      return span;
+    }
+
     function renderSystemHealth(data) {
       adminSectionsCache.HEALTH = data;
       const h = data.health || {};
       const notes = data.notes || { items: [], summary: { critical: 0, errors: 0, warnings: 0, open: 0, resolved: 0 } };
       const sum = notes.summary || { critical: 0, errors: 0, warnings: 0, open: 0, resolved: 0 };
 
+      const totalCats = (h.categories || []).length || 1;
+      const healthyCats = (h.categories || []).filter(c => c.status === 'PASS').length;
+      const healthScore = Math.round((healthyCats / totalCats) * 100);
+
       const cards = document.getElementById('healthSummaryCards');
       clearElement(cards);
-      [['Critical', sum.critical], ['Errors', sum.errors], ['Warnings', sum.warnings], ['Open', sum.open], ['Resolved', sum.resolved]].forEach(([lbl, num]) => {
+      [
+        ['System Score', healthScore + '% Healthy'],
+        ['Critical', sum.critical || 0],
+        ['Errors', sum.errors || 0],
+        ['Warnings', sum.warnings || 0],
+        ['Open', sum.open || 0],
+        ['Resolved', sum.resolved || 0]
+      ].forEach(([lbl, val]) => {
         const b = document.createElement('div'); b.className = 'kpi-box';
-        const n = document.createElement('div'); n.className = 'kpi-num'; n.textContent = String(num || 0);
+        b.style.cursor = 'pointer';
+        const n = document.createElement('div'); n.className = 'kpi-num'; n.textContent = String(val);
         const l = document.createElement('div'); l.className = 'kpi-lbl'; l.textContent = lbl;
-        b.appendChild(n); b.appendChild(l); cards.appendChild(b);
+        b.appendChild(n); b.appendChild(l);
+        b.addEventListener('click', () => {
+          const errSection = document.getElementById('errorCenterList');
+          if (errSection) errSection.scrollIntoView({ behavior: 'smooth' });
+        });
+        cards.appendChild(b);
       });
 
       const grid = document.getElementById('healthCategoriesGrid');
@@ -5116,7 +5185,7 @@
         const left = document.createElement('div');
         const title = document.createElement('strong'); title.textContent = cat.name + ' ';
         left.appendChild(title);
-        left.appendChild(StatusBadge(cat.status === 'PASS' ? 'SYNCED' : (cat.status === 'CRITICAL' || cat.status === 'ERROR' ? 'FAILED' : 'MISMATCH')));
+        left.appendChild(HealthStatusBadge(cat.status));
         const det = document.createElement('div'); det.className = 'muted'; det.style.marginTop = '4px'; det.textContent = cat.detail || '';
         left.appendChild(det);
         top.appendChild(left);

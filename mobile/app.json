@@ -15,6 +15,7 @@
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "org.godreams.snapnpay",
+      "googleServicesFile": "./GoogleService-Info.plist",
       "infoPlist": {
         "NSCameraUsageDescription": "SnapNPay uses the camera to capture expense receipts and payment screenshots.",
         "NSPhotoLibraryUsageDescription": "SnapNPay accesses photos so you can attach existing bill images.",
@@ -23,6 +24,7 @@
     },
     "android": {
       "package": "org.godreams.snapnpay",
+      "googleServicesFile": "./google-services.json",
       "adaptiveIcon": {
         "foregroundImage": "./assets/brand/adaptive-foreground.png",
         "backgroundColor": "#FFFCF8"
@@ -40,13 +42,16 @@
       [
         "@react-native-google-signin/google-signin",
         {
-          "iosUrlScheme": "com.googleusercontent.apps.PLACEHOLDER_IOS_CLIENT_ID"
+          "iosUrlScheme": "com.googleusercontent.apps.465799364385-up7f9lah33d92p64ht63a2k2vpbvttfu"
         }
       ]
     ],
     "extra": {
       "router": {
         "origin": false
+      },
+      "eas": {
+        "projectId": "9f065ee2-6ccc-44fb-83cc-91fe01d40ddb"
       }
     }
   }

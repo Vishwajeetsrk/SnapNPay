@@ -46,6 +46,7 @@ export interface IDataRepository {
   findUserById(userId: string): Promise<UserRecord | null>;
   listUsers(): Promise<UserRecord[]>;
   upsertUser(user: UserRecord): Promise<UserRecord>;
+  deleteUser(userIdOrEmail: string): Promise<boolean>;
 
   // Records (Expenses)
   findRecordById(reimbursementId: string): Promise<ExpenseRecord | null>;
