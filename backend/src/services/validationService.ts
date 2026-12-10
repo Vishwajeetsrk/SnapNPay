@@ -81,8 +81,8 @@ export function sanitizeUploadFilename(filename: string): string {
     throw new ValidationError('Invalid upload filename.');
   }
   const lower = cleaned.toLowerCase();
-  if (/\.(html?|svg|js|mjs|cjs|exe|bat|cmd|ps1|sh)$/i.test(lower)) {
-    throw new ValidationError('Executable or HTML/SVG file types are not permitted.');
+  if (/\.(html?|xhtml|svg|xml|js|mjs|cjs|exe|bat|cmd|ps1|sh|php|py|dll|apk|jar|vbs|scr)$/i.test(lower)) {
+    throw new ValidationError('Executable, archive/script, or HTML/SVG file types are not permitted.');
   }
   return cleaned;
 }
@@ -126,6 +126,13 @@ export function validateUploadedFile(
   }
   if (cleanMime === 'image/webp' && (buffer.subarray(0, 4).toString('ascii') !== 'RIFF' || buffer.subarray(8, 12).toString('ascii') !== 'WEBP')) {
     throw new ValidationError('File content does not match WEBP signature.');
+  }
+  if (
+    (cleanMime === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' ||
+      cleanMime === 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet') &&
+    !headHex.startsWith('504b0304')
+  ) {
+    throw new ValidationError('File content does not match Office OpenXML signature.');
   }
 
   return { buffer, mimeType: cleanMime, fileSize: buffer.length, safeFilename };
