@@ -63,6 +63,7 @@ const BRIDGE_ALLOWED_ACTIONS_ = {
   fixDuplicates: true,
   sendPasswordResetEmail: true,
   findRecordByClientRequestId: true,
+  updateProfile: true,
   listEmailTemplates: true,
   saveEmailTemplate: true,
   sendTestEmail: true
@@ -707,16 +708,6 @@ function doPost(e) {
       requireBridgeAdmin_(actor, runtime);
       const repairRes = bridgeRepairAllSheets_(actor, payload || {}, runtime, ss);
       return bridgeJsonResponse_({ ok: true, data: repairRes });
-    }
-
-    if (action === 'sendTestEmail') {
-      requireBridgeAdmin_(actor, runtime);
-      const mailRes = sendTemplatedNotification_('NOTIFICATION_TEST', actor, {
-        reimbursementId: 'TEST-' + Date.now(),
-        status: 'TEST',
-        portalUrl: 'https://websnapnpay.vercel.app/'
-      }, runtime, ss);
-      return bridgeJsonResponse_({ ok: true, data: mailRes });
     }
 
     if (action === 'resolveNotes') {
