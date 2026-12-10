@@ -2,8 +2,8 @@
 
 ## 1. Current Vercel Project Classification
 
-- The repository's existing Vercel project (`dreamssync/backend` -> `https://snapnpaygodreams.vercel.app`) has `"rootDirectory": "backend"` and deploys **ONLY** the Node.js HTTP API (`backend/src/app.ts`), NOT the web frontend.
-- Do NOT mix frontend build settings into that backend Vercel project.
+- `dreamssync/web` (`https://websnapnpay.vercel.app/`) serves **both** the React/Vite static frontend (`web/dist`) and the Serverless Node API (`/api/*`, `/health`, `/admin/health` via `web/api/index.mjs`, bundled from `backend/src/app.ts`) using `Root Directory = web`.
+- The retired backend-only `snapnpaygodreams` project has been removed so all Web & API traffic consolidates cleanly onto `websnapnpay.vercel.app` + Cloudflare Workers Assets (`https://snapnpay-web.vishwajeetsrk.workers.dev/`).
 
 ## 2. Web Frontend Deployment (Free-First Organizational Recommendation)
 
@@ -16,24 +16,22 @@ npm --prefix web run build
 npx --prefix web wrangler deploy
 ```
 
-### Option B: Separate Vercel Project for Web
+### Option B: Vercel Full-Stack Web + API (`dreamssync/web`)
 
-- Create a second Vercel project pointed to the same GitHub repository with:
-  - **Root Directory:** `web`
-  - **Build Command:** `npm run build`
+- Deployed directly from `Root Directory = web`:
+  - **Build Command:** `npm run build` (plus `npm --prefix web run build:api` bundles `backend/src/app.ts` into `web/api/index.mjs`)
   - **Output Directory:** `dist`
-  - **Environment Variables:** `VITE_API_URL=https://snapnpaygodreams.vercel.app`, `VITE_FIREBASE_*`
+  - **Rewrites:** `web/vercel.json` routes `/api/(.*)`, `/health`, and `/admin/health` to `/api/index`
+  - **Environment Variables:** `VITE_API_URL=https://websnapnpay.vercel.app`, `VITE_FIREBASE_*`, plus backend server env vars (`JWT_SECRET`, `BRIDGE_SHARED_SECRET`, `APPS_SCRIPT_BRIDGE_URL`, `ALLOWED_DOMAINS`, `CORS_ALLOWED_ORIGINS`, `DB_DRIVER=apps_script`, `GOOGLE_CLIENT_ID`, `FIREBASE_*`)
 
-## 3. Backend API Deployment (`backend/`)
+## 3. Verifying Production API Health
 
 ```bash
-# Redeploy backend Vercel project cleanly
-npx vercel redeploy <latest-deployment-url> --token $VERCEL_TOKEN
-# Verify production deep health check:
-curl https://snapnpaygodreams.vercel.app/health?deep=1
+# Verify production API health endpoint on websnapnpay.vercel.app:
+curl https://websnapnpay.vercel.app/health
 ```
 
-Ensure backend `CORS_ALLOWED_ORIGINS` includes your deployed Web SPA URL (e.g. `https://snapnpay-web.pages.dev`).
+Ensure `CORS_ALLOWED_ORIGINS` includes both `https://snapnpay-web.vishwajeetsrk.workers.dev` and `https://websnapnpay.vercel.app`.
 
 ## 4. Google Apps Script Integration Layer (`app/` + `apps-script/`)
 

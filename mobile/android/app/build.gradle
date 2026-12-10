@@ -11,7 +11,7 @@ react {
     codegenDir = new File(["node", "--print", "require.resolve('@react-native/codegen/package.json', { paths: [require.resolve('react-native/package.json')] })"].execute(null, rootDir).text.trim()).getParentFile().getAbsoluteFile()
     entryFile = file("../../index.js")
     bundleConfig = file("../../metro.config.cjs")
-    extraPackagerArgs = ["--config", "${projectRoot}/metro.config.cjs"]
+    extraPackagerArgs = ["--config", "${projectRoot}/metro.config.cjs", "--reset-cache"]
 
     autolinkLibrariesWithApp()
 }
@@ -29,8 +29,8 @@ android {
         applicationId 'org.godreams.snapnpay'
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 2
-        versionName "2.0.0"
+        versionCode 3
+        versionName "2.0.1"
         vectorDrawables.useSupportLibrary = true
     }
 

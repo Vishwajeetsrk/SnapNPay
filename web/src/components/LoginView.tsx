@@ -1,7 +1,8 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { Eye, EyeOff, KeyRound, LogIn } from 'lucide-react';
 import { setWebToken, webApi } from '../api';
 import {
+  consumeWebGoogleRedirectResult,
   resendWebVerification,
   sendWebPasswordReset,
   signInWebEmailPassword,
@@ -18,6 +19,27 @@ export function LoginView({ onSuccess }: { onSuccess: () => void }) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+
+  useEffect(() => {
+    let active = true;
+    consumeWebGoogleRedirectResult()
+      .then(async (res) => {
+        if (!res || !active) return;
+        setLoading(true);
+        const loginRes = await webApi.login({ firebaseIdToken: res.firebaseIdToken });
+        setWebToken(loginRes.token);
+        onSuccess();
+      })
+      .catch((err) => {
+        if (active) setError(err instanceof Error ? err.message : 'Google sign-in redirect failed.');
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [onSuccess]);
 
   async function handleEmailSubmit(e: FormEvent) {
     e.preventDefault();
@@ -49,8 +71,9 @@ export function LoginView({ onSuccess }: { onSuccess: () => void }) {
     setNotice('');
     setLoading(true);
     try {
-      const { firebaseIdToken } = await signInWebGoogle();
-      const res = await webApi.login({ firebaseIdToken });
+      const gRes = await signInWebGoogle();
+      if (!gRes) return;
+      const res = await webApi.login({ firebaseIdToken: gRes.firebaseIdToken });
       setWebToken(res.token);
       onSuccess();
     } catch (err) {

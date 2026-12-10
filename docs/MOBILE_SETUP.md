@@ -14,7 +14,7 @@
 3. Create `mobile/.env` from `mobile/.env.example`:
    ```env
    SNAPNPAY_ENVIRONMENT=PRODUCTION
-   SNAPNPAY_API_URL=https://snapnpaygodreams.vercel.app
+   SNAPNPAY_API_URL=https://websnapnpay.vercel.app
    SNAPNPAY_GOOGLE_WEB_CLIENT_ID=<web-client-id>.apps.googleusercontent.com
    SNAPNPAY_GOOGLE_IOS_CLIENT_ID=<ios-client-id>.apps.googleusercontent.com
    ```

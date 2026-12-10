@@ -80,7 +80,7 @@ export function resolveWebApiBaseUrl(rawUrl = import.meta.env.VITE_API_URL || ''
   if (host === 'localhost' || host === '127.0.0.1') {
     return 'http://localhost:4000';
   }
-  return 'https://snapnpaygodreams.vercel.app';
+  return 'https://websnapnpay.vercel.app';
 }
 
 export const WEB_API_BASE_URL = resolveWebApiBaseUrl();
@@ -122,11 +122,17 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   if (token) headers.Authorization = `Bearer ${token}`;
 
   const res = await fetch(`${WEB_API_BASE_URL}${path}`, { ...init, headers });
-  const json = (await res.json()) as { ok?: boolean; errorCode?: string; message?: string } & T;
+  const rawText = await res.text();
+  let json: ({ ok?: boolean; errorCode?: string; message?: string } & Partial<T>) = {};
+  try {
+    json = rawText ? (JSON.parse(rawText) as { ok?: boolean; errorCode?: string; message?: string } & T) : {};
+  } catch {
+    throw new WebApiError(res.status || 502, 'SNP-WEB-API', `Server returned status ${res.status}. Please retry.`);
+  }
   if (!res.ok || json.ok === false) {
     throw new WebApiError(res.status, json.errorCode || 'SNP-WEB-API', json.message || 'Request failed.');
   }
-  return json;
+  return json as T;
 }
 
 export const webApi = {

@@ -27,7 +27,7 @@
 | `backend/.vercel/project.json` | Project `dreamssync/backend`, `rootDirectory: "backend"`, `framework: "node"`, `nodeVersion: "26.x"`. |
 | `backend/package.json` | `"snapnpay-backend"` (`"build": "tsc --noEmit"`). |
 
-**Conclusion:** The current Vercel project (`https://snapnpaygodreams.vercel.app`) deploys **only the Node backend API** (`backend/src/app.ts`) in `bom1`. No independent Web frontend is currently deployed on Vercel or Cloudflare Pages. Note also Vercel Hobby terms prohibit commercial/non-personal org usage unless upgraded or hosted on an organization-permitted plan / Cloudflare Workers + Pages.
+**Historical Pre-Migration Note:** Initially, a backend-only Vercel project (`snapnpaygodreams.vercel.app`) deployed `backend/src/app.ts` in `bom1`. That legacy project has now been retired in favor of consolidating **both** the React/Vite Web UI (`web/dist`) and Serverless Node API (`web/api/index.mjs`) onto `dreamssync/web` (`https://websnapnpay.vercel.app`) alongside Cloudflare Workers Static Assets (`https://snapnpay-web.vishwajeetsrk.workers.dev`).
 
 ---
 
@@ -74,7 +74,7 @@
 ### CURRENT
 - **Mobile (`mobile/`)**: Expo SDK 52 (`expo-router`, `expo-dev-client`, CNG `prebuild`) + AsyncStorage offline queue + `expo-secure-store` + `@react-native-google-signin/google-signin` (OIDC token exchanged for custom 24h HS256 JWT) + dev diagnostic route.
 - **Web (`web/Index.html`)**: Monolithic Google Apps Script `HtmlService` SPA bound to `google.script.run` and Google Account cookies (`Session.getActiveUser()`). **Not** hosted on Vercel or Cloudflare.
-- **Backend API (`backend/`)**: Node 26 HTTP/TypeScript server on Vercel (`bom1`, `snapnpaygodreams.vercel.app`) with custom JWT (`HS256`), memory stubs for PG/Workspace, and HMAC bridge client (`appsScriptBridgeRepository.ts`).
+- **Backend API (`backend/` + `web/api/index.mjs`)**: Node 26 HTTP/TypeScript server on Vercel (`bom1`, `websnapnpay.vercel.app`) with custom JWT (`HS256`), Firebase/Google token verification, and HMAC bridge client (`appsScriptBridgeRepository.ts`).
 - **Workspace Core (`app/*.gs`, `apps-script/bridge.gs`)**: Apps Script services managing `SnapNPay_Users`, `SnapNPay_Registry`, `SnapNPay_Audit`, `SnapNPay_Notes`, `SnapNPay_Lists`, `SnapNPay_Config`, Sheets, Drive, Gmail, and Gemini/OCR.space OCR.
 
 ### TARGET

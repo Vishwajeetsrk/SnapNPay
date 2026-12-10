@@ -63,8 +63,8 @@ test('Environment URL guardrails block port 8081, block LAN/HTTP in PRODUCTION, 
   assert.throws(() => validateApiEndpointUrl('http://192.168.50.10:4000', 'PRODUCTION'), /HTTPS/);
   assert.throws(() => validateApiEndpointUrl('https://192.168.50.10', 'PRODUCTION'), /local or LAN/);
   assert.equal(
-    validateApiEndpointUrl('https://snapnpaygodreams.vercel.app/', 'PRODUCTION'),
-    'https://snapnpaygodreams.vercel.app'
+    validateApiEndpointUrl('https://websnapnpay.vercel.app/', 'PRODUCTION'),
+    'https://websnapnpay.vercel.app'
   );
 
   const masked = redactHeadersForDevLog({
@@ -76,7 +76,7 @@ test('Environment URL guardrails block port 8081, block LAN/HTTP in PRODUCTION, 
   assert.equal(masked.Cookie, '[REDACTED]');
   assert.equal(masked['Content-Type'], 'application/json');
 
-  const prodFail = formatNetworkFailureMessage('https://snapnpaygodreams.vercel.app', 'PRODUCTION');
+  const prodFail = formatNetworkFailureMessage('https://websnapnpay.vercel.app', 'PRODUCTION');
   assert.doesNotMatch(prodFail.message, /vercel\.app|192\.168|8081|4000/);
   const devFail = formatNetworkFailureMessage('http://192.168.50.10:4000', 'DEV');
   assert.equal(devFail.errorCode, 'SNP-DEV-NET-001');

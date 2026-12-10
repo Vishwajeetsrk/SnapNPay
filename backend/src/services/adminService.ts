@@ -37,7 +37,7 @@ export class AdminService {
 
   async listUsers(actor: UserRecord): Promise<UserRecord[]> {
     requireRole(actor, ['ADMIN', 'FINANCE']);
-    return this.repo.listUsers();
+    return this.repo.listUsers(actor.email);
   }
 
   async saveUser(actor: UserRecord, payload: Record<string, unknown>): Promise<UserRecord> {
@@ -100,7 +100,7 @@ export class AdminService {
     const value = String(payload.value || '').trim();
     if (!field || !value) throw new ValidationError('Field and Value are required.');
     const now = new Date().toISOString();
-    const list = await this.repo.listDropdowns(true);
+    const list = await this.repo.listDropdowns(true, actor.email);
     const maxOrder = list.reduce((m, x) => Math.max(m, x.sortOrder), 0);
 
     const opt = await this.repo.upsertDropdown({
@@ -116,7 +116,7 @@ export class AdminService {
       usageCount: 0,
       createdAt: now,
       updatedAt: now,
-    });
+    }, actor.email);
     try {
       await this.repo.appendAudit({
         logId: newUuid(),
@@ -136,7 +136,7 @@ export class AdminService {
 
   async editDropdownOption(actor: UserRecord, id: string, patch: Record<string, unknown>): Promise<DropdownOption> {
     requireRole(actor, ['ADMIN', 'FINANCE']);
-    const all = await this.repo.listDropdowns(true);
+    const all = await this.repo.listDropdowns(true, actor.email);
     const cur = all.find((x) => x.id === id);
     if (!cur) throw new ValidationError('Dropdown option not found.');
     const nextVal = patch.value !== undefined ? String(patch.value).trim() : cur.value;
@@ -150,19 +150,19 @@ export class AdminService {
       active: patch.active !== undefined ? parseBoolInput(patch.active, cur.active) : cur.active,
       sortOrder: patch.sortOrder !== undefined ? Number(patch.sortOrder) : cur.sortOrder,
       notes: patch.notes !== undefined ? String(patch.notes) : cur.notes,
-    });
+    }, actor.email);
     return updated!;
   }
 
   async deleteDropdownOption(actor: UserRecord, id: string): Promise<boolean> {
     requireRole(actor, ['ADMIN']);
-    const all = await this.repo.listDropdowns(true);
+    const all = await this.repo.listDropdowns(true, actor.email);
     const cur = all.find((x) => x.id === id);
     if (!cur) throw new ValidationError('Dropdown option not found.');
     if (cur.usageCount > 0 || cur.isSystemOption) {
       throw new ValidationError('Cannot delete used or system option. Disable it instead.');
     }
-    return this.repo.deleteDropdown(id);
+    return this.repo.deleteDropdown(id, actor.email);
   }
 
   async reorderDropdownOption(actor: UserRecord, id: string, direction: 'UP' | 'DOWN'): Promise<boolean> {
@@ -170,12 +170,12 @@ export class AdminService {
     if (direction !== 'UP' && direction !== 'DOWN') {
       throw new ValidationError('Direction must be UP or DOWN.');
     }
-    return this.repo.reorderDropdown(id, direction);
+    return this.repo.reorderDropdown(id, direction, actor.email);
   }
 
   async exportDropdowns(actor: UserRecord, format: 'CSV' | 'JSON') {
     requireRole(actor, ['ADMIN', 'FINANCE']);
-    const rows = await this.repo.listDropdowns(true);
+    const rows = await this.repo.listDropdowns(true, actor.email);
     if (format === 'JSON') {
       return { format: 'JSON', content: JSON.stringify({ count: rows.length, lists: rows }, null, 2) };
     }
@@ -188,7 +188,7 @@ export class AdminService {
 
   async listAudits(actor: UserRecord, page = 1, pageSize = 20, query = '') {
     requireRole(actor, ['ADMIN', 'FINANCE']);
-    return this.repo.listAudits(page, pageSize, query);
+    return this.repo.listAudits(page, pageSize, query, actor.email);
   }
 
   async updateBranding(actor: UserRecord, patch: Record<string, unknown>): Promise<OrganizationBranding> {
@@ -249,7 +249,7 @@ export class AdminService {
       if (c && !/^#[0-9a-fA-F]{6}$/.test(c)) throw new ValidationError('Secondary Color must be a 6-digit HEX color.');
       nextPatch.secondaryColor = sanitizeHexColor(c, '#245F30');
     }
-    const saved = await this.repo.updateBranding(nextPatch);
+    const saved = await this.repo.updateBranding(nextPatch, actor.email);
     try {
       await this.repo.appendAudit({
         logId: newUuid(),
@@ -269,13 +269,13 @@ export class AdminService {
 
   async getHealthReport(actor: UserRecord) {
     requireRole(actor, ['ADMIN', 'FINANCE']);
-    const bridgeCapable = this.repo as unknown as { checkBridgeHealth?: () => Promise<Record<string, unknown>> };
+    const bridgeCapable = this.repo as unknown as { checkBridgeHealth?: (actorEmail?: string) => Promise<Record<string, unknown>> };
     if (typeof bridgeCapable.checkBridgeHealth === 'function') {
-      return bridgeCapable.checkBridgeHealth();
+      return bridgeCapable.checkBridgeHealth(actor.email);
     }
-    const branding = await this.repo.getBranding();
-    const users = await this.repo.listUsers();
-    const lists = await this.repo.listDropdowns(false);
+    const branding = await this.repo.getBranding(actor.email);
+    const users = await this.repo.listUsers(actor.email);
+    const lists = await this.repo.listDropdowns(false, actor.email);
     const records = await this.repo.listRecords({ page: 1, pageSize: 100 });
     return {
       status: 'PASS',

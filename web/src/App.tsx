@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Bell, Home, PlusCircle, Receipt, ShieldCheck, User } from 'lucide-react';
 import {
+  WebApiError,
   getWebToken,
   setWebToken,
   webApi,
@@ -30,18 +31,24 @@ export function App() {
   const [configVersion, setConfigVersion] = useState<string>('');
   const [tab, setTab] = useState<ActiveTab>('HOME');
   const [loading, setLoading] = useState(false);
+  const [bootError, setBootError] = useState('');
 
   const loadBootstrap = useCallback(async () => {
     setLoading(true);
+    setBootError('');
     try {
       const boot = await webApi.getBootstrap();
       setUser(boot.user);
       setBranding(boot.branding);
       setLists(boot.lists);
       setConfigVersion(boot.branding.configVersion || '');
-    } catch {
-      setWebToken(null);
-      setHasToken(false);
+    } catch (err) {
+      if (err instanceof WebApiError && (err.status === 401 || err.status === 403)) {
+        setWebToken(null);
+        setHasToken(false);
+      } else {
+        setBootError(err instanceof Error ? err.message : 'Unable to connect to SnapNPay API. Please retry.');
+      }
     } finally {
       setLoading(false);
     }
@@ -109,7 +116,29 @@ export function App() {
     );
   }
 
-  if (!user || !branding) return null;
+  if (!user || !branding) {
+    return (
+      <div className="auth-center">
+        <div className="card" style={{ textAlign: 'center', maxWidth: 420, width: '100%' }}>
+          <div className="brand-logo-box" style={{ margin: '0 auto 12px' }}>
+            <GuardiansUmbrellaSvg size={28} />
+          </div>
+          <h2 className="font-display">Unable to Load Workspace</h2>
+          <p className="muted" style={{ marginBottom: 16 }}>
+            {bootError || 'SnapNPay could not load your profile and organization rules.'}
+          </p>
+          <div style={{ display: 'flex', gap: 10, justifyContent: 'center', flexWrap: 'wrap' }}>
+            <button type="button" className="btn btn-primary" onClick={() => void loadBootstrap()}>
+              Retry Connection
+            </button>
+            <button type="button" className="btn btn-secondary" onClick={() => void handleSignOut()}>
+              Sign Out
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   const isPrivileged = user.role === 'ADMIN' || user.role === 'FINANCE' || user.role === 'MANAGER';
 

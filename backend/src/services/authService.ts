@@ -124,7 +124,7 @@ export class AuthService {
 
     let user = await this.repo.findUserByEmail(email);
     if (!user || !user.active) {
-      throw new AuthError(403, 'SNP-AUTH-004', 'User account is missing or inactive.');
+      throw new AuthError(403, 'SNP-AUTH-004', 'Access Denied: Only users created and authorized by Admin can access SnapNPay.');
     }
     if (avatarPicture && avatarPicture !== user.avatarUrl) {
       try {

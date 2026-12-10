@@ -1,11 +1,13 @@
 import { initializeApp, getApps, type FirebaseApp } from 'firebase/app';
 import {
   getAuth,
+  getRedirectResult,
   GoogleAuthProvider,
   sendEmailVerification,
   sendPasswordResetEmail,
   signInWithEmailAndPassword,
   signInWithPopup,
+  signInWithRedirect,
   signOut,
   type Auth,
 } from 'firebase/auth';
@@ -45,12 +47,30 @@ export async function signInWebEmailPassword(email: string, password: string): P
   return { firebaseIdToken, emailVerified: cred.user.emailVerified };
 }
 
-export async function signInWebGoogle(): Promise<{ firebaseIdToken: string }> {
+export async function signInWebGoogle(): Promise<{ firebaseIdToken: string } | null> {
   const auth = getFirebaseAuthInstance();
   const provider = new GoogleAuthProvider();
   provider.setCustomParameters({ prompt: 'select_account' });
-  const cred = await signInWithPopup(auth, provider);
-  const firebaseIdToken = await cred.user.getIdToken(true);
+  try {
+    const cred = await signInWithPopup(auth, provider);
+    const firebaseIdToken = await cred.user.getIdToken(true);
+    return { firebaseIdToken };
+  } catch (err) {
+    const code = (err as { code?: string })?.code || '';
+    if (code === 'auth/popup-blocked') {
+      await signInWithRedirect(auth, provider);
+      return null;
+    }
+    throw err;
+  }
+}
+
+export async function consumeWebGoogleRedirectResult(): Promise<{ firebaseIdToken: string } | null> {
+  if (!isFirebaseWebConfigured()) return null;
+  const auth = getFirebaseAuthInstance();
+  const result = await getRedirectResult(auth);
+  if (!result?.user) return null;
+  const firebaseIdToken = await result.user.getIdToken(true);
   return { firebaseIdToken };
 }
 

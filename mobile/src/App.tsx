@@ -20,26 +20,39 @@ const queryClient = new QueryClient({
 
 interface BoundaryState {
   hasError: boolean;
+  error: Error | null;
 }
 
 class AppErrorBoundary extends React.Component<{ children: React.ReactNode }, BoundaryState> {
-  state: BoundaryState = { hasError: false };
+  state: BoundaryState = { hasError: false, error: null };
 
-  static getDerivedStateFromError(): BoundaryState {
-    return { hasError: true };
+  static getDerivedStateFromError(error: Error): BoundaryState {
+    return { hasError: true, error };
   }
+
+  componentDidCatch(error: Error, errorInfo: React.ErrorInfo) {
+    console.error('[AppErrorBoundary Caught Error]', error, errorInfo);
+  }
+
+  handleReset = () => {
+    try {
+      queryClient.clear();
+    } catch {
+      // Ignore
+    }
+    this.setState({ hasError: false, error: null });
+  };
 
   render() {
     if (this.state.hasError) {
+      const msg = this.state.error?.message || String(this.state.error || 'SnapNPay display interruption.');
       return (
         <View style={errStyles.root}>
           <SnapNPayLogo size={64} />
-          <Text style={errStyles.title}>Temporary Display Issue</Text>
-          <Text style={errStyles.body}>
-            SnapNPay encountered an unexpected display interruption. Tap reload to continue.
-          </Text>
+          <Text style={errStyles.title}>Notice</Text>
+          <Text style={errStyles.body}>{msg}</Text>
           <View style={{ width: '100%', maxWidth: 260, marginTop: 16 }}>
-            <PrimaryButton label="Reload App" iconName="refresh-outline" onPress={() => this.setState({ hasError: false })} />
+            <PrimaryButton label="Reload App" iconName="refresh-outline" onPress={this.handleReset} />
           </View>
         </View>
       );
@@ -69,5 +82,5 @@ const errStyles = StyleSheet.create({
     padding: 24,
   },
   title: { fontSize: 20, fontWeight: '800', color: T.deepGreen, marginTop: 14 },
-  body: { fontSize: 14, color: T.muted, textAlign: 'center', marginTop: 8, lineHeight: 20 },
+  body: { fontSize: 13.5, color: T.muted, textAlign: 'center', marginTop: 8, lineHeight: 20 },
 });

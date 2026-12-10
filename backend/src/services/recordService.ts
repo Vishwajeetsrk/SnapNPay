@@ -61,7 +61,7 @@ export class RecordService {
       }
     }
 
-    const activeDropdowns = await this.repo.listDropdowns(false);
+    const activeDropdowns = await this.repo.listDropdowns(false, user.email);
     const activeMap = new Map<string, Set<string>>();
     for (const opt of activeDropdowns) {
       const k = opt.field.toLowerCase();
@@ -69,7 +69,7 @@ export class RecordService {
       activeMap.get(k)!.add(opt.value.toLowerCase());
     }
 
-    const branding = await this.repo.getBranding();
+    const branding = await this.repo.getBranding(user.email);
     const valid = validateExpensePayload(rawInput, activeMap, branding);
 
     const gpayUrl = String(rawInput.gpayUrl || '').trim();

@@ -92,6 +92,12 @@ export async function signInWithGoogleViaFirebase(
       if (err.code === statusCodes.PLAY_SERVICES_NOT_AVAILABLE) {
         throw new NativeOAuthError('SNP-OAUTH-002', 'Google Play Services unavailable on this device.');
       }
+      if (String(err.code) === '10' || /DEVELOPER_ERROR/i.test(String(err.message || ''))) {
+        throw new NativeOAuthError(
+          'SNP-OAUTH-002',
+          'Google Sign-In SHA-1 fingerprint is not registered for org.godreams.snapnpay in Firebase Console.'
+        );
+      }
       throw new NativeOAuthError('SNP-OAUTH-002', err.message || `Google OAuth error (${err.code}).`);
     }
     throw new NativeOAuthError('SNP-OAUTH-002', err instanceof Error ? err.message : 'Google Sign-In failed.');

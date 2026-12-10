@@ -63,9 +63,6 @@ export function validateProductionEnv(env: BackendEnv): void {
     if (isPlaceholderValue(env.appsScriptBridgeUrl) || !env.appsScriptBridgeUrl.startsWith('https://')) {
       errors.push('APPS_SCRIPT_BRIDGE_URL must be a valid https:// deployment URL when DB_DRIVER=apps_script in PRODUCTION.');
     }
-    if (isPlaceholderValue(env.bridgeServiceActorEmail)) {
-      errors.push('BRIDGE_SERVICE_ACTOR_EMAIL must reference an active SnapNPay admin account when DB_DRIVER=apps_script in PRODUCTION.');
-    }
   }
   if (env.dbDriver === 'postgres' && isPlaceholderValue(env.databaseUrl)) {
     errors.push('DATABASE_URL must be configured when DB_DRIVER=postgres in PRODUCTION.');
@@ -111,7 +108,7 @@ export function loadEnv(): BackendEnv {
     bridgeServiceActorEmail: (process.env.BRIDGE_SERVICE_ACTOR_EMAIL || '').trim().toLowerCase(),
     corsAllowedOrigins: (process.env.CORS_ALLOWED_ORIGINS || '')
       .split(',')
-      .map((o) => o.trim())
+      .map((o) => o.trim().replace(/\/+$/, ''))
       .filter(Boolean),
     firebaseProjectId: (process.env.FIREBASE_PROJECT_ID || 'snapnpay-30e78').trim(),
     firebaseClientEmail: (process.env.FIREBASE_CLIENT_EMAIL || '').trim(),

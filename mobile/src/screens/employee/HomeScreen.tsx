@@ -101,6 +101,22 @@ export function HomeScreen() {
         />
       }
     >
+      {boot.isError || dash.isError ? (
+        <Card title="Connection Issue">
+          <Text style={styles.meta}>
+            {(boot.error as Error)?.message || (dash.error as Error)?.message || 'Unable to sync latest data.'}
+          </Text>
+          <View style={{ marginTop: 10 }}>
+            <PrimaryButton
+              label="Retry Sync"
+              iconName="refresh-outline"
+              variant="secondary"
+              onPress={() => void Promise.all([boot.refetch(), dash.refetch(), reports.refetch()])}
+            />
+          </View>
+        </Card>
+      ) : null}
+
       {boot.isLoading && !boot.data ? (
         <SkeletonCard rows={3} />
       ) : (

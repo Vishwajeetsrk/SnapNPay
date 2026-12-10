@@ -65,6 +65,38 @@ flowchart LR
 
 ---
 
+## Live Applications & Complete Tech Stack
+
+### Deployed Endpoints
+- **Web App + Serverless REST API (Vercel `dreamssync/web`):** `https://websnapnpay.vercel.app/` (hosts both `web/dist` UI and `/api/*` via `web/api/index.mjs`)
+- **Web App (Cloudflare Workers Assets):** `https://snapnpay-web.vishwajeetsrk.workers.dev/` (calls `https://websnapnpay.vercel.app/api/*`)
+
+### Authentication & Identity (Firebase + Google)
+SnapNPay uses **both Firebase Authentication and Google OAuth 2.0 together**:
+1. **Sign-In:** Users sign in with **Email + Password** (or **Continue with Google**) via **Firebase Authentication** (and Google Play Services / Google OAuth 2.0 client IDs).
+2. **Backend Verification:** Clients send the signed **Firebase ID Token** (`RS256`) or **Google ID Token** to `POST /api/auth/login`. The backend verifies the signature, issuer, expiry, email verification, and domain allowlist, then checks `SnapNPay_Users` (`Active = TRUE`, assigned `Role`).
+3. **Session Security:** The backend issues an HS256 **SnapNPay JWT** stored inside Android Keystore / iOS Keychain (`react-native-keychain`) on mobile and `sessionStorage` on the web.
+
+### Database & Storage Architecture
+| Data Type | Storage Technology | Access Pattern |
+| :--- | :--- | :--- |
+| **Financial Records, Users, Lists, Audit, Rules** | **Google Sheets** (`SnapNPay_Users`, `SnapNPay_Registry`, `SnapNPay_Audit`, `SnapNPay_Lists`, `SnapNPay_Config`, employee tabs) | Server-side only via HMAC-SHA256 Apps Script Bridge (`LockService` + read-back verification) |
+| **Receipts & Payment Proofs** | **Google Drive** (per-employee folders) | Backend magic-byte/size validation → Bridge upload → canonical URL verification |
+| **Mobile Offline Drafts & Sync Queue** | **On-Device SQLite** (`react-native-sqlite-storage`) | Stores 13-stage drafts, pending receipts/payloads, and cached bootstrap config offline; auto-syncs via `NetInfo` |
+| **Mobile Session Tokens** | **Android Keystore / iOS Keychain** (`react-native-keychain`) | Hardware-backed credential storage (`allowBackup=false`) |
+| **Web Draft Cache** | Browser `localStorage` & `sessionStorage` | Autosaves draft expenses and holds session JWT in tab memory |
+
+### Full Technology Stack
+| Layer | Stack |
+| :--- | :--- |
+| **Android & iOS Mobile** | Bare React Native `0.76.9`, TypeScript `5.6`, React Navigation (`@react-navigation/native`, `native-stack`, `bottom-tabs`), TanStack Query `v5`, Zod, `react-native-vector-icons`, `react-native-svg`, `react-native-image-crop-picker` (camera/crop/rotate/compress), `@react-native-documents/picker`, `react-native-fs` |
+| **Firebase Mobile SDKs** | `@react-native-firebase/app`, `@react-native-firebase/auth`, `@react-native-firebase/messaging` (FCM), `@react-native-google-signin/google-signin` |
+| **Web Application (`web/`)** | React `18`, TypeScript `5.7`, Vite `6`, Firebase Web SDK `v11`, Zod, `lucide-react`, deployed to **Cloudflare Workers Static Assets** & **Vercel** |
+| **Backend API (`backend/`)** | Node.js `26.x` HTTP server (TypeScript), `firebase-admin` SDK + Google public x509 verification, Zod validation, per-IP rate limiting, HMAC-SHA256 bridge client |
+| **Google Workspace Layer** | Google Apps Script V8 (`app/*.gs`, `apps-script/bridge.gs`), SpreadsheetApp zero-overwrite writer, DriveApp, GmailService HTML email templates, optional Gemini / OCR.space async extraction |
+
+---
+
 ## How to Run Each Platform
 
 ### 1. Run Backend API (`backend/`)
@@ -129,16 +161,13 @@ cd mobile/ios && pod install
 xcodebuild -workspace SnapNPay.xcworkspace -scheme SnapNPay -configuration Release -archivePath build/SnapNPay.xcarchive archive
 ```
 
-### Deploy Backend (`backend/`)
-- **Vercel:** Existing Vercel project deploys **only** `backend/` (`rootDirectory: "backend"`). Configure all secrets (`JWT_SECRET`, `BRIDGE_SHARED_SECRET`, `FIREBASE_*`, `APPS_SCRIPT_BRIDGE_URL`, `BRIDGE_SERVICE_ACTOR_EMAIL`) in Vercel Environment Variables.
-
-### Deploy Standalone Web App (`web/`)
-- **Cloudflare Pages / Workers Assets (Recommended Free Organizational Tier):**
-  ```bash
+### Deploy Standalone Web App + API (`web/`)
+- **Vercel (`dreamssync/web` -> `https://websnapnpay.vercel.app/`):** Uses `rootDirectory: "web"` to deploy **both** `web/dist` (Vite React SPA) and `/api/*` (`web/api/index.mjs`, bundled from `backend/src/app.ts` via `npm --prefix web run build:api`). Configure secrets (`JWT_SECRET`, `BRIDGE_SHARED_SECRET`, `FIREBASE_*`, `APPS_SCRIPT_BRIDGE_URL`, `GOOGLE_CLIENT_ID`, `CORS_ALLOWED_ORIGINS`) and `VITE_*` public variables in Vercel Environment Variables.
+- **Cloudflare Workers Static Assets (`https://snapnpay-web.vishwajeetsrk.workers.dev/`):**
+  ```powershell
   npm --prefix web run build
-  npx --prefix web wrangler deploy
+  cd web; npx wrangler deploy
   ```
-- **Or Separate Vercel Web Project:** Connect `web/` as Root Directory with Build Command `npm run build` and Output Directory `dist`.
 
 ---
 

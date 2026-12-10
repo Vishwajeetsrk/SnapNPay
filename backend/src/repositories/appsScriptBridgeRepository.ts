@@ -240,11 +240,13 @@ export class AppsScriptBridgeRepository extends MemoryRepository {
     }
   }
 
-  private getServiceActor(): string {
-    if (!this.serviceActorEmail) {
+  private getServiceActor(fallbackEmail?: string): string {
+    const cleanFallback = String(fallbackEmail || '').trim().toLowerCase();
+    const resolved = this.serviceActorEmail || cleanFallback;
+    if (!resolved) {
       throw new BridgeError(503, 'SNP-BRIDGE-ACTOR', 'BRIDGE_SERVICE_ACTOR_EMAIL is required.');
     }
-    return this.serviceActorEmail;
+    return resolved;
   }
 
   override async findUserByEmail(email: string): Promise<UserRecord | null> {
@@ -286,9 +288,9 @@ export class AppsScriptBridgeRepository extends MemoryRepository {
     return users.find((u) => u.userId === clean) || null;
   }
 
-  override async listUsers(): Promise<UserRecord[]> {
+  override async listUsers(actorEmail?: string): Promise<UserRecord[]> {
     if (this.usersCache && this.usersCache.expiresAt > Date.now()) return this.usersCache.users;
-    const raw = await this.callBridge<Record<string, unknown>[]>('listUsers', {}, this.getServiceActor());
+    const raw = await this.callBridge<Record<string, unknown>[]>('listUsers', {}, this.getServiceActor(actorEmail));
     const users = (raw || []).map((u) => this.mapBridgeUser(u)).filter((u) => u.email);
     this.usersCache = { users, expiresAt: Date.now() + USER_CACHE_TTL_MS };
     for (const user of users) {
@@ -394,12 +396,30 @@ export class AppsScriptBridgeRepository extends MemoryRepository {
     return this.callBridge<{ ok: boolean; resolvedCount: number }>('resolveNotes', options, actorEmail);
   }
 
-  async getConfigVersion(): Promise<{ version: string; appVersion?: string; maintenanceMode?: boolean }> {
+  async getConfigVersion(actorEmail?: string): Promise<{ version: string; appVersion?: string; maintenanceMode?: boolean }> {
     return this.callBridge<{ version: string; appVersion?: string; maintenanceMode?: boolean }>(
       'getConfigVersion',
       {},
-      this.getServiceActor()
+      this.getServiceActor(actorEmail)
     );
+  }
+
+  async getBootstrapForUser(actorEmail: string): Promise<{ user?: UserRecord; branding: OrganizationBranding; lists: DropdownOption[] }> {
+    const boot = await this.callBridge<{
+      user?: Record<string, unknown>;
+      config?: Record<string, unknown>;
+      lists?: Record<string, unknown>[];
+    }>('bootstrap', {}, this.getServiceActor(actorEmail));
+    const branding = this.mapPublicConfigToBranding(boot?.config || {});
+    this.brandingCache = { branding, expiresAt: Date.now() + BRANDING_CACHE_TTL_MS };
+    const lists = (boot?.lists || []).map((x) => this.mapBridgeDropdown(x));
+    this.dropdownCache.set(false, { options: lists, expiresAt: Date.now() + DROPDOWN_CACHE_TTL_MS });
+    const mappedUser = boot?.user ? this.mapBridgeUser(boot.user) : undefined;
+    if (mappedUser) {
+      this.userCache.set(mappedUser.email, { user: mappedUser, expiresAt: Date.now() + USER_CACHE_TTL_MS });
+      this.rememberUser(mappedUser);
+    }
+    return { user: mappedUser, branding, lists };
   }
 
   override async storeDocument(file: UploadedFilePayload): Promise<DocumentRecord> {
@@ -430,101 +450,101 @@ export class AppsScriptBridgeRepository extends MemoryRepository {
     };
   }
 
-  override async listDropdowns(includeInactive = false): Promise<DropdownOption[]> {
+  override async listDropdowns(includeInactive = false, actorEmail?: string): Promise<DropdownOption[]> {
     const cached = this.dropdownCache.get(includeInactive);
     if (cached && cached.expiresAt > Date.now()) return cached.options;
     const raw = await this.callBridge<Record<string, unknown>[]>(
       'listDropdowns',
       { includeInactive },
-      this.getServiceActor()
+      this.getServiceActor(actorEmail)
     );
     const options = (raw || []).map((x) => this.mapBridgeDropdown(x));
     this.dropdownCache.set(includeInactive, { options, expiresAt: Date.now() + DROPDOWN_CACHE_TTL_MS });
     return options;
   }
 
-  override async upsertDropdown(opt: DropdownOption): Promise<DropdownOption> {
+  override async upsertDropdown(opt: DropdownOption, actorEmail?: string): Promise<DropdownOption> {
     const res = await this.callBridge<Record<string, unknown>>(
       'upsertDropdown',
       { item: opt },
-      this.getServiceActor()
+      this.getServiceActor(actorEmail)
     );
     this.dropdownCache.clear();
     this.brandingCache = null;
     return { ...opt, id: String(res.id || opt.id) };
   }
 
-  override async editDropdown(id: string, patch: Partial<DropdownOption>): Promise<DropdownOption | null> {
-    const all = await this.listDropdowns(true);
+  override async editDropdown(id: string, patch: Partial<DropdownOption>, actorEmail?: string): Promise<DropdownOption | null> {
+    const all = await this.listDropdowns(true, actorEmail);
     const found = all.find((x) => x.id === id);
     if (!found) return null;
     const rowNumberMatch = found.id.match(/^ROW-(\d+)$/);
     const rowNumber = rowNumberMatch ? Number(rowNumberMatch[1]) : (all.indexOf(found) + 2);
-    await this.callBridge('editDropdown', { rowNumber, patch }, this.getServiceActor());
+    await this.callBridge('editDropdown', { rowNumber, patch }, this.getServiceActor(actorEmail));
     this.dropdownCache.clear();
     this.brandingCache = null;
     return { ...found, ...patch, updatedAt: new Date().toISOString() };
   }
 
-  override async reorderDropdown(id: string, direction: 'UP' | 'DOWN'): Promise<boolean> {
-    const all = await this.listDropdowns(true);
+  override async reorderDropdown(id: string, direction: 'UP' | 'DOWN', actorEmail?: string): Promise<boolean> {
+    const all = await this.listDropdowns(true, actorEmail);
     const found = all.find((x) => x.id === id);
     if (!found) return false;
     const rowNumberMatch = found.id.match(/^ROW-(\d+)$/);
     const rowNumber = rowNumberMatch ? Number(rowNumberMatch[1]) : (all.indexOf(found) + 2);
-    await this.callBridge('reorderDropdown', { rowNumber, direction }, this.getServiceActor());
+    await this.callBridge('reorderDropdown', { rowNumber, direction }, this.getServiceActor(actorEmail));
     this.dropdownCache.clear();
     this.brandingCache = null;
     return true;
   }
 
-  override async deleteDropdown(id: string): Promise<boolean> {
-    const all = await this.listDropdowns(true);
+  override async deleteDropdown(id: string, actorEmail?: string): Promise<boolean> {
+    const all = await this.listDropdowns(true, actorEmail);
     const found = all.find((x) => x.id === id);
     if (!found) return false;
     const rowNumberMatch = found.id.match(/^ROW-(\d+)$/);
     const rowNumber = rowNumberMatch ? Number(rowNumberMatch[1]) : (all.indexOf(found) + 2);
-    await this.callBridge('deleteDropdown', { rowNumber }, this.getServiceActor());
+    await this.callBridge('deleteDropdown', { rowNumber }, this.getServiceActor(actorEmail));
     this.dropdownCache.clear();
     this.brandingCache = null;
     return true;
   }
 
-  override async getBranding(): Promise<OrganizationBranding> {
+  override async getBranding(actorEmail?: string): Promise<OrganizationBranding> {
     if (this.brandingCache && this.brandingCache.expiresAt > Date.now()) {
       return this.brandingCache.branding;
     }
     const boot = await this.callBridge<{ config?: Record<string, unknown> }>(
       'bootstrap',
       {},
-      this.getServiceActor()
+      this.getServiceActor(actorEmail)
     );
     const branding = this.mapPublicConfigToBranding(boot?.config || {});
     this.brandingCache = { branding, expiresAt: Date.now() + BRANDING_CACHE_TTL_MS };
     return branding;
   }
 
-  override async updateBranding(patch: Partial<OrganizationBranding>): Promise<OrganizationBranding> {
+  override async updateBranding(patch: Partial<OrganizationBranding>, actorEmail?: string): Promise<OrganizationBranding> {
     const cfg = await this.callBridge<Record<string, unknown>>(
       'updateBranding',
       { patch },
-      this.getServiceActor()
+      this.getServiceActor(actorEmail)
     );
     const branding = this.mapPublicConfigToBranding(cfg || {});
     this.brandingCache = { branding, expiresAt: Date.now() + BRANDING_CACHE_TTL_MS };
     return branding;
   }
 
-  override async listAudits(page = 1, pageSize = 20, query = ''): Promise<PaginatedResult<AuditLogRecord>> {
+  override async listAudits(page = 1, pageSize = 20, query = '', actorEmail?: string): Promise<PaginatedResult<AuditLogRecord>> {
     return this.callBridge<PaginatedResult<AuditLogRecord>>(
       'listAudits',
       { filter: { query }, page, pageSize },
-      this.getServiceActor()
+      this.getServiceActor(actorEmail)
     );
   }
 
-  async checkBridgeHealth(): Promise<Record<string, unknown>> {
-    return this.callBridge<Record<string, unknown>>('healthCheck', {}, this.getServiceActor());
+  async checkBridgeHealth(actorEmail?: string): Promise<Record<string, unknown>> {
+    return this.callBridge<Record<string, unknown>>('healthCheck', {}, this.getServiceActor(actorEmail));
   }
 
   async verifyDuplicates(actorEmail: string): Promise<Record<string, unknown>> {
@@ -536,6 +556,6 @@ export class AppsScriptBridgeRepository extends MemoryRepository {
   }
 
   async sendPasswordResetEmail(email: string, name: string, resetUrl: string): Promise<{ ok: boolean }> {
-    return this.callBridge<{ ok: boolean }>('sendPasswordResetEmail', { email, name, resetUrl }, this.getServiceActor());
+    return this.callBridge<{ ok: boolean }>('sendPasswordResetEmail', { email, name, resetUrl }, this.getServiceActor(email));
   }
 }

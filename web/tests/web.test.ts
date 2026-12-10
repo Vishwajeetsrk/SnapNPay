@@ -20,9 +20,9 @@ test('Web API URL resolution enforces HTTPS backend default for production domai
   const clean = (raw: string, host: string) => {
     const trimmed = String(raw || '').trim().replace(/\/+$/, '');
     if (trimmed) return trimmed;
-    return host === 'localhost' ? 'http://localhost:4000' : 'https://snapnpaygodreams.vercel.app';
+    return host === 'localhost' ? 'http://localhost:4000' : 'https://websnapnpay.vercel.app';
   };
-  assert.equal(clean('', 'app.godreams.org'), 'https://snapnpaygodreams.vercel.app');
+  assert.equal(clean('', 'app.godreams.org'), 'https://websnapnpay.vercel.app');
   assert.equal(clean('https://api.example.org/', 'app.godreams.org'), 'https://api.example.org');
   assert.equal(clean('', 'localhost'), 'http://localhost:4000');
 });

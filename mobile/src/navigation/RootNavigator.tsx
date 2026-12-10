@@ -5,8 +5,9 @@ import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import Ionicons from 'react-native-vector-icons/Ionicons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { mobileApi } from '../api/client';
+import { ApiError, mobileApi } from '../api/client';
 import { GuardiansUmbrellaSvg, SnapNPayLogo } from '../components/BrandMark';
+import { PrimaryButton } from '../components/UiComponents';
 import { DEFAULT_MOBILE_THEME as T } from '../constants/theme';
 import {
   AdminAuditScreen,
@@ -155,11 +156,28 @@ export function RootNavigator() {
   const bootQuery = useQuery({
     queryKey: ['bootstrap'],
     queryFn: async () => {
-      const fresh = await mobileApi.getBootstrap();
-      await cacheBootstrapConfig(fresh, fresh.branding.configVersion || '');
-      return fresh;
+      try {
+        const fresh = await mobileApi.getBootstrap();
+        await cacheBootstrapConfig(fresh, fresh.branding.configVersion || '');
+        return fresh;
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 401) {
+          const fbTok = await getFreshFirebaseIdToken(true).catch(() => null);
+          if (fbTok) {
+            const refreshed = await mobileApi.login({ firebaseIdToken: fbTok });
+            await saveSessionToken(refreshed.token);
+            const retryFresh = await mobileApi.getBootstrap();
+            await cacheBootstrapConfig(retryFresh, retryFresh.branding.configVersion || '');
+            return retryFresh;
+          }
+          await clearSessionToken();
+          setAuthenticated(false);
+        }
+        throw err;
+      }
     },
     enabled: authenticated,
+    retry: 1,
   });
 
   const handleSignOut = useCallback(async () => {
@@ -172,16 +190,23 @@ export function RootNavigator() {
   useEffect(() => {
     let mounted = true;
     (async () => {
-      const [token, cached] = await Promise.all([
-        getSessionToken(),
-        loadCachedBootstrapConfig<{ user: MobileUser; branding: MobileBranding; lists: MobileDropdownOption[] }>(),
-      ]);
-      if (cached?.value) {
-        qc.setQueryData(['bootstrap'], cached.value);
-      }
-      if (mounted) {
-        setAuthenticated(Boolean(token));
-        setBooting(false);
+      try {
+        const [token, cached] = await Promise.all([
+          getSessionToken().catch(() => null),
+          loadCachedBootstrapConfig<{ user: MobileUser; branding: MobileBranding; lists: MobileDropdownOption[] }>().catch(() => null),
+        ]);
+        if (cached?.value) {
+          qc.setQueryData(['bootstrap'], cached.value);
+        }
+        if (mounted) {
+          setAuthenticated(Boolean(token));
+          setBooting(false);
+        }
+      } catch {
+        if (mounted) {
+          setAuthenticated(false);
+          setBooting(false);
+        }
       }
     })();
     return () => {
@@ -193,57 +218,83 @@ export function RootNavigator() {
   useEffect(() => {
     if (!authenticated) return;
 
-    const unsubToken = subscribeFirebaseAuthChanges(async (fbUser) => {
-      if (fbUser) {
-        const freshIdTok = await getFreshFirebaseIdToken(false).catch(() => null);
-        if (freshIdTok) {
-          // Ensure stored Keychain JWT stays fresh if user relies on direct Firebase tokens
-          const existing = await getSessionToken();
-          if (!existing) await saveSessionToken(freshIdTok);
+    let unsubToken = () => {};
+    let unsubFcm = () => {};
+    let unsubNet = () => {};
+
+    try {
+      unsubToken = subscribeFirebaseAuthChanges(async (fbUser) => {
+        if (fbUser) {
+          const existing = await getSessionToken().catch(() => null);
+          if (!existing) {
+            const freshIdTok = await getFreshFirebaseIdToken(false).catch(() => null);
+            if (freshIdTok) {
+              try {
+                const exchanged = await mobileApi.login({ firebaseIdToken: freshIdTok });
+                await saveSessionToken(exchanged.token);
+              } catch {
+                // Keep manual login surface cleanly if backend denies access
+              }
+            }
+          }
         }
-      }
-    });
+      });
+    } catch {
+      // Safe fallback
+    }
 
-    void registerForFcmPushNotificationsAsync().then((fcmToken) => {
-      if (fcmToken) {
-        void mobileApi.registerPushToken({ fcmToken }).catch(() => {});
-      }
-    });
+    try {
+      void registerForFcmPushNotificationsAsync().then((fcmToken) => {
+        if (fcmToken) {
+          void mobileApi.registerPushToken({ fcmToken }).catch(() => {});
+        }
+      }).catch(() => {});
+    } catch {
+      // Safe fallback
+    }
 
-    const unsubFcm = subscribeRealtimeFcmEvents({
-      onConfigUpdated: () => {
-        qc.invalidateQueries({ queryKey: ['bootstrap'] });
-        qc.invalidateQueries({ queryKey: ['adminLists'] });
-      },
-      onReimbursementUpdated: (rid) => {
-        if (rid) qc.invalidateQueries({ queryKey: ['record', rid] });
-        qc.invalidateQueries({ queryKey: ['records'] });
-        qc.invalidateQueries({ queryKey: ['dashboard'] });
-      },
-      onTokenRefresh: (fcmToken) => {
-        void mobileApi.registerPushToken({ fcmToken }).catch(() => {});
-      },
-    });
-
-    const unsubNet = startAutoSyncMonitor(async () => {
-      const res = await flushOfflineQueue(
-        async (att) => {
-          const base64 = att.base64Content || (await readLocalFileSafe(att.localUri));
-          const up = await mobileApi.uploadDocument({
-            filename: att.filename,
-            mimeType: att.mimeType,
-            base64Content: base64,
-            kind: att.kind,
-          });
-          return { driveFileId: up.document.driveFileId, driveUrl: up.document.driveUrl };
+    try {
+      unsubFcm = subscribeRealtimeFcmEvents({
+        onConfigUpdated: () => {
+          qc.invalidateQueries({ queryKey: ['bootstrap'] });
+          qc.invalidateQueries({ queryKey: ['adminLists'] });
         },
-        (payload) => mobileApi.createRecord(payload)
-      );
-      if (res.synced > 0) {
-        qc.invalidateQueries({ queryKey: ['records'] });
-        qc.invalidateQueries({ queryKey: ['dashboard'] });
-      }
-    });
+        onReimbursementUpdated: (rid) => {
+          if (rid) qc.invalidateQueries({ queryKey: ['record', rid] });
+          qc.invalidateQueries({ queryKey: ['records'] });
+          qc.invalidateQueries({ queryKey: ['dashboard'] });
+        },
+        onTokenRefresh: (fcmToken) => {
+          void mobileApi.registerPushToken({ fcmToken }).catch(() => {});
+        },
+      });
+    } catch {
+      // Safe fallback
+    }
+
+    try {
+      unsubNet = startAutoSyncMonitor(async () => {
+        const res = await flushOfflineQueue(
+          async (att) => {
+            const base64 = att.base64Content || (await readLocalFileSafe(att.localUri));
+            const up = await mobileApi.uploadDocument({
+              filename: att.filename,
+              mimeType: att.mimeType,
+              base64Content: base64,
+              kind: att.kind,
+            });
+            return { driveFileId: up.document.driveFileId, driveUrl: up.document.driveUrl };
+          },
+          (payload) => mobileApi.createRecord(payload)
+        );
+        if (res.synced > 0) {
+          qc.invalidateQueries({ queryKey: ['records'] });
+          qc.invalidateQueries({ queryKey: ['dashboard'] });
+        }
+      });
+    } catch {
+      // Safe fallback
+    }
 
     const appStateSub = AppState.addEventListener('change', (state) => {
       if (state === 'active') {
@@ -256,7 +307,7 @@ export function RootNavigator() {
               qc.invalidateQueries({ queryKey: ['adminLists'] });
             }
           } catch {
-            // Offline or unreachable — retain cached SQLite config silently
+            // Offline
           }
         })();
       }
@@ -280,6 +331,28 @@ export function RootNavigator() {
     );
   }
 
+  if (authenticated && bootQuery.isError && !bootQuery.data) {
+    const errMsg =
+      bootQuery.error instanceof Error
+        ? bootQuery.error.message
+        : 'Unable to load your SnapNPay profile and workspace rules.';
+    return (
+      <View style={{ flex: 1, backgroundColor: T.warmSurface, alignItems: 'center', justifyContent: 'center', padding: 24 }}>
+        <SnapNPayLogo size={68} />
+        <Text style={{ fontSize: 20, fontWeight: '800', color: T.deepGreen, marginTop: 14, textAlign: 'center' }}>
+          Unable to Load Workspace
+        </Text>
+        <Text style={{ fontSize: 13.5, color: T.muted, textAlign: 'center', marginTop: 8, lineHeight: 20, maxWidth: 320 }}>
+          {errMsg}
+        </Text>
+        <View style={{ width: '100%', maxWidth: 260, gap: 10, marginTop: 18 }}>
+          <PrimaryButton label="Retry Connection" iconName="refresh-outline" onPress={() => void bootQuery.refetch()} />
+          <PrimaryButton label="Sign Out" iconName="log-out-outline" variant="secondary" onPress={() => void handleSignOut()} />
+        </View>
+      </View>
+    );
+  }
+
   const role = bootQuery.data?.user.role;
   const isAdminOrFinance = role === 'ADMIN' || role === 'FINANCE' || role === 'MANAGER';
 
@@ -295,11 +368,29 @@ export function RootNavigator() {
           }}
         >
           <AuthStackNav.Screen name="Login" options={{ headerShown: false }}>
-            {(props) => <LoginScreen {...props} onAuthenticated={() => setAuthenticated(true)} />}
+            {(props) => (
+              <LoginScreen
+                {...props}
+                onAuthenticated={() => {
+                  setAuthenticated(true);
+                  void qc.invalidateQueries({ queryKey: ['bootstrap'] });
+                  void qc.invalidateQueries({ queryKey: ['dashboard'] });
+                }}
+              />
+            )}
           </AuthStackNav.Screen>
           <AuthStackNav.Screen name="ForgotPassword" component={ForgotPasswordScreen} options={{ title: 'Reset Password' }} />
           <AuthStackNav.Screen name="VerifyEmail" options={{ title: 'Verify Email' }}>
-            {(props) => <VerifyEmailScreen {...props} onAuthenticated={() => setAuthenticated(true)} />}
+            {(props) => (
+              <VerifyEmailScreen
+                {...props}
+                onAuthenticated={() => {
+                  setAuthenticated(true);
+                  void qc.invalidateQueries({ queryKey: ['bootstrap'] });
+                  void qc.invalidateQueries({ queryKey: ['dashboard'] });
+                }}
+              />
+            )}
           </AuthStackNav.Screen>
         </AuthStackNav.Navigator>
       ) : (

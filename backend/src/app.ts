@@ -102,9 +102,9 @@ export function createAppServer(
   const limiter = new RateLimiter(180, 60_000);
   const authLimiter = new RateLimiter(40, 60_000);
 
-  async function notifyConfigUpdate(scope: string): Promise<void> {
+  async function notifyConfigUpdate(scope: string, actorEmail?: string): Promise<void> {
     try {
-      const users = await repo.listUsers();
+      const users = await repo.listUsers(actorEmail);
       const tokens = users.filter((u) => u.active && u.fcmToken).map((u) => String(u.fcmToken));
       if (tokens.length) {
         await dispatchFcmNotification(env, tokens, {
@@ -297,14 +297,14 @@ export function createAppServer(
 
       if (method === 'GET' && path === '/api/config/version') {
         const bridgeCapable = repo as unknown as {
-          getConfigVersion?: () => Promise<{ version: string; appVersion?: string; maintenanceMode?: boolean }>;
+          getConfigVersion?: (actorEmail?: string) => Promise<{ version: string; appVersion?: string; maintenanceMode?: boolean }>;
         };
         if (typeof bridgeCapable.getConfigVersion === 'function') {
-          const cv = await bridgeCapable.getConfigVersion();
+          const cv = await bridgeCapable.getConfigVersion(user.email);
           respond(200, { ok: true, ...cv }, 'no-store');
           return;
         }
-        const branding = await repo.getBranding();
+        const branding = await repo.getBranding(user.email);
         respond(200, {
           ok: true,
           version: branding.configVersion || branding.updatedAt || '1',
@@ -315,20 +315,37 @@ export function createAppServer(
       }
 
       if (method === 'GET' && path === '/api/bootstrap') {
-        const branding = await repo.getBranding();
-        const lists = await repo.listDropdowns(false);
+        const bridgeCapable = repo as unknown as {
+          getBootstrapForUser?: (actorEmail: string) => Promise<{
+            user?: typeof user;
+            branding: Awaited<ReturnType<typeof repo.getBranding>>;
+            lists: Awaited<ReturnType<typeof repo.listDropdowns>>;
+          }>;
+        };
+        let resolvedUser = user;
+        let branding: Awaited<ReturnType<typeof repo.getBranding>>;
+        let lists: Awaited<ReturnType<typeof repo.listDropdowns>>;
+        if (typeof bridgeCapable.getBootstrapForUser === 'function') {
+          const boot = await bridgeCapable.getBootstrapForUser(user.email);
+          resolvedUser = boot.user || user;
+          branding = boot.branding;
+          lists = boot.lists;
+        } else {
+          branding = await repo.getBranding(user.email);
+          lists = await repo.listDropdowns(false, user.email);
+        }
         const enrichedUser = {
-          ...user,
+          ...resolvedUser,
           driveFolderUrl:
-            user.driveFolderUrl ||
-            (user.driveFolderId ? `https://drive.google.com/drive/folders/${encodeURIComponent(user.driveFolderId)}` : ''),
+            resolvedUser.driveFolderUrl ||
+            (resolvedUser.driveFolderId ? `https://drive.google.com/drive/folders/${encodeURIComponent(resolvedUser.driveFolderId)}` : ''),
         };
         respond(200, { ok: true, user: enrichedUser, branding, lists }, 'no-store');
         return;
       }
 
       if (method === 'GET' && path === '/api/lists') {
-        const lists = await repo.listDropdowns(false);
+        const lists = await repo.listDropdowns(false, user.email);
         respond(200, { ok: true, items: lists }, 'no-store');
         return;
       }
@@ -511,19 +528,19 @@ export function createAppServer(
       if (method === 'POST' && path === '/api/admin/users') {
         const body = await readJsonBody(req);
         const savedUser = await adminSvc.saveUser(user, body);
-        void notifyConfigUpdate('USERS');
+        void notifyConfigUpdate('USERS', user.email);
         respond(200, { ok: true, user: savedUser });
         return;
       }
       if (method === 'GET' && path === '/api/admin/lists') {
         requireRole(user, ['ADMIN', 'FINANCE']);
-        respond(200, { ok: true, items: await repo.listDropdowns(true) }, 'no-store');
+        respond(200, { ok: true, items: await repo.listDropdowns(true, user.email) }, 'no-store');
         return;
       }
       if (method === 'POST' && path === '/api/admin/lists') {
         const body = await readJsonBody(req);
         const option = await adminSvc.saveDropdownOption(user, body);
-        void notifyConfigUpdate('LISTS');
+        void notifyConfigUpdate('LISTS', user.email);
         respond(200, { ok: true, option });
         return;
       }
@@ -531,27 +548,27 @@ export function createAppServer(
       if (listIdMatch && method === 'PATCH') {
         const body = await readJsonBody(req);
         const option = await adminSvc.editDropdownOption(user, decodeURIComponent(listIdMatch[1]), body);
-        void notifyConfigUpdate('LISTS');
+        void notifyConfigUpdate('LISTS', user.email);
         respond(200, { ok: true, option });
         return;
       }
       if (listIdMatch && method === 'DELETE') {
         const deleted = await adminSvc.deleteDropdownOption(user, decodeURIComponent(listIdMatch[1]));
-        void notifyConfigUpdate('LISTS');
+        void notifyConfigUpdate('LISTS', user.email);
         respond(200, { ok: true, deleted });
         return;
       }
       if (method === 'PUT' && path === '/api/admin/branding') {
         const body = await readJsonBody(req);
         const branding = await adminSvc.updateBranding(user, body);
-        void notifyConfigUpdate('BRANDING');
+        void notifyConfigUpdate('BRANDING', user.email);
         respond(200, { ok: true, branding });
         return;
       }
       if (method === 'POST' && path === '/api/admin/lists/reorder') {
         const body = await readJsonBody(req);
         const reordered = await adminSvc.reorderDropdownOption(user, String(body.id || ''), String(body.direction || 'UP').toUpperCase() as 'UP' | 'DOWN');
-        void notifyConfigUpdate('LISTS');
+        void notifyConfigUpdate('LISTS', user.email);
         respond(200, { ok: true, reordered });
         return;
       }
@@ -664,7 +681,12 @@ export function createAppServer(
   });
 }
 
-// Vercel's Node builder uses this file as the function entry point and requires
-// a default export (a Node server or handler). Keep it in sync with server.ts.
-const vercelEnv = loadEnv();
-export default createAppServer(vercelEnv, createRepository(vercelEnv));
+// Vercel's Node runtime invokes the default export as a (req, res) handler function.
+let cachedVercelServer: http.Server | null = null;
+export default function handler(req: http.IncomingMessage, res: http.ServerResponse): void {
+  if (!cachedVercelServer) {
+    const vercelEnv = loadEnv();
+    cachedVercelServer = createAppServer(vercelEnv, createRepository(vercelEnv));
+  }
+  cachedVercelServer.emit('request', req, res);
+}

@@ -17,11 +17,11 @@
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>2.0.0</string>
+	<string>2.0.1</string>
 	<key>CFBundleSignature</key>
 	<string>????</string>
 	<key>CFBundleVersion</key>
-	<string>2</string>
+	<string>3</string>
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>
@@ -31,6 +31,7 @@
 			<array>
 				<string>snapnpay</string>
 				<string>org.godreams.snapnpay</string>
+				<string>com.googleusercontent.apps.465799364385-up7f9lah33d92p64ht63a2k2vpbvttfu</string>
 			</array>
 		</dict>
 	</array>

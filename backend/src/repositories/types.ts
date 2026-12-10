@@ -44,7 +44,7 @@ export interface IDataRepository {
   // Users
   findUserByEmail(email: string): Promise<UserRecord | null>;
   findUserById(userId: string): Promise<UserRecord | null>;
-  listUsers(): Promise<UserRecord[]>;
+  listUsers(actorEmail?: string): Promise<UserRecord[]>;
   upsertUser(user: UserRecord): Promise<UserRecord>;
   deleteUser(userIdOrEmail: string): Promise<boolean>;
 
@@ -63,15 +63,15 @@ export interface IDataRepository {
   deleteDocument(documentId: string): Promise<boolean>;
 
   // Dropdown Lists
-  listDropdowns(includeInactive?: boolean): Promise<DropdownOption[]>;
-  upsertDropdown(opt: DropdownOption): Promise<DropdownOption>;
-  editDropdown(id: string, patch: Partial<DropdownOption>): Promise<DropdownOption | null>;
-  reorderDropdown(id: string, direction: 'UP' | 'DOWN'): Promise<boolean>;
-  deleteDropdown(id: string): Promise<boolean>;
+  listDropdowns(includeInactive?: boolean, actorEmail?: string): Promise<DropdownOption[]>;
+  upsertDropdown(opt: DropdownOption, actorEmail?: string): Promise<DropdownOption>;
+  editDropdown(id: string, patch: Partial<DropdownOption>, actorEmail?: string): Promise<DropdownOption | null>;
+  reorderDropdown(id: string, direction: 'UP' | 'DOWN', actorEmail?: string): Promise<boolean>;
+  deleteDropdown(id: string, actorEmail?: string): Promise<boolean>;
 
   // Organization & Config
-  getBranding(): Promise<OrganizationBranding>;
-  updateBranding(patch: Partial<OrganizationBranding>): Promise<OrganizationBranding>;
+  getBranding(actorEmail?: string): Promise<OrganizationBranding>;
+  updateBranding(patch: Partial<OrganizationBranding>, actorEmail?: string): Promise<OrganizationBranding>;
 
   // Notifications
   listNotifications(userId: string): Promise<NotificationRecord[]>;
@@ -80,5 +80,5 @@ export interface IDataRepository {
 
   // Audit Logs
   appendAudit(entry: AuditLogRecord): Promise<void>;
-  listAudits(page: number, pageSize: number, query?: string): Promise<PaginatedResult<AuditLogRecord>>;
+  listAudits(page: number, pageSize: number, query?: string, actorEmail?: string): Promise<PaginatedResult<AuditLogRecord>>;
 }
