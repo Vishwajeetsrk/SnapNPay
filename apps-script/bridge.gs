@@ -62,7 +62,10 @@ const BRIDGE_ALLOWED_ACTIONS_ = {
   verifyDuplicates: true,
   fixDuplicates: true,
   sendPasswordResetEmail: true,
-  findRecordByClientRequestId: true
+  findRecordByClientRequestId: true,
+  listEmailTemplates: true,
+  saveEmailTemplate: true,
+  sendTestEmail: true
 };
 
 function formatBridgeIsoDate_(value, tz) {
@@ -637,6 +640,31 @@ function doPost(e) {
           fileSize: valid.sizeBytes
         }
       });
+    }
+
+    if (action === 'listEmailTemplates') {
+      requireBridgeAdmin_(actor, runtime);
+      return bridgeJsonResponse_({ ok: true, data: typeof bridgeListEmailTemplates_ === 'function' ? bridgeListEmailTemplates_(ss) : [] });
+    }
+
+    if (action === 'saveEmailTemplate') {
+      requireBridgeAdmin_(actor, runtime);
+      const tpl = payload.template || payload;
+      return bridgeJsonResponse_({ ok: true, data: typeof bridgeSaveEmailTemplate_ === 'function' ? bridgeSaveEmailTemplate_(actor, tpl, ss) : tpl });
+    }
+
+    if (action === 'sendTestEmail') {
+      requireBridgeAdmin_(actor, runtime);
+      if (typeof sendTemplatedNotification_ === 'function') {
+        sendTemplatedNotification_('NOTIFICATION_TEST', actor.email, {
+          reimbursementId: 'TEST-0001',
+          status: 'TEST',
+          amount: '₹100.00',
+          appName: runtime.branding.appName || 'SnapNPay',
+          details: 'Live notification test via Gmail.'
+        }, runtime, ss);
+      }
+      return bridgeJsonResponse_({ ok: true, data: { ok: true } });
     }
 
     if (action === 'listUsers') {
