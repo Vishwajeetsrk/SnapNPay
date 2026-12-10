@@ -547,6 +547,10 @@ export class AppsScriptBridgeRepository extends MemoryRepository {
     return this.callBridge<Record<string, unknown>>('healthCheck', {}, this.getServiceActor(actorEmail));
   }
 
+  async pingBridge(): Promise<{ service?: string; env?: string }> {
+    return this.callBridge<{ service?: string; env?: string }>('ping', {}, '');
+  }
+
   async verifyDuplicates(actorEmail: string): Promise<Record<string, unknown>> {
     return this.callBridge<Record<string, unknown>>('verifyDuplicates', {}, actorEmail);
   }

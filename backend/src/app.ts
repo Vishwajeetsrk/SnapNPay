@@ -169,26 +169,43 @@ export function createAppServer(
       const path = url.pathname;
       const method = req.method || 'GET';
 
-      // Health probe (public). ?deep=1 also verifies the signed Apps Script bridge.
+      // Health probe (public). ?deep=1 also verifies the signed Apps Script bridge safely without exposing secrets.
       if (method === 'GET' && path === '/health') {
         const deep = url.searchParams.get('deep') === '1';
         let bridge: Record<string, unknown> | undefined;
-        if (deep && env.dbDriver === 'apps_script') {
-          try {
-            const user = env.bridgeServiceActorEmail
-              ? await repo.findUserByEmail(env.bridgeServiceActorEmail)
-              : null;
-            bridge = {
-              ok: Boolean(env.bridgeServiceActorEmail && user),
-              actorConfigured: Boolean(env.bridgeServiceActorEmail),
-              userFound: Boolean(user),
-            };
-          } catch (err) {
-            console.error(
-              `[snapnpay] Deep health bridge check failed requestId=${requestId}`,
-              err instanceof Error ? err.stack || err.message : err
-            );
-            bridge = { ok: false, actorConfigured: Boolean(env.bridgeServiceActorEmail) };
+        if (deep) {
+          const configFlags = {
+            bridgeUrlConfigured: Boolean(env.appsScriptBridgeUrl),
+            bridgeSecretConfigured: Boolean(env.bridgeSharedSecret && env.bridgeSharedSecret.length >= 32),
+            firebaseProjectConfigured: Boolean(env.firebaseProjectId),
+            allowedDomainsConfigured: env.allowedDomains.length > 0 && !env.allowedDomains.includes('example.org'),
+          };
+          if (env.dbDriver === 'apps_script') {
+            try {
+              const bridgeCapable = repo as unknown as {
+                pingBridge?: () => Promise<{ service?: string; env?: string }>;
+              };
+              const pong = typeof bridgeCapable.pingBridge === 'function' ? await bridgeCapable.pingBridge() : null;
+              bridge = {
+                ok: Boolean(pong && pong.service),
+                ...configFlags,
+                bridgeService: pong?.service || 'snapnpay-apps-script-bridge',
+                bridgeEnv: pong?.env || '',
+              };
+            } catch (err) {
+              const errCode = err instanceof BridgeError || err instanceof AuthError ? err.code : 'SNP-BRIDGE-ERR';
+              console.error(
+                `[snapnpay] Deep health bridge check failed requestId=${requestId} code=${errCode}`,
+                err instanceof Error ? err.message : err
+              );
+              bridge = {
+                ok: false,
+                ...configFlags,
+                errorCode: errCode,
+              };
+            }
+          } else {
+            bridge = { ok: true, ...configFlags };
           }
         }
         const healthy = bridge ? Boolean(bridge.ok) : true;
@@ -699,6 +716,9 @@ export function createAppServer(
         return;
       }
       if (err instanceof BridgeError) {
+        console.error(
+          `[snapnpay] Bridge error requestId=${requestId} method=${req.method} url=${req.url} status=${err.status} code=${err.code} message=${err.message}`
+        );
         respond(err.status, {
           ok: false,
           errorCode: err.code,
