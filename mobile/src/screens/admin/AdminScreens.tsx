@@ -123,8 +123,39 @@ export function AdminUsersScreen() {
       refreshControl={<RefreshControl refreshing={q.isRefetching} onRefresh={() => q.refetch()} />}
       ListHeaderComponent={
         <Card title="Add / Edit Organization User">
+          <Text style={styles.label}>Select Staff Member or Add New</Text>
+          <View style={[styles.chipRow, { marginBottom: 12 }]}>
+            <Pressable
+              onPress={() => {
+                setEmail('');
+                setName('');
+                setRole('EMPLOYEE');
+                setSheetName('');
+                setDriveFolderId('');
+                setDefaultProject('');
+              }}
+              style={[styles.chip, !email && styles.chipActive]}
+            >
+              <Text style={[styles.chipText, !email && { color: '#fff' }]}>+ New User</Text>
+            </Pressable>
+            {(q.data?.items || []).map((u) => {
+              const active = email.toLowerCase() === u.email.toLowerCase();
+              return (
+                <Pressable
+                  key={u.userId}
+                  onPress={() => selectUser(u)}
+                  style={[styles.chip, active && styles.chipActive]}
+                >
+                  <Text style={[styles.chipText, active && { color: '#fff' }]}>
+                    {u.name.split(' ')[0]} ({u.role})
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
           <TextInput value={email} onChangeText={setEmail} placeholder="Work Email *" autoCapitalize="none" style={styles.input} />
           <TextInput value={name} onChangeText={setName} placeholder="Full Name *" style={styles.input} />
+          <Text style={styles.label}>Role</Text>
           <View style={styles.chipRow}>
             {USER_ROLES.map((r) => (
               <Pressable key={r} onPress={() => setRole(r)} style={[styles.chip, role === r && styles.chipActive]}>
@@ -132,9 +163,9 @@ export function AdminUsersScreen() {
               </Pressable>
             ))}
           </View>
-          <TextInput value={sheetName} onChangeText={setSheetName} placeholder="Mapped Sheet Tab" style={styles.input} />
-          <TextInput value={driveFolderId} onChangeText={setDriveFolderId} placeholder="Drive Folder ID" style={styles.input} />
-          <TextInput value={defaultProject} onChangeText={setDefaultProject} placeholder="Default Project" style={styles.input} />
+          <TextInput value={sheetName} onChangeText={setSheetName} placeholder="Mapped Sheet Tab (e.g. Vishwajeet)" style={styles.input} />
+          <TextInput value={driveFolderId} onChangeText={setDriveFolderId} placeholder="Drive Folder ID or URL" style={styles.input} />
+          <TextInput value={defaultProject} onChangeText={setDefaultProject} placeholder="Default Project (Autofill)" style={styles.input} />
           <PrimaryButton label="Save User" iconName="save-outline" loading={busyId === 'save'} onPress={handleSave} />
         </Card>
       }
@@ -145,9 +176,15 @@ export function AdminUsersScreen() {
             <StatusBadge status={item.active ? 'SYNCED' : 'FAILED'} />
           </View>
           <Text style={styles.meta}>{item.email} • {item.role}</Text>
-          <Text style={styles.meta}>Sheet: {item.sheetName || '—'} • Project: {item.defaultProject || '—'}</Text>
+          <Text style={styles.meta}>Sheet Tab: {item.sheetName || '—'} • Project: {item.defaultProject || '—'}</Text>
           <View style={{ flexDirection: 'row', gap: 8, marginTop: 10, flexWrap: 'wrap' }}>
             <PrimaryButton label="Edit" variant="secondary" onPress={() => selectUser(item)} />
+            {item.sheetUrl ? (
+              <PrimaryButton label="Sheet Tab ↗" variant="secondary" onPress={() => void Linking.openURL(item.sheetUrl!)} />
+            ) : null}
+            {item.driveFolderUrl ? (
+              <PrimaryButton label="Drive Folder ↗" variant="secondary" onPress={() => void Linking.openURL(item.driveFolderUrl!)} />
+            ) : null}
             <PrimaryButton
               label="Reset Password"
               variant="secondary"

@@ -855,7 +855,12 @@ table.data-table th {
 
 @media (max-width: 1023px) {
   .cb-desktop-pills {
-    display: none;
+    display: flex;
+    order: 3;
+    width: 100%;
+    justify-content: center;
+    margin-top: 8px;
+    overflow-x: auto;
   }
   .cb-main {
     padding-left: 14px;
