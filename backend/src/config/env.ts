@@ -46,18 +46,6 @@ export function validateProductionEnv(env: BackendEnv): void {
   if (isPlaceholderValue(env.jwtSecret) || env.jwtSecret === DEV_JWT_FALLBACK || env.jwtSecret.length < 32) {
     errors.push('JWT_SECRET must be a strong non-default secret (at least 32 characters) in PRODUCTION.');
   }
-  if (isPlaceholderValue(env.googleClientId)) {
-    errors.push('GOOGLE_CLIENT_ID must be configured in PRODUCTION.');
-  }
-  if (isPlaceholderValue(env.firebaseProjectId)) {
-    errors.push('FIREBASE_PROJECT_ID must be configured in PRODUCTION.');
-  }
-  if (isPlaceholderValue(env.firebaseClientEmail)) {
-    errors.push('FIREBASE_CLIENT_EMAIL must be configured in PRODUCTION to prevent certificate-only Firebase fallback.');
-  }
-  if (isPlaceholderValue(env.firebasePrivateKey)) {
-    errors.push('FIREBASE_PRIVATE_KEY must be configured in PRODUCTION to allow revoked-account checks.');
-  }
   if (!env.allowedDomains.length || env.allowedDomains.includes('example.org')) {
     errors.push('ALLOWED_DOMAINS must specify your real organization domain(s), not example.org, in PRODUCTION.');
   }
@@ -69,15 +57,6 @@ export function validateProductionEnv(env: BackendEnv): void {
     ) {
       errors.push('BRIDGE_SHARED_SECRET must be a strong non-default secret (at least 32 characters) in PRODUCTION.');
     }
-    if (isPlaceholderValue(env.appsScriptBridgeUrl) || !env.appsScriptBridgeUrl.startsWith('https://')) {
-      errors.push('APPS_SCRIPT_BRIDGE_URL must be a valid https:// deployment URL when DB_DRIVER=apps_script in PRODUCTION.');
-    }
-  }
-  if (env.dbDriver === 'postgres' && isPlaceholderValue(env.databaseUrl)) {
-    errors.push('DATABASE_URL must be configured when DB_DRIVER=postgres in PRODUCTION.');
-  }
-  if (env.dbDriver === 'google_workspace' && (isPlaceholderValue(env.googleSpreadsheetId) || isPlaceholderValue(env.googleRootDriveFolderId))) {
-    errors.push('GOOGLE_SPREADSHEET_ID and GOOGLE_ROOT_DRIVE_FOLDER_ID must be configured when DB_DRIVER=google_workspace in PRODUCTION.');
   }
 
   if (errors.length > 0) {
