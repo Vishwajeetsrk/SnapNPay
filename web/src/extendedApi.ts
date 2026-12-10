@@ -1,0 +1,161 @@
+import { getWebToken, type WebBranding, type WebExpenseRecord, type WebUser } from './api';
+
+export interface WebEmailDesign {
+  layoutStyle: 'MODERN_CARD' | 'BANNER_HEADER' | 'COMPACT_EXEC';
+  headerColor: string;
+  buttonColor: string;
+  accentColor: string;
+  canvasColor: string;
+  footerNote: string;
+  logoUrl?: string;
+  showLogo: boolean;
+  showQuickLinks: boolean;
+  adminNotificationEmails?: string;
+  financeNotificationEmails?: string;
+  failureNotificationEmails?: string;
+  notifyEmployeeOnSync?: boolean;
+  notifyAdminOnMismatch?: boolean;
+  notifyOnFailure?: boolean;
+}
+
+export interface WebEmailTemplate {
+  templateKey: string;
+  enabled: boolean;
+  recipientsRule: string;
+  subjectTemplate: string;
+  bodyTemplate: string;
+}
+
+export interface WebBrandingFull extends WebBranding {
+  supportEmail?: string;
+  websiteUrl?: string;
+  spreadsheetUrl?: string;
+  rootDriveFolderUrl?: string;
+  emailDesign?: WebEmailDesign;
+}
+
+export interface WebExpenseRecordFull extends WebExpenseRecord {
+  name?: string;
+  email?: string;
+  sheetName?: string;
+  commentFileId?: string;
+  commentUrl?: string;
+}
+
+export type WebUserFull = WebUser & {
+  avatarUrl?: string;
+};
+
+export function resolveApiBase(): string {
+  const configured = String(import.meta.env.VITE_API_URL || '').trim().replace(/\/+$/, '');
+  if (configured) return configured;
+  if (typeof window !== 'undefined') {
+    const host = window.location.hostname;
+    if (host.includes('workers.dev')) return 'https://websnapnpay.vercel.app';
+    if (host === 'localhost' || host === '127.0.0.1') return 'http://localhost:4000';
+  }
+  return '';
+}
+
+async function apiJson<T>(path: string, init: RequestInit = {}, retryCount = 1): Promise<T> {
+  const token = getWebToken();
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), 40_000);
+  try {
+    const res = await fetch(`${resolveApiBase()}${path}`, {
+      ...init,
+      signal: controller.signal,
+      headers: {
+        'Content-Type': 'application/json',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        ...(init.headers || {}),
+      },
+    });
+    const json = (await res.json().catch(() => ({}))) as { ok?: boolean; message?: string; error?: string } & T;
+    if (!res.ok || json.ok === false) {
+      if ((res.status === 502 || res.status === 503) && retryCount > 0) {
+        return apiJson<T>(path, init, retryCount - 1);
+      }
+      throw new Error(json.message || json.error || `Request failed (${res.status})`);
+    }
+    return json;
+  } catch (err) {
+    if (retryCount > 0 && !(err instanceof DOMException && err.name === 'AbortError')) {
+      return apiJson<T>(path, init, retryCount - 1);
+    }
+    throw err;
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
+
+export const extendedWebApi = {
+  updateProfile(patch: { name?: string; avatarUrl?: string }) {
+    return apiJson<{ user: WebUserFull }>('/api/profile', {
+      method: 'PATCH',
+      body: JSON.stringify(patch),
+    });
+  },
+
+  uploadDocument(payload: {
+    filename: string;
+    mimeType: string;
+    base64Content: string;
+    kind: 'BILL' | 'GPAY' | 'COMMENT';
+    recordId?: string;
+  }) {
+    return apiJson<{ document: { documentId: string; driveFileId: string; driveUrl: string } }>(
+      '/api/documents/upload',
+      { method: 'POST', body: JSON.stringify(payload) }
+    );
+  },
+
+  adminUpdateBrandingFull(patch: Record<string, unknown>) {
+    return apiJson<{ branding: WebBrandingFull }>('/api/admin/branding', {
+      method: 'PUT',
+      body: JSON.stringify(patch),
+    });
+  },
+
+  adminListEmailTemplates() {
+    return apiJson<{ items: WebEmailTemplate[] }>('/api/admin/email-templates');
+  },
+
+  adminSaveEmailTemplate(tpl: WebEmailTemplate) {
+    return apiJson<{ template: WebEmailTemplate }>('/api/admin/email-templates', {
+      method: 'POST',
+      body: JSON.stringify(tpl),
+    });
+  },
+
+  adminSendTestEmail() {
+    return apiJson<{ result: { ok?: boolean; error?: string; skipped?: boolean; reason?: string } }>(
+      '/api/admin/emails/test',
+      { method: 'POST', body: JSON.stringify({}) }
+    );
+  },
+
+  adminGetHealth(full = false) {
+    return apiJson<{
+      health: {
+        status: string;
+        categories: Array<{ name: string; status: string; detail: string; action?: string }>;
+        recentErrors?: Array<Record<string, unknown>>;
+      };
+    }>(`/api/admin/health${full ? '?full=1' : ''}`);
+  },
+
+  adminRepairSheets(forceFormulaRepair = false) {
+    return apiJson<{ result: { ok: boolean; checkedCount: number; results: Array<Record<string, unknown>> } }>(
+      '/api/admin/health/repair-sheets',
+      { method: 'POST', body: JSON.stringify({ forceFormulaRepair }) }
+    );
+  },
+
+  adminResolveNotes(mode: 'ALL' | 'OPEN' = 'ALL') {
+    return apiJson<{ ok: boolean; resolvedCount: number }>('/api/admin/health/resolve-notes', {
+      method: 'POST',
+      body: JSON.stringify({ mode }),
+    });
+  },
+};

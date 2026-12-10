@@ -361,6 +361,39 @@ export function createAppServer(
         return;
       }
 
+      if (method === 'PATCH' && path === '/api/profile') {
+        const body = await readJsonBody(req);
+        const nextName = body.name !== undefined ? String(body.name || '').trim() : undefined;
+        const nextAvatar = body.avatarUrl !== undefined ? String(body.avatarUrl || '').trim() : undefined;
+        if (nextName !== undefined && nextName.length < 2) {
+          throw new ValidationError('Display name must be at least 2 characters.');
+        }
+        if (
+          nextAvatar !== undefined &&
+          nextAvatar !== '' &&
+          !/^https:\/\//i.test(nextAvatar) &&
+          !/^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(nextAvatar)
+        ) {
+          throw new ValidationError('Profile photo must be an https:// URL or PNG/JPEG image.');
+        }
+        if (nextAvatar && nextAvatar.length > 48_000) {
+          throw new ValidationError('Profile photo is too large (max ~35 KB compressed thumbnail).');
+        }
+        const profileCapable = repo as unknown as {
+          updateUserProfile?: (email: string, patch: { name?: string; avatarUrl?: string }) => Promise<typeof user>;
+        };
+        const updatedUser =
+          typeof profileCapable.updateUserProfile === 'function'
+            ? await profileCapable.updateUserProfile(user.email, { name: nextName, avatarUrl: nextAvatar })
+            : await repo.upsertUser({
+                ...user,
+                ...(nextName !== undefined ? { name: nextName } : {}),
+                ...(nextAvatar !== undefined ? { avatarUrl: nextAvatar } : {}),
+              });
+        respond(200, { ok: true, user: updatedUser });
+        return;
+      }
+
       if (method === 'GET' && path === '/api/lists') {
         const lists = await repo.listDropdowns(false, user.email);
         respond(200, { ok: true, items: lists }, 'no-store');
@@ -445,7 +478,7 @@ export function createAppServer(
         const base64Content = String(body.base64Content || '');
         const recordId = String(body.recordId || 'UNLINKED');
         const kindRaw = String(body.kind || 'BILL').toUpperCase();
-        const kind = kindRaw === 'GPAY' || kindRaw === 'REPORT' ? kindRaw : 'BILL';
+        const kind = kindRaw === 'GPAY' || kindRaw === 'COMMENT' || kindRaw === 'REPORT' ? kindRaw : 'BILL';
 
         const validated = validateUploadedFile(filename, mimeType, base64Content, branding);
         const doc = await repo.storeDocument({
@@ -637,7 +670,70 @@ export function createAppServer(
         return;
       }
       if (method === 'GET' && path === '/api/admin/health') {
-        respond(200, { ok: true, health: await adminSvc.getHealthReport(user) }, 'no-store');
+        const full = url.searchParams.get('full') === '1' || url.searchParams.get('full') === 'true';
+        respond(200, { ok: true, health: await adminSvc.getHealthReport(user, full) }, 'no-store');
+        return;
+      }
+      if (method === 'POST' && path === '/api/admin/health/repair-sheets') {
+        requireRole(user, ['ADMIN']);
+        const body = await readJsonBody(req);
+        const bridgeCapable = repo as unknown as {
+          repairSheets?: (email: string, options: Record<string, unknown>) => Promise<Record<string, unknown>>;
+        };
+        if (typeof bridgeCapable.repairSheets === 'function') {
+          const result = await bridgeCapable.repairSheets(user.email, body);
+          respond(200, { ok: true, result });
+          return;
+        }
+        respond(200, { ok: true, result: { ok: true, checkedCount: 0, results: [] } });
+        return;
+      }
+      if (method === 'GET' && path === '/api/admin/email-templates') {
+        requireRole(user, ['ADMIN', 'FINANCE']);
+        const bridgeCapable = repo as unknown as {
+          listEmailTemplates?: (email: string) => Promise<Array<Record<string, unknown>>>;
+        };
+        if (typeof bridgeCapable.listEmailTemplates === 'function') {
+          respond(200, { ok: true, items: await bridgeCapable.listEmailTemplates(user.email) }, 'no-store');
+          return;
+        }
+        respond(200, {
+          ok: true,
+          items: [
+            { templateKey: 'SUBMISSION_SYNCED', enabled: true, recipientsRule: 'EMPLOYEE', subjectTemplate: '[{{environment}}] {{appName}} — {{status}} — {{reimbursementId}}', bodyTemplate: 'Synced expense {{reimbursementId}} for {{amount}}.' },
+            { templateKey: 'MISMATCH_NEEDS_JUSTIFICATION', enabled: true, recipientsRule: 'EMPLOYEE,ADMIN', subjectTemplate: '[{{environment}}] {{appName}} — Action Required — {{reimbursementId}}', bodyTemplate: 'OCR mismatch detected on {{reimbursementId}}.' },
+            { templateKey: 'SUBMISSION_FAILED', enabled: true, recipientsRule: 'EMPLOYEE,ADMIN,FAILURE', subjectTemplate: '[{{environment}}] {{appName}} — Submission Failure — {{reimbursementId}}', bodyTemplate: 'Submission failed: {{details}}' },
+            { templateKey: 'NOTIFICATION_TEST', enabled: true, recipientsRule: 'ADMIN', subjectTemplate: '[{{environment}}] {{appName}} — Notification Test', bodyTemplate: 'Test alert from SnapNPay.' },
+          ],
+        }, 'no-store');
+        return;
+      }
+      if (method === 'POST' && path === '/api/admin/email-templates') {
+        requireRole(user, ['ADMIN']);
+        const body = await readJsonBody(req);
+        const bridgeCapable = repo as unknown as {
+          saveEmailTemplate?: (email: string, template: Record<string, unknown>) => Promise<Record<string, unknown>>;
+        };
+        if (typeof bridgeCapable.saveEmailTemplate === 'function') {
+          const template = await bridgeCapable.saveEmailTemplate(user.email, body);
+          void notifyConfigUpdate('EMAIL_TEMPLATES', user.email);
+          respond(200, { ok: true, template });
+          return;
+        }
+        respond(200, { ok: true, template: body });
+        return;
+      }
+      if (method === 'POST' && path === '/api/admin/emails/test') {
+        requireRole(user, ['ADMIN']);
+        const bridgeCapable = repo as unknown as {
+          sendTestEmail?: (email: string) => Promise<Record<string, unknown>>;
+        };
+        if (typeof bridgeCapable.sendTestEmail === 'function') {
+          const result = await bridgeCapable.sendTestEmail(user.email);
+          respond(200, { ok: true, result });
+          return;
+        }
+        respond(200, { ok: true, result: { ok: true, simulated: true } });
         return;
       }
       const aiCheckMatch = path.match(/^\/api\/admin\/records\/([^/]+)\/ai-check$/);

@@ -410,12 +410,22 @@ function getPublicBootstrapConfig_(runtime) {
   const rt = runtime || getRuntimeSettings_();
   const safeAppName = normalizeAppName(rt.app.appName);
   const legacyIssues = detectLegacyBranding_(rt.organization, { APP_NAME: rt.app.rawAppName || rt.app.appName });
+  const prop = rt.properties || getConfig_();
+  const ssId = prop.spreadsheetId ? String(prop.spreadsheetId).trim() : '';
+  const rootId = prop.rootDriveFolderId ? String(prop.rootDriveFolderId).trim() : '';
+  const integ = rt.integrations || INTEGRATIONS_DEFAULTS;
+  const parseIntegBool = function(val, fallback) {
+    if (val === undefined || val === null || String(val).trim() === '') return fallback;
+    return toBool_(val);
+  };
   return {
     appName: safeAppName,
     environment: rt.environment.environment,
     appVersion: rt.environment.appVersion,
     configVersion: rt.environment.configVersion,
     legacyConfigIssues: legacyIssues,
+    spreadsheetUrl: ssId ? ('https://docs.google.com/spreadsheets/d/' + encodeURIComponent(ssId) + '/edit') : '',
+    rootDriveFolderUrl: rootId ? ('https://drive.google.com/drive/folders/' + encodeURIComponent(rootId)) : '',
     theme: {
       primary: sanitizeColor(rt.organization.brand_primary_color, DEFAULT_THEME.primary),
       secondary: sanitizeColor(rt.organization.brand_primary_dark, DEFAULT_THEME.secondary),
@@ -441,6 +451,23 @@ function getPublicBootstrapConfig_(runtime) {
     ocrMode: rt.app.ocrMode,
     requireCciForTravel: rt.app.requireCciForTravel,
     requireProjectAdmin: rt.app.requireProjectAdmin,
+    emailDesign: {
+      layoutStyle: String(integ.email_layout_style || 'MODERN_CARD').toUpperCase(),
+      headerColor: sanitizeColor(integ.email_header_color, '#174422'),
+      buttonColor: sanitizeColor(integ.email_button_color, '#347A3D'),
+      accentColor: sanitizeColor(integ.email_accent_color, '#FF8A45'),
+      canvasColor: sanitizeColor(integ.email_surface_color, '#FFFCF8'),
+      footerNote: String(integ.email_footer_text || INTEGRATIONS_DEFAULTS.email_footer_text),
+      logoUrl: String(integ.email_logo_url || '').trim(),
+      showLogo: parseIntegBool(integ.email_show_logo, true),
+      showQuickLinks: parseIntegBool(integ.email_show_quick_links, true),
+      adminNotificationEmails: String(integ.admin_notification_emails || '').trim(),
+      financeNotificationEmails: String(integ.finance_notification_emails || '').trim(),
+      failureNotificationEmails: String(integ.failure_notification_emails || '').trim(),
+      notifyEmployeeOnSync: parseIntegBool(integ.notify_employee_on_sync, true),
+      notifyAdminOnMismatch: parseIntegBool(integ.notify_admin_on_mismatch, true),
+      notifyOnFailure: parseIntegBool(integ.notify_on_failure, true)
+    },
     organization: {
       name: rt.organization.organization_name,
       shortName: rt.organization.organization_short_name,

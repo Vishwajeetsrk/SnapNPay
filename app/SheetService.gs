@@ -347,6 +347,7 @@ function buildEmployeeRowNote_(details) {
   if (result.provider) lines.push('OCR Provider: ' + result.provider);
   if (result.errorDetail) lines.push('Error: ' + result.errorDetail);
   if (d.gpayUrl) lines.push('Payment Proof: ' + String(d.gpayUrl));
+  if (d.commentUrl) lines.push('Comment Photo: ' + String(d.commentUrl));
   lines.push('Updated: ' + nowIso_());
   return lines.join('\n');
 }
@@ -525,7 +526,9 @@ function appendToEmployeeSheet_(user, payload, reimbursementId, billUrls, amount
   }
 
   const commentsCol = firstColumn_(map, ['Comments']);
-  const userComment = sanitizeSheetText(payload.comments || '');
+  const rawCommentText = sanitizeSheetText(payload.comments || '');
+  const commentUrl = String(payload.commentUrl || '').trim();
+  const userComment = rawCommentText || (commentUrl ? 'Comment Photo Attached' : '');
   const noteText = buildEmployeeRowNote_({
     reimbursementId: reimbursementId,
     statusLabel: statusLabel,
@@ -533,12 +536,21 @@ function appendToEmployeeSheet_(user, payload, reimbursementId, billUrls, amount
     billFilePart: billFilePart,
     ocrDetailPart: ocrDetailPart,
     gpayUrl: gpayUrl,
+    commentUrl: commentUrl,
     amountResult: amountResult
   });
   const noteCol = commentsCol || firstColumn_(map, ['Amount (INR)']);
   const noteCell = noteCol ? sheet.getRange(targetRow, noteCol) : null;
   if (noteCell) noteCell.setNote(noteText);
-  if (commentsCol) sheet.getRange(targetRow, commentsCol).setValue(userComment);
+  if (commentsCol) {
+    const commentsCell = sheet.getRange(targetRow, commentsCol);
+    if (commentUrl && typeof SpreadsheetApp !== 'undefined' && typeof SpreadsheetApp.newRichTextValue === 'function') {
+      const rtv = SpreadsheetApp.newRichTextValue().setText(userComment).setLinkUrl(0, userComment.length, commentUrl).build();
+      commentsCell.setRichTextValue(rtv);
+    } else {
+      commentsCell.setValue(userComment);
+    }
+  }
 
   // Direct getRange().getValues() read-back below flushes written cells on this sheet without blocking on full-workbook recalculation.
   const amtCol = firstColumn_(map, ['Amount (INR)']);

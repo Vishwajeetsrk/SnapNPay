@@ -154,27 +154,56 @@ export function ProfileBadge({
   name,
   email,
   avatarUrl,
+  size = 34,
+  onPress,
+  compact = false,
 }: {
   name?: string;
   email?: string;
   avatarUrl?: string;
+  size?: number;
+  onPress?: () => void;
+  compact?: boolean;
 }) {
   const display = (name || email || 'User').trim();
   const firstWord = display.split(/\s+/)[0] || display;
-  return (
-    <View style={styles.profileRow}>
-      <Text style={styles.profileName} numberOfLines={1}>
-        {firstWord}
-      </Text>
+  const initials = display
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((w) => w.charAt(0).toUpperCase())
+    .join('');
+
+  const content = (
+    <View style={[styles.profileRow, compact && styles.profilePillCompact]}>
+      {!compact ? (
+        <Text style={styles.profileName} numberOfLines={1}>
+          {firstWord}
+        </Text>
+      ) : null}
       {avatarUrl ? (
-        <Image source={{ uri: avatarUrl }} style={styles.avatarImg} />
+        <Image source={{ uri: avatarUrl }} style={[styles.avatarImg, { width: size, height: size, borderRadius: size / 2 }]} />
       ) : (
-        <View style={styles.avatarFallback}>
-          <Ionicons name="person-circle-outline" size={24} color="#fff" />
+        <View style={[styles.avatarFallback, { width: size, height: size, borderRadius: size / 2 }]}>
+          <Text style={styles.avatarInitialsText}>{initials || 'U'}</Text>
         </View>
       )}
+      {compact ? (
+        <Text style={[styles.profileName, { fontSize: 12.5, maxWidth: 82 }]} numberOfLines={1}>
+          {firstWord}
+        </Text>
+      ) : null}
     </View>
   );
+
+  if (onPress) {
+    return (
+      <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel="Open Profile" hitSlop={8}>
+        {content}
+      </Pressable>
+    );
+  }
+  return content;
 }
 
 export function EmptyState({ title, subtitle }: { title: string; subtitle?: string }) {
@@ -276,8 +305,19 @@ const styles = StyleSheet.create({
   errKey: { fontWeight: '800' },
   errCode: { fontSize: 11.5, fontWeight: '700', color: '#991B1B', marginTop: 8 },
   profileRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  profilePillCompact: {
+    flexDirection: 'row-reverse',
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: T.border,
+    borderRadius: 999,
+    paddingLeft: 4,
+    paddingRight: 10,
+    paddingVertical: 3,
+    gap: 6,
+  },
   profileName: { fontSize: 15, fontWeight: '700', color: T.deepGreen, maxWidth: 140 },
-  avatarImg: { width: 34, height: 34, borderRadius: 17, borderWidth: 1, borderColor: T.border },
+  avatarImg: { width: 34, height: 34, borderRadius: 17, borderWidth: 1.5, borderColor: T.border },
   avatarFallback: {
     width: 34,
     height: 34,
@@ -286,6 +326,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  avatarInitialsText: { color: '#FFFFFF', fontSize: 12, fontWeight: '800' },
   empty: { padding: 28, alignItems: 'center' },
   emptyIconWrap: {
     width: 48,

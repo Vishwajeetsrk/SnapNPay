@@ -14,11 +14,30 @@ export interface MobileUser {
   driveFolderUrl?: string;
 }
 
+export interface MobileEmailDesign {
+  layoutStyle: 'MODERN_CARD' | 'BANNER_HEADER' | 'COMPACT_EXEC';
+  headerColor: string;
+  buttonColor: string;
+  accentColor: string;
+  canvasColor: string;
+  footerNote: string;
+  logoUrl?: string;
+  showLogo: boolean;
+  showQuickLinks: boolean;
+  adminNotificationEmails?: string;
+  financeNotificationEmails?: string;
+  failureNotificationEmails?: string;
+  notifyEmployeeOnSync?: boolean;
+  notifyAdminOnMismatch?: boolean;
+  notifyOnFailure?: boolean;
+}
+
 export interface MobileBranding {
   appName: string;
   organizationName: string;
   shortName: string;
   tagline: string;
+  supportEmail?: string;
   websiteUrl?: string;
   logoUrl: string;
   primaryColor: string;
@@ -36,6 +55,9 @@ export interface MobileBranding {
   maxAmountInr?: number;
   requireCciForTravel?: boolean;
   requireProjectAdmin?: boolean;
+  spreadsheetUrl?: string;
+  rootDriveFolderUrl?: string;
+  emailDesign?: MobileEmailDesign;
 }
 
 export interface MobileExpenseRecord {
@@ -54,6 +76,10 @@ export interface MobileExpenseRecord {
   comments: string;
   driveUrl: string;
   gpayUrl: string;
+  commentUrl?: string;
+  name?: string;
+  email?: string;
+  sheetName?: string;
   targetRow: number | null;
   sheetUrl?: string;
   driveFolderUrl?: string;

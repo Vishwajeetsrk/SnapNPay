@@ -41,7 +41,7 @@ function getEmailTemplateMap_(ss) {
   return templates;
 }
 
-function resolveNotificationRecipients_(ruleString, user, runtime) {
+function resolveNotificationRecipients_(ruleString, user, runtime, ss) {
   const rules = parseListSetting_(ruleString || 'EMPLOYEE', false).map(function(r) {
     return r.toUpperCase();
   });
@@ -56,14 +56,36 @@ function resolveNotificationRecipients_(ruleString, user, runtime) {
   if (rules.indexOf('EMPLOYEE') !== -1 && user && user.email) {
     addAll([user.email]);
   }
+  const hasAdminOrFailureRule = rules.indexOf('ADMIN') !== -1 || rules.indexOf('FAILURE') !== -1;
+  let adminExplicitCount = 0;
   if (rules.indexOf('ADMIN') !== -1 && runtime && runtime.integrations) {
-    addAll(parseEmailList_(runtime.integrations.admin_notification_emails));
+    const adminList = parseEmailList_(runtime.integrations.admin_notification_emails);
+    adminExplicitCount += adminList.length;
+    addAll(adminList);
   }
   if (rules.indexOf('FINANCE') !== -1 && runtime && runtime.integrations) {
     addAll(parseEmailList_(runtime.integrations.finance_notification_emails));
   }
   if (rules.indexOf('FAILURE') !== -1 && runtime && runtime.integrations) {
-    addAll(parseEmailList_(runtime.integrations.failure_notification_emails));
+    const failList = parseEmailList_(runtime.integrations.failure_notification_emails);
+    adminExplicitCount += failList.length;
+    addAll(failList);
+  }
+
+  if (hasAdminOrFailureRule && adminExplicitCount === 0) {
+    if (runtime && runtime.organization && runtime.organization.support_email) {
+      addAll([runtime.organization.support_email]);
+    }
+    if (typeof getAllUsers_ === 'function') {
+      try {
+        const users = getAllUsers_(ss || getMainSpreadsheet_());
+        users.forEach(function(u) {
+          if (u && u.active && String(u.role || '').toUpperCase() === 'ADMIN' && u.email) {
+            addAll([u.email]);
+          }
+        });
+      } catch (ignore) {}
+    }
   }
 
   return Object.keys(set);
@@ -104,16 +126,20 @@ function buildEmailLinksContext_(user, context, rt, spreadsheet) {
   const attachUrl = /^https:\/\//i.test(String(context.gpayUrl || '').trim())
     ? String(context.gpayUrl).trim()
     : '';
+  const commentAttachUrl = /^https:\/\//i.test(String(context.commentUrl || '').trim())
+    ? String(context.commentUrl).trim()
+    : '';
   const websiteUrl = (rt && rt.organization && rt.organization.website_url && /^https?:\/\//i.test(rt.organization.website_url))
     ? String(rt.organization.website_url).trim()
     : 'https://godreams.org/';
 
   return {
-    portalUrl: portalUrl,
+    portalUrl: String(context.portalUrl || '').trim() || portalUrl,
     sheetUrl: sheetUrl,
     driveFolderUrl: driveFolderUrl,
     billLinks: billLinks,
     attachUrl: attachUrl,
+    commentAttachUrl: commentAttachUrl,
     websiteUrl: websiteUrl
   };
 }
@@ -246,6 +272,9 @@ function buildEmailVisualOutput_(templateKey, context, links, rt, opts) {
     if (links.attachUrl) {
       actionButtons.push('<a href="' + escapeHtmlEmail_(links.attachUrl) + '" style="' + btnStyleSecondary + '">View Comment Attachment</a>');
     }
+    if (links.commentAttachUrl) {
+      actionButtons.push('<a href="' + escapeHtmlEmail_(links.commentAttachUrl) + '" style="' + btnStyleSecondary + '">View Comment Photo</a>');
+    }
   }
 
   const actionsHtml = actionButtons.length
@@ -333,7 +362,7 @@ function sendTemplatedNotification_(templateKey, user, vars, runtime, ss) {
     const effectiveRule = key === 'SUBMISSION_FAILED' && baseRule.indexOf('EMPLOYEE') === -1
       ? baseRule + ',EMPLOYEE'
       : baseRule;
-    const recipients = resolveNotificationRecipients_(effectiveRule, user, rt);
+    const recipients = resolveNotificationRecipients_(effectiveRule, user, rt, spreadsheet);
     if (!recipients.length) {
       return { ok: false, error: 'No valid recipients configured for ' + key };
     }

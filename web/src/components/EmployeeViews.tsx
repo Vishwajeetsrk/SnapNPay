@@ -1,29 +1,58 @@
-import { useEffect, useMemo, useState } from 'react';
-import { Bell, CheckCircle2, ExternalLink, FileUp, PlusCircle, RefreshCw, Search, Trash2 } from 'lucide-react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import {
+  AlertCircle,
+  Bell,
+  Briefcase,
+  Building2,
+  Calendar,
+  Camera,
+  Car,
+  CheckCircle2,
+  Clock,
+  CreditCard,
+  ExternalLink,
+  Eye,
+  FileText,
+  FileUp,
+  FolderOpen,
+  IndianRupee,
+  MapPin,
+  MessageSquarePlus,
+  PlusCircle,
+  Receipt,
+  RefreshCw,
+  RotateCcw,
+  Search,
+  Send,
+  Sheet,
+  Sparkles,
+  Tag,
+  Trash2,
+} from 'lucide-react';
 import { z } from 'zod';
 import {
   webApi,
-  type WebBranding,
   type WebDropdownOption,
-  type WebExpenseRecord,
   type WebUser,
 } from '../api';
+import { readWebCache, writeWebCache } from '../cache';
+import {
+  extendedWebApi,
+  type WebBrandingFull,
+  type WebExpenseRecordFull,
+  type WebUserFull,
+} from '../extendedApi';
+import { UserAvatarBubble } from './CorbelNavShell';
 import { sendWebPasswordReset } from '../firebase';
 
-const WEB_DRAFT_KEY = 'snapnpay_web_expense_draft_v2';
+const WEB_DRAFT_KEY = 'snapnpay_web_expense_draft_v3';
 const WEB_QUEUE_KEY = 'snapnpay_web_offline_queue_v2';
 
-const expenseSchema = z.object({
-  expenseDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Select a valid YYYY-MM-DD date'),
-  expenseType: z.string().min(1, 'Select Expense Type'),
-  location: z.string().min(1, 'Select Location'),
-  expenseDetails: z.string().min(3, 'Enter at least 3 characters in Details'),
-  enteredAmount: z.number().positive('Amount must be greater than 0').max(100000),
-});
+type UploadKind = 'BILL' | 'GPAY' | 'COMMENT';
 
 interface UploadFileEntry {
   id: string;
-  kind: 'BILL' | 'GPAY';
+  kind: UploadKind;
   filename: string;
   mimeType: string;
   size: number;
@@ -33,6 +62,26 @@ interface UploadFileEntry {
   driveFileId?: string;
   driveUrl?: string;
   error?: string;
+}
+
+interface RecentChoices {
+  expenseType?: string;
+  location?: string;
+  cciName?: string;
+  modeOfTransport?: string;
+  projectAdmin?: string;
+  recentValues?: Record<string, string[]>;
+}
+
+interface DashboardSummary {
+  totalCount: number;
+  totalAmount: number;
+  syncedCount: number;
+  pendingCount: number;
+  mismatchCount: number;
+  failedCount: number;
+  byCategory?: Record<string, { count: number; amount: number }>;
+  recentRecords: WebExpenseRecordFull[];
 }
 
 function StatusPill({ status }: { status: string }) {
@@ -45,10 +94,10 @@ function StatusPill({ status }: { status: string }) {
         : s.includes('FAIL') || s === 'CRITICAL'
           ? 'badge badge-err'
           : 'badge badge-muted';
-  return <span className={cls}>{s}</span>;
+  return <span className={cls}>{s.replace(/_/g, ' ')}</span>;
 }
 
-function readFileAsBase64(file: File): Promise<string> {
+function readRawBase64(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => {
@@ -60,41 +109,97 @@ function readFileAsBase64(file: File): Promise<string> {
   });
 }
 
+async function prepareUploadFile(
+  file: File
+): Promise<{ filename: string; mimeType: string; size: number; base64Content: string }> {
+  const mime = file.type || 'application/octet-stream';
+  if (!mime.startsWith('image/') || mime === 'image/svg+xml' || file.size <= 650 * 1024) {
+    const b64 = await readRawBase64(file);
+    return { filename: file.name, mimeType: mime, size: file.size, base64Content: b64 };
+  }
+
+  // Fast client-side resize/compress for large mobile/camera photos (>650 KB)
+  try {
+    const dataUrl = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result || ''));
+      reader.onerror = () => reject(new Error('Image read error'));
+      reader.readAsDataURL(file);
+    });
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error('Image decode error'));
+      el.src = dataUrl;
+    });
+    const maxEdge = 1600;
+    const scale = Math.min(1, maxEdge / Math.max(img.width, img.height));
+    const width = Math.max(1, Math.round(img.width * scale));
+    const height = Math.max(1, Math.round(img.height * scale));
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      ctx.drawImage(img, 0, 0, width, height);
+      const outDataUrl = canvas.toDataURL('image/jpeg', 0.82);
+      const outB64 = outDataUrl.split(',')[1] || '';
+      const outBytes = Math.round((outB64.length * 3) / 4);
+      if (outB64 && outBytes < file.size) {
+        const cleanName = file.name.replace(/\.\w+$/, '.jpg');
+        return { filename: cleanName, mimeType: 'image/jpeg', size: outBytes, base64Content: outB64 };
+      }
+    }
+  } catch {
+    // Fall back to original file
+  }
+  const b64 = await readRawBase64(file);
+  return { filename: file.name, mimeType: mime, size: file.size, base64Content: b64 };
+}
+
 export function EmployeeDashboard({
   user,
   branding,
   onNavigate,
 }: {
   user: WebUser;
-  branding: WebBranding;
+  branding: WebBrandingFull;
   onNavigate: (tab: string) => void;
 }) {
-  const [summary, setSummary] = useState<{
-    totalCount: number;
-    totalAmount: number;
-    syncedCount: number;
-    pendingCount: number;
-    mismatchCount: number;
-    failedCount: number;
-    recentRecords: WebExpenseRecord[];
-  } | null>(null);
-  const [byCategory, setByCategory] = useState<Record<string, { count: number; amount: number }>>({});
-  const [loading, setLoading] = useState(true);
+  const cachedSummary = readWebCache<DashboardSummary>(`dash_${user.email}`);
+  const [summary, setSummary] = useState<DashboardSummary | null>(cachedSummary);
+  const [byCategory, setByCategory] = useState<Record<string, { count: number; amount: number }>>(
+    cachedSummary?.byCategory || {}
+  );
+  const [loading, setLoading] = useState(!cachedSummary);
+  const [syncingNote, setSyncingNote] = useState(false);
 
   async function load() {
-    setLoading(true);
+    if (!summary) setLoading(true);
+    setSyncingNote(true);
     try {
-      const [d, r] = await Promise.all([webApi.getDashboard(), webApi.getReports()]);
-      setSummary(d.summary);
-      setByCategory(r.report.byCategory || {});
+      const d = await webApi.getDashboard();
+      const dashSummary = d.summary as DashboardSummary;
+      if (dashSummary.byCategory) {
+        setSummary(dashSummary);
+        setByCategory(dashSummary.byCategory);
+        writeWebCache(`dash_${user.email}`, dashSummary);
+      } else {
+        const r = await webApi.getReports();
+        const combined = { ...dashSummary, byCategory: r.report.byCategory || {} };
+        setSummary(combined);
+        setByCategory(combined.byCategory || {});
+        writeWebCache(`dash_${user.email}`, combined);
+      }
     } finally {
       setLoading(false);
+      setSyncingNote(false);
     }
   }
 
   useEffect(() => {
     void load();
-  }, []);
+  }, [user.email]);
 
   const sym = branding.currencySymbol || '₹';
   const catEntries = Object.entries(byCategory).sort((a, b) => b[1].amount - a[1].amount);
@@ -103,11 +208,21 @@ export function EmployeeDashboard({
   return (
     <div>
       <div className="card">
-        <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
+        <div className="toolbar-row">
           <div>
-            <h2 className="font-display">Welcome back, {user.name}</h2>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              <h2 className="font-display">Welcome back, {user.name}</h2>
+              <span className="badge badge-ok">
+                <Sheet size={12} /> Sheet &amp; Drive Connected
+              </span>
+              {syncingNote && summary ? (
+                <span className="badge badge-muted">
+                  <Clock size={12} /> Refreshing…
+                </span>
+              ) : null}
+            </div>
             <div style={{ fontSize: 13.5, color: 'var(--muted)', marginTop: 4 }}>
-              {user.email} • Role: <strong>{user.role}</strong> • Sheet Tab: <strong>{user.sheetName || '—'}</strong>
+              {user.email} • Role: <strong>{user.role}</strong> • Sheet Tab: <strong>{user.sheetName || 'Auto-created on first claim'}</strong>
             </div>
           </div>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
@@ -117,16 +232,16 @@ export function EmployeeDashboard({
               </button>
             ) : null}
             <button className="btn btn-secondary" onClick={() => onNavigate('SUBMISSIONS')}>
-              My Submissions
+              <Receipt size={15} /> My Submissions
             </button>
-            {user.sheetUrl ? (
-              <a className="btn btn-secondary" href={user.sheetUrl} target="_blank" rel="noreferrer">
-                <ExternalLink size={15} /> Open Sheet
+            {user.sheetUrl || branding.spreadsheetUrl ? (
+              <a className="btn btn-secondary" href={user.sheetUrl || branding.spreadsheetUrl} target="_blank" rel="noreferrer">
+                <Sheet size={15} /> Open Google Sheet
               </a>
             ) : null}
-            {user.driveFolderUrl ? (
-              <a className="btn btn-secondary" href={user.driveFolderUrl} target="_blank" rel="noreferrer">
-                <ExternalLink size={15} /> Open Drive
+            {user.driveFolderUrl || branding.rootDriveFolderUrl ? (
+              <a className="btn btn-secondary" href={user.driveFolderUrl || branding.rootDriveFolderUrl} target="_blank" rel="noreferrer">
+                <FolderOpen size={15} /> Open Drive Folder
               </a>
             ) : null}
           </div>
@@ -144,15 +259,15 @@ export function EmployeeDashboard({
             </div>
             <div className="kpi-tile">
               <div className="kpi-val" style={{ color: 'var(--warning)' }}>{summary?.pendingCount ?? 0}</div>
-              <div className="kpi-lbl">Pending</div>
+              <div className="kpi-lbl">Pending OCR</div>
             </div>
             <div className="kpi-tile">
               <div className="kpi-val" style={{ color: 'var(--success)' }}>{summary?.syncedCount ?? 0}</div>
-              <div className="kpi-lbl">Matched / Synced</div>
+              <div className="kpi-lbl">Synced to Sheet</div>
             </div>
             <div className="kpi-tile">
               <div className="kpi-val" style={{ color: '#EA580C' }}>{summary?.mismatchCount ?? 0}</div>
-              <div className="kpi-lbl">Mismatch</div>
+              <div className="kpi-lbl">Needs Explanation</div>
             </div>
             <div className="kpi-tile">
               <div className="kpi-val">
@@ -222,6 +337,107 @@ export function EmployeeDashboard({
   );
 }
 
+function SmartSelectField({
+  label,
+  fieldName,
+  options,
+  value,
+  recentValues,
+  placeholder,
+  required,
+  onSelect,
+}: {
+  label: string;
+  fieldName: string;
+  options: WebDropdownOption[];
+  value: string;
+  recentValues: string[];
+  placeholder: string;
+  required?: boolean;
+  onSelect: (val: string) => void;
+}) {
+  const [filter, setFilter] = useState('');
+
+  const filtered = useMemo(() => {
+    const q = filter.trim().toLowerCase();
+    if (!q) return options;
+    return options.filter((o) => `${o.value} ${o.displayLabel || ''}`.toLowerCase().includes(q));
+  }, [options, filter]);
+
+  const suggested = useMemo(() => {
+    const optValues = new Set(options.map((o) => o.value));
+    const recents = recentValues.filter((v) => optValues.has(v));
+    if (recents.length >= 4) return recents.slice(0, 6);
+    const extras = options.map((o) => o.value).filter((v) => !recents.includes(v));
+    return [...recents, ...extras].slice(0, 6);
+  }, [options, recentValues]);
+
+  return (
+    <div>
+      <div className="field">
+        <label>
+          {label} {required ? '*' : '(Optional)'}
+        </label>
+        {options.length > 8 ? (
+          <div style={{ position: 'relative', marginBottom: 8 }}>
+            <Search size={15} style={{ position: 'absolute', left: 12, top: 14, color: 'var(--muted)' }} />
+            <input
+              className="input"
+              style={{ paddingLeft: 34 }}
+              value={filter}
+              onChange={(e) => setFilter(e.target.value)}
+              placeholder={`Search ${options.length} ${label.toLowerCase()} options…`}
+            />
+          </div>
+        ) : null}
+        <select
+          className="select"
+          value={value}
+          onChange={(e) => onSelect(e.target.value)}
+        >
+          <option value="">{placeholder}</option>
+          {filtered.map((o) => (
+            <option key={o.id} value={o.value}>
+              {o.displayLabel || o.value}
+            </option>
+          ))}
+        </select>
+      </div>
+
+      {suggested.length > 0 ? (
+        <div style={{ marginTop: 6 }}>
+          <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--muted)', marginBottom: 6, display: 'flex', alignItems: 'center', gap: 5 }}>
+            <Sparkles size={13} color="#FF8A45" /> Quick Picks &amp; Suggestions
+          </div>
+          <div className="chip-wrap">
+            {suggested.map((optVal) => {
+              const optObj = options.find((x) => x.value === optVal);
+              const labelText = optObj?.displayLabel || optVal;
+              return (
+                <button
+                  type="button"
+                  key={optVal}
+                  className={`chip ${value === optVal ? 'active' : ''}`}
+                  onClick={() => onSelect(optVal)}
+                >
+                  {labelText}
+                </button>
+              );
+            })}
+            {!required && value ? (
+              <button type="button" className="chip" onClick={() => onSelect('')}>
+                Clear
+              </button>
+            ) : null}
+          </div>
+        </div>
+      ) : (
+        <span style={{ color: 'var(--muted)', fontSize: 13 }}>No active options configured for {fieldName}.</span>
+      )}
+    </div>
+  );
+}
+
 export function NewExpenseView({
   user,
   branding,
@@ -229,32 +445,39 @@ export function NewExpenseView({
   onSubmitted,
 }: {
   user: WebUser;
-  branding: WebBranding;
+  branding: WebBrandingFull;
   lists: WebDropdownOption[];
   onSubmitted: () => void;
 }) {
+  const recentKey = `recent_choices_${user.email}`;
+  const savedRecent = readWebCache<RecentChoices>(recentKey, 1000 * 60 * 60 * 24 * 30) || {};
+
   const [step, setStep] = useState(1);
   const [expenseDate, setExpenseDate] = useState(new Date().toISOString().slice(0, 10));
   const [expenseType, setExpenseType] = useState('');
   const [location, setLocation] = useState('');
   const [cciName, setCciName] = useState('');
   const [modeOfTransport, setModeOfTransport] = useState('');
-  const [projectAdmin, setProjectAdmin] = useState(user.defaultProject || '');
+  const [projectAdmin, setProjectAdmin] = useState(user.defaultProject || savedRecent.projectAdmin || '');
   const [expenseDetails, setExpenseDetails] = useState('');
   const [enteredAmount, setEnteredAmount] = useState('');
   const [comments, setComments] = useState('');
   const [bills, setBills] = useState<UploadFileEntry[]>([]);
   const [gpay, setGpay] = useState<UploadFileEntry | null>(null);
+  const [commentPhoto, setCommentPhoto] = useState<UploadFileEntry | null>(null);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
   const [err, setErr] = useState('');
+  const [draftSavedAt, setDraftSavedAt] = useState<string>('');
 
   const byField = useMemo(() => {
     const map: Record<string, WebDropdownOption[]> = {};
-    lists.filter((x) => x.active).forEach((o) => {
-      if (!map[o.field]) map[o.field] = [];
-      map[o.field].push(o);
-    });
+    lists
+      .filter((x) => x.active)
+      .forEach((o) => {
+        if (!map[o.field]) map[o.field] = [];
+        map[o.field].push(o);
+      });
     return map;
   }, [lists]);
 
@@ -293,53 +516,74 @@ export function NewExpenseView({
           comments,
         })
       );
+      setDraftSavedAt(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
     } catch {
       // Ignore storage error
     }
   }, [expenseDate, expenseType, location, cciName, modeOfTransport, projectAdmin, expenseDetails, enteredAmount, comments]);
 
-  async function handleFileSelect(files: FileList | null, kind: 'BILL' | 'GPAY') {
+  const maxAmount = branding.maxAmountInr || 100000;
+  const maxBills = branding.maxFilesPerSubmission || 5;
+  const maxMb = branding.maxFileMb || 8;
+  const sym = branding.currencySymbol || '₹';
+
+  const expenseSchema = useMemo(
+    () =>
+      z.object({
+        expenseDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Select a valid YYYY-MM-DD date'),
+        expenseType: z.string().min(1, 'Select Expense Type (Step 2)'),
+        location: z.string().min(1, 'Select Location (Step 3)'),
+        expenseDetails: z.string().min(3, 'Enter at least 3 characters in Expense Details (Step 7)'),
+        enteredAmount: z
+          .number()
+          .positive('Amount must be greater than 0 (Step 8)')
+          .max(maxAmount, `Amount cannot exceed ${sym}${maxAmount}`),
+      }),
+    [maxAmount, sym]
+  );
+
+  async function handleFileSelect(files: FileList | null, kind: UploadKind) {
     if (!files || !files.length) return;
     setErr('');
-    const maxBills = branding.maxFilesPerSubmission || 5;
-    const maxBytes = (branding.maxFileMb || 10) * 1024 * 1024;
+    const maxBytes = maxMb * 1024 * 1024;
     const selected: UploadFileEntry[] = [];
 
     for (const f of Array.from(files)) {
       if (kind === 'BILL' && bills.length + selected.length >= maxBills) break;
-      if (f.size > maxBytes) {
-        setErr(`${f.name} exceeds ${branding.maxFileMb || 10} MB limit.`);
+      const prepared = await prepareUploadFile(f);
+      if (prepared.size > maxBytes) {
+        setErr(`${f.name} exceeds ${maxMb} MB limit even after compression.`);
         continue;
       }
-      const b64 = await readFileAsBase64(f);
       selected.push({
         id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
         kind,
-        filename: f.name,
-        mimeType: f.type || 'application/octet-stream',
-        size: f.size,
-        base64Content: b64,
+        filename: prepared.filename,
+        mimeType: prepared.mimeType,
+        size: prepared.size,
+        base64Content: prepared.base64Content,
         stage: 'PREPARING',
         progress: 0,
       });
     }
     if (kind === 'GPAY' && selected[0]) setGpay(selected[0]);
+    else if (kind === 'COMMENT' && selected[0]) setCommentPhoto(selected[0]);
     else if (selected.length) setBills((prev) => [...prev, ...selected].slice(0, maxBills));
   }
 
   async function uploadEntry(entry: UploadFileEntry): Promise<{ driveFileId: string; driveUrl: string }> {
     const update = (patch: Partial<UploadFileEntry>) => {
       if (entry.kind === 'GPAY') setGpay((p) => (p ? { ...p, ...patch } : null));
+      else if (entry.kind === 'COMMENT') setCommentPhoto((p) => (p ? { ...p, ...patch } : null));
       else setBills((prev) => prev.map((x) => (x.id === entry.id ? { ...x, ...patch } : x)));
     };
-    update({ stage: 'UPLOADING', progress: 50, error: undefined });
-    const res = await webApi.uploadDocument({
+    update({ stage: 'UPLOADING', progress: 55, error: undefined });
+    const res = await extendedWebApi.uploadDocument({
       filename: entry.filename,
       mimeType: entry.mimeType,
       base64Content: entry.base64Content,
       kind: entry.kind,
     });
-    update({ stage: 'VERIFYING', progress: 85 });
     update({
       stage: 'COMPLETE',
       progress: 100,
@@ -347,6 +591,34 @@ export function NewExpenseView({
       driveUrl: res.document.driveUrl,
     });
     return res.document;
+  }
+
+  function applyLastUsedDefaults() {
+    if (savedRecent.expenseType) setExpenseType(savedRecent.expenseType);
+    if (savedRecent.location) setLocation(savedRecent.location);
+    if (savedRecent.cciName) setCciName(savedRecent.cciName);
+    if (savedRecent.modeOfTransport) setModeOfTransport(savedRecent.modeOfTransport);
+    if (savedRecent.projectAdmin) setProjectAdmin(savedRecent.projectAdmin);
+    setMsg('Filled your last used category, location, CCI, transport, and project defaults.');
+  }
+
+  function clearDraft() {
+    window.localStorage.removeItem(WEB_DRAFT_KEY);
+    setExpenseDate(new Date().toISOString().slice(0, 10));
+    setExpenseType('');
+    setLocation('');
+    setCciName('');
+    setModeOfTransport('');
+    setProjectAdmin(user.defaultProject || '');
+    setExpenseDetails('');
+    setEnteredAmount('');
+    setComments('');
+    setBills([]);
+    setGpay(null);
+    setCommentPhoto(null);
+    setStep(1);
+    setErr('');
+    setMsg('Draft cleared.');
   }
 
   async function handleSubmit() {
@@ -368,6 +640,15 @@ export function NewExpenseView({
       setErr(parsed.error.issues.map((i) => i.message).join(' • '));
       return;
     }
+    if (branding.requireProjectAdmin && !projectAdmin.trim()) {
+      setErr('Project / Admin selection is required by organization rules (Step 6).');
+      return;
+    }
+    if (branding.requireCciForTravel && /travel|intercity|intracity/i.test(expenseType) && !cciName.trim()) {
+      setErr('CCI Name is required for travel expenses by organization rules (Step 4).');
+      return;
+    }
+
     const reqId = `WEB-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     const payload: Record<string, unknown> = {
       clientRequestId: reqId,
@@ -379,26 +660,56 @@ export function NewExpenseView({
     };
     setBusy(true);
     try {
-      const billDocs = [];
-      for (const b of bills) {
-        if (b.driveFileId && b.driveUrl) billDocs.push({ driveFileId: b.driveFileId, driveUrl: b.driveUrl });
-        else billDocs.push(await uploadEntry(b));
-      }
-      if (billDocs.length) {
-        payload.driveFileId = billDocs.map((d) => d.driveFileId).join('\n');
-        payload.driveUrl = billDocs.map((d) => d.driveUrl).join('\n');
+      const uploadedBills = await Promise.all(
+        bills.map((b) =>
+          b.driveFileId && b.driveUrl
+            ? Promise.resolve({ driveFileId: b.driveFileId, driveUrl: b.driveUrl })
+            : uploadEntry(b)
+        )
+      );
+      if (uploadedBills.length) {
+        payload.driveFileId = uploadedBills.map((d) => d.driveFileId).join('\n');
+        payload.driveUrl = uploadedBills.map((d) => d.driveUrl).join('\n');
       }
       if (gpay) {
         const gdoc = gpay.driveFileId && gpay.driveUrl ? gpay : await uploadEntry(gpay);
         payload.gpayFileId = gdoc.driveFileId;
         payload.gpayUrl = gdoc.driveUrl;
       }
+      if (commentPhoto) {
+        const cdoc = commentPhoto.driveFileId && commentPhoto.driveUrl ? commentPhoto : await uploadEntry(commentPhoto);
+        payload.commentFileId = cdoc.driveFileId;
+        payload.commentUrl = cdoc.driveUrl;
+      }
 
       const res = await webApi.createRecord(payload);
+
+      // Save recent selections for instant future autofill
+      const prevRecs = savedRecent.recentValues || {};
+      const pushRecent = (key: string, val: string) => {
+        if (!val) return prevRecs[key] || [];
+        return [val, ...(prevRecs[key] || []).filter((x) => x !== val)].slice(0, 6);
+      };
+      writeWebCache<RecentChoices>(recentKey, {
+        expenseType,
+        location,
+        cciName,
+        modeOfTransport,
+        projectAdmin,
+        recentValues: {
+          'Type of expense': pushRecent('Type of expense', expenseType),
+          Location: pushRecent('Location', location),
+          'CCI Name': pushRecent('CCI Name', cciName),
+          'Mode of transport': pushRecent('Mode of transport', modeOfTransport),
+          'Project/Admin': pushRecent('Project/Admin', projectAdmin),
+        },
+      });
+
       window.localStorage.removeItem(WEB_DRAFT_KEY);
       setMsg(`Submitted ${res.record.reimbursementId} (${res.record.status}).`);
       setBills([]);
       setGpay(null);
+      setCommentPhoto(null);
       setExpenseDetails('');
       setEnteredAmount('');
       setComments('');
@@ -414,7 +725,7 @@ export function NewExpenseView({
       }
       setErr(
         submitErr instanceof Error
-          ? `${submitErr.message} (Saved locally with ID ${reqId})`
+          ? `${submitErr.message} (Saved locally with ID ${reqId}. Both you and Admin receive alerts on workspace sync errors.)`
           : 'Network error — saved locally for retry.'
       );
     } finally {
@@ -422,92 +733,184 @@ export function NewExpenseView({
     }
   }
 
-  const stageNames = [
-    '1 Date',
-    '2 Type',
-    '3 Location',
-    '4 CCI',
-    '5 Transport',
-    '6 Project',
-    '7 Details',
-    '8 Amount',
-    '9 Receipts (<=5)',
-    '10 Proof (<=1)',
-    '11 Comments',
-    '12 Review',
-    '13 Submit',
+  const stages: Array<{ id: number; label: string; title: string; icon: ReactNode; done: boolean }> = [
+    { id: 1, label: '1 Date', title: 'Date of Expense', icon: <Calendar size={13} />, done: Boolean(expenseDate) },
+    { id: 2, label: '2 Type', title: 'Type of Expense', icon: <Tag size={13} />, done: Boolean(expenseType) },
+    { id: 3, label: '3 Location', title: 'Location', icon: <MapPin size={13} />, done: Boolean(location) },
+    { id: 4, label: '4 CCI', title: 'CCI / Home Name', icon: <Building2 size={13} />, done: Boolean(cciName) },
+    { id: 5, label: '5 Transport', title: 'Mode of Transport', icon: <Car size={13} />, done: Boolean(modeOfTransport) },
+    { id: 6, label: '6 Project', title: 'Project / Admin', icon: <Briefcase size={13} />, done: Boolean(projectAdmin) },
+    { id: 7, label: '7 Details', title: 'Expense Details', icon: <FileText size={13} />, done: expenseDetails.trim().length >= 3 },
+    { id: 8, label: '8 Amount', title: 'Claim Amount', icon: <IndianRupee size={13} />, done: Number(enteredAmount) > 0 },
+    { id: 9, label: `9 Receipts (Up to ${maxBills})`, title: `Attach Bills (Up to ${maxBills} Files)`, icon: <Receipt size={13} />, done: bills.length > 0 },
+    { id: 10, label: '10 Payment Proof', title: 'Payment Proof (Optional • 1 File)', icon: <CreditCard size={13} />, done: Boolean(gpay) },
+    { id: 11, label: '11 Comments & Photo', title: 'Comments & Supporting Photo (Optional)', icon: <MessageSquarePlus size={13} />, done: Boolean(comments.trim() || commentPhoto) },
+    { id: 12, label: '12 Review', title: 'Review Claim Details', icon: <Eye size={13} />, done: false },
+    { id: 13, label: '13 Submit', title: 'Submit & Sync to Sheet + Drive', icon: <Send size={13} />, done: false },
   ];
 
-  const renderSelect = (fieldName: string, val: string, setVal: (v: string) => void) => {
-    const opts = byField[fieldName] || [];
-    return (
-      <div className="chip-wrap">
-        {opts.map((o) => (
-          <button
-            type="button"
-            key={o.id}
-            className={`chip ${val === o.value ? 'active' : ''}`}
-            onClick={() => setVal(o.value)}
-          >
-            {o.displayLabel || o.value}
-          </button>
-        ))}
-        {opts.length === 0 ? <span style={{ color: 'var(--muted)', fontSize: 13 }}>No active options in {fieldName}.</span> : null}
-      </div>
-    );
-  };
+  const activeStage = stages[step - 1];
 
   return (
     <div className="card">
-      <div className="chip-wrap" style={{ marginBottom: 16 }}>
-        {stageNames.map((label, idx) => (
+      <div className="toolbar-row" style={{ marginBottom: 12 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          <span className="badge badge-ok">
+            <CheckCircle2 size={12} /> Draft Autosaved {draftSavedAt ? `at ${draftSavedAt}` : ''}
+          </span>
+          {(savedRecent.location || savedRecent.expenseType || savedRecent.projectAdmin) ? (
+            <button
+              type="button"
+              className="btn btn-secondary"
+              style={{ minHeight: 34, padding: '4px 10px', fontSize: 12.5 }}
+              onClick={applyLastUsedDefaults}
+            >
+              <Sparkles size={13} /> Fill Last Choices
+            </button>
+          ) : null}
+        </div>
+        <button
+          type="button"
+          className="btn btn-secondary"
+          style={{ minHeight: 34, padding: '4px 10px', fontSize: 12.5 }}
+          onClick={clearDraft}
+        >
+          <RotateCcw size={13} /> Reset Draft
+        </button>
+      </div>
+
+      <div className="stage-strip">
+        {stages.map((st) => (
           <button
-            key={label}
+            key={st.id}
             type="button"
-            className={`chip ${step === idx + 1 ? 'active' : ''}`}
-            onClick={() => setStep(idx + 1)}
+            className={`stage-pill ${step === st.id ? 'active' : st.done ? 'done' : ''}`}
+            onClick={() => setStep(st.id)}
           >
-            {label}
+            {st.icon}
+            <span>{st.label}</span>
           </button>
         ))}
       </div>
 
-      <h3 className="card-title">{stageNames[step - 1]}</h3>
+      <h3 className="card-title" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+        {activeStage.icon}
+        <span>
+          Step {step} of 13 • {activeStage.title}
+        </span>
+      </h3>
 
       {step === 1 ? (
         <div className="field">
-          <label>Date of Expense</label>
+          <label>Date of Expense *</label>
           <input type="date" className="input" value={expenseDate} onChange={(e) => setExpenseDate(e.target.value)} />
+          <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 6 }}>
+            {branding.allowFutureDates ? 'Future dates are allowed by organization policy.' : 'Defaults to today. Future dates are restricted unless allowed by Admin.'}
+          </div>
         </div>
       ) : null}
-      {step === 2 ? renderSelect('Type of expense', expenseType, setExpenseType) : null}
-      {step === 3 ? renderSelect('Location', location, setLocation) : null}
-      {step === 4 ? renderSelect('CCI Name', cciName, setCciName) : null}
-      {step === 5 ? renderSelect('Mode of transport', modeOfTransport, setModeOfTransport) : null}
-      {step === 6 ? renderSelect('Project/Admin', projectAdmin, setProjectAdmin) : null}
+
+      {step === 2 ? (
+        <SmartSelectField
+          label="Type of expense"
+          fieldName="Type of expense"
+          options={byField['Type of expense'] || []}
+          value={expenseType}
+          recentValues={savedRecent.recentValues?.['Type of expense'] || []}
+          placeholder="Select Expense Type…"
+          required
+          onSelect={setExpenseType}
+        />
+      ) : null}
+
+      {step === 3 ? (
+        <SmartSelectField
+          label="Location"
+          fieldName="Location"
+          options={byField['Location'] || []}
+          value={location}
+          recentValues={savedRecent.recentValues?.['Location'] || []}
+          placeholder="Select Location…"
+          required
+          onSelect={setLocation}
+        />
+      ) : null}
+
+      {step === 4 ? (
+        <SmartSelectField
+          label="CCI Name"
+          fieldName="CCI Name"
+          options={byField['CCI Name'] || []}
+          value={cciName}
+          recentValues={savedRecent.recentValues?.['CCI Name'] || []}
+          placeholder="Select CCI / Home (Optional)…"
+          required={Boolean(branding.requireCciForTravel)}
+          onSelect={setCciName}
+        />
+      ) : null}
+
+      {step === 5 ? (
+        <SmartSelectField
+          label="Mode of transport"
+          fieldName="Mode of transport"
+          options={byField['Mode of transport'] || []}
+          value={modeOfTransport}
+          recentValues={savedRecent.recentValues?.['Mode of transport'] || []}
+          placeholder="Select Mode of Transport (Optional)…"
+          onSelect={setModeOfTransport}
+        />
+      ) : null}
+
+      {step === 6 ? (
+        <SmartSelectField
+          label="Project / Admin"
+          fieldName="Project/Admin"
+          options={byField['Project/Admin'] || []}
+          value={projectAdmin}
+          recentValues={savedRecent.recentValues?.['Project/Admin'] || []}
+          placeholder="Select Project / Admin…"
+          required={Boolean(branding.requireProjectAdmin)}
+          onSelect={setProjectAdmin}
+        />
+      ) : null}
+
       {step === 7 ? (
         <div className="field">
           <label>Expense Details *</label>
-          <textarea className="textarea" value={expenseDetails} onChange={(e) => setExpenseDetails(e.target.value)} />
+          <textarea
+            className="textarea"
+            placeholder="Example: Auto fare from Office to CCI visit"
+            value={expenseDetails}
+            onChange={(e) => setExpenseDetails(e.target.value)}
+          />
         </div>
       ) : null}
+
       {step === 8 ? (
         <div className="field">
-          <label>Amount ({branding.currencySymbol || '₹'}) *</label>
+          <label>Claim Amount ({sym}) *</label>
           <input
             type="number"
             min="1"
             step="0.01"
+            placeholder="0.00"
             className="input"
             value={enteredAmount}
             onChange={(e) => setEnteredAmount(e.target.value)}
           />
+          <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 6 }}>
+            Maximum allowed per claim: {sym}{maxAmount.toLocaleString()}
+          </div>
         </div>
       ) : null}
+
       {step === 9 ? (
         <div>
+          <div className="info-callout" style={{ marginBottom: 12 }}>
+            Attach up to <strong>{maxBills} receipt photos or PDFs</strong> for this expense (max {maxMb} MB per file). Large phone photos are compressed automatically for faster uploads.
+          </div>
           <label className="btn btn-secondary" style={{ marginBottom: 12 }}>
-            <FileUp size={16} /> Attach Bills (JPEG, PNG, WEBP, PDF • Max {branding.maxFilesPerSubmission || 5})
+            <FileUp size={16} /> Attach Receipts ({bills.length}/{maxBills})
             <input
               type="file"
               accept=".jpg,.jpeg,.png,.webp,.pdf"
@@ -518,7 +921,7 @@ export function NewExpenseView({
           </label>
           {bills.map((b) => (
             <div key={b.id} className="card" style={{ padding: 12, marginBottom: 8 }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <div className="toolbar-row">
                 <strong>
                   {b.filename} ({Math.max(1, Math.round(b.size / 1024))} KB) — {b.stage} ({b.progress}%)
                 </strong>
@@ -538,10 +941,14 @@ export function NewExpenseView({
           ))}
         </div>
       ) : null}
+
       {step === 10 ? (
         <div>
+          <div className="info-callout" style={{ marginBottom: 12 }}>
+            Upload <strong>1 Payment Proof</strong> screenshot (GPay / UPI / Bank transfer). Organization rule: <strong>{branding.gpayPolicy.replace(/_/g, ' ')}</strong>.
+          </div>
           <label className="btn btn-secondary" style={{ marginBottom: 12 }}>
-            <FileUp size={16} /> Attach Payment Proof (Optional)
+            <FileUp size={16} /> Attach Payment Proof (Max 1 file)
             <input
               type="file"
               accept=".jpg,.jpeg,.png,.webp,.pdf"
@@ -551,41 +958,96 @@ export function NewExpenseView({
           </label>
           {gpay ? (
             <div className="card" style={{ padding: 12 }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <div className="toolbar-row">
                 <strong>
-                  {gpay.filename} — {gpay.stage} ({gpay.progress}%)
+                  {gpay.filename} ({Math.max(1, Math.round(gpay.size / 1024))} KB) — {gpay.stage} ({gpay.progress}%)
                 </strong>
-                <button type="button" className="btn btn-danger" onClick={() => setGpay(null)}>
-                  Remove
+                <button type="button" className="btn btn-danger" style={{ minHeight: 34, padding: '4px 10px' }} onClick={() => setGpay(null)}>
+                  <Trash2 size={14} /> Remove
                 </button>
               </div>
             </div>
           ) : null}
         </div>
       ) : null}
+
       {step === 11 ? (
-        <div className="field">
-          <label>Comments (Optional)</label>
-          <textarea className="textarea" value={comments} onChange={(e) => setComments(e.target.value)} />
-        </div>
-      ) : null}
-      {step === 12 || step === 13 ? (
-        <div style={{ fontSize: 14, lineHeight: 1.7 }}>
-          <div>Date: <strong>{expenseDate}</strong></div>
-          <div>Category: <strong>{expenseType || '—'}</strong> • Location: <strong>{location || '—'}</strong></div>
-          <div>CCI / Transport / Project: <strong>{[cciName, modeOfTransport, projectAdmin].filter(Boolean).join(' • ') || '—'}</strong></div>
-          <div>Details: <strong>{expenseDetails || '—'}</strong></div>
-          <div>
-            Amount: <strong>{branding.currencySymbol || '₹'}{Number(enteredAmount || 0).toFixed(2)}</strong>
+        <div>
+          <div className="field">
+            <label>Comments &amp; Notes (Optional)</label>
+            <textarea
+              className="textarea"
+              placeholder="Write any explanation or note (saved directly to Google Sheet Comments column)"
+              value={comments}
+              onChange={(e) => setComments(e.target.value)}
+            />
           </div>
-          <div>Receipts: <strong>{bills.length}</strong> • Proof: <strong>{gpay ? gpay.filename : 'None'}</strong></div>
+          <div className="field">
+            <label>Attach Supporting Photo for Comment (Optional • 1 photo/PDF)</label>
+            <label className="btn btn-secondary">
+              <Camera size={16} /> Attach Comment Photo / Document
+              <input
+                type="file"
+                accept=".jpg,.jpeg,.png,.webp,.pdf"
+                style={{ display: 'none' }}
+                onChange={(e) => void handleFileSelect(e.target.files, 'COMMENT')}
+              />
+            </label>
+            {commentPhoto ? (
+              <div className="card" style={{ padding: 12, marginTop: 10 }}>
+                <div className="toolbar-row">
+                  <strong>
+                    {commentPhoto.filename} ({Math.max(1, Math.round(commentPhoto.size / 1024))} KB) — {commentPhoto.stage}
+                  </strong>
+                  <button
+                    type="button"
+                    className="btn btn-danger"
+                    style={{ minHeight: 34, padding: '4px 10px' }}
+                    onClick={() => setCommentPhoto(null)}
+                  >
+                    <Trash2 size={14} /> Remove
+                  </button>
+                </div>
+              </div>
+            ) : null}
+          </div>
         </div>
       ) : null}
 
-      {err ? <div className="badge badge-err" style={{ marginTop: 12 }}>{err}</div> : null}
-      {msg ? <div className="badge badge-ok" style={{ marginTop: 12 }}>{msg}</div> : null}
+      {step === 12 || step === 13 ? (
+        <div>
+          <div style={{ fontSize: 14, lineHeight: 1.8, marginBottom: 12 }}>
+            <div>Date: <strong>{expenseDate}</strong></div>
+            <div>Category: <strong>{expenseType || '—'}</strong> • Location: <strong>{location || '—'}</strong></div>
+            <div>CCI / Transport / Project: <strong>{[cciName, modeOfTransport, projectAdmin].filter(Boolean).join(' • ') || '—'}</strong></div>
+            <div>Details: <strong>{expenseDetails || '—'}</strong></div>
+            <div>
+              Amount: <strong>{sym}{Number(enteredAmount || 0).toFixed(2)}</strong>
+            </div>
+            <div>Receipts: <strong>{bills.length} file(s)</strong> • Payment Proof: <strong>{gpay ? gpay.filename : 'None'}</strong></div>
+            <div>
+              Comment: <strong>{comments || 'None'}</strong>
+              {commentPhoto ? ` • Photo: ${commentPhoto.filename}` : ''}
+            </div>
+          </div>
+          <div className="info-callout">
+            Uploads securely to Google Drive and records in your Sheet tab (<strong>{user.sheetName || 'Auto-created'}</strong>). Any Sheet or sync failure automatically emails both you and the Admin.
+          </div>
+        </div>
+      ) : null}
 
-      <div style={{ display: 'flex', gap: 10, marginTop: 18 }}>
+      {err ? (
+        <div className="badge badge-err" style={{ marginTop: 12, padding: '8px 12px', borderRadius: 10 }}>
+          <AlertCircle size={14} /> {err}
+        </div>
+      ) : null}
+      {msg ? (
+        <div className="badge badge-ok" style={{ marginTop: 12, padding: '8px 12px', borderRadius: 10 }}>
+          <CheckCircle2 size={14} /> {msg}
+        </div>
+      ) : null}
+
+      <div style={{ display: 'flex', gap: 10, marginTop: 18, flexWrap: 'wrap' }}>
         {step > 1 ? (
           <button type="button" className="btn btn-secondary" onClick={() => setStep(step - 1)} disabled={busy}>
             Back
@@ -597,7 +1059,7 @@ export function NewExpenseView({
           </button>
         ) : (
           <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void handleSubmit()}>
-            <CheckCircle2 size={16} /> {busy ? 'Submitting…' : 'Submit Expense'}
+            <CheckCircle2 size={16} /> {busy ? 'Uploading & Syncing…' : 'Submit Expense'}
           </button>
         )}
       </div>
@@ -606,18 +1068,25 @@ export function NewExpenseView({
 }
 
 export function SubmissionsView() {
+  const cached = readWebCache<WebExpenseRecordFull[]>('my_submissions');
   const [query, setQuery] = useState('');
   const [status, setStatus] = useState('');
-  const [items, setItems] = useState<WebExpenseRecord[]>([]);
+  const [items, setItems] = useState<WebExpenseRecordFull[]>(cached || []);
   const [justifyingId, setJustifyingId] = useState<string | null>(null);
   const [note, setNote] = useState('');
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(!cached);
+  const [err, setErr] = useState('');
 
   async function load() {
-    setLoading(true);
+    if (!items.length) setLoading(true);
+    setErr('');
     try {
       const res = await webApi.listRecords({ query, status, page: 1, pageSize: 30 });
-      setItems(res.items);
+      const rows = res.items as WebExpenseRecordFull[];
+      setItems(rows);
+      if (!query && !status) writeWebCache('my_submissions', rows);
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : 'Unable to load submissions.');
     } finally {
       setLoading(false);
     }
@@ -644,18 +1113,21 @@ export function SubmissionsView() {
           <select className="select" style={{ width: 200 }} value={status} onChange={(e) => setStatus(e.target.value)}>
             <option value="">All Statuses</option>
             <option value="SYNCED">SYNCED</option>
-            <option value="NEEDS_JUSTIFICATION">NEEDS_JUSTIFICATION</option>
+            <option value="NEEDS_JUSTIFICATION">NEEDS JUSTIFICATION</option>
             <option value="PROCESSING">PROCESSING</option>
-            <option value="FAILED_RETRYABLE">FAILED_RETRYABLE</option>
+            <option value="FAILED_RETRYABLE">FAILED RETRYABLE</option>
           </select>
           <button className="btn btn-secondary" onClick={() => void load()}>
             <RefreshCw size={15} /> Refresh
           </button>
         </div>
+        {err ? <div className="badge badge-err" style={{ marginTop: 10 }}>{err}</div> : null}
       </div>
 
       {loading ? (
         <div className="card">Loading expense claims…</div>
+      ) : items.length === 0 ? (
+        <div className="card">No expense claims match this filter yet.</div>
       ) : (
         items.map((r) => (
           <div key={r.reimbursementId} className="card">
@@ -672,6 +1144,11 @@ export function SubmissionsView() {
               </div>
             </div>
             <p style={{ fontSize: 13.5, margin: '8px 0' }}>{r.expenseDetails}</p>
+            {r.comments ? (
+              <div style={{ fontSize: 12.5, color: 'var(--muted)', marginBottom: 6 }}>
+                <strong>Comment:</strong> {r.comments}
+              </div>
+            ) : null}
             {r.errorMessage ? (
               <div className="badge badge-err" style={{ marginBottom: 8 }}>
                 {r.errorCode ? `[${r.errorCode}] ` : ''}
@@ -681,12 +1158,22 @@ export function SubmissionsView() {
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 8 }}>
               {r.sheetUrl ? (
                 <a className="btn btn-secondary" href={r.sheetUrl} target="_blank" rel="noreferrer">
-                  Open Sheet
+                  <Sheet size={15} /> Open Sheet Row
                 </a>
               ) : null}
               {r.driveUrl ? (
                 <a className="btn btn-secondary" href={r.driveUrl.split('\n')[0]} target="_blank" rel="noreferrer">
-                  View Receipt
+                  <ExternalLink size={15} /> View Receipt
+                </a>
+              ) : null}
+              {r.gpayUrl ? (
+                <a className="btn btn-secondary" href={r.gpayUrl} target="_blank" rel="noreferrer">
+                  <CreditCard size={15} /> View Proof
+                </a>
+              ) : null}
+              {r.commentUrl ? (
+                <a className="btn btn-secondary" href={r.commentUrl} target="_blank" rel="noreferrer">
+                  <Camera size={15} /> View Comment Photo
                 </a>
               ) : null}
               {r.status === 'NEEDS_JUSTIFICATION' ? (
@@ -785,30 +1272,170 @@ export function NotificationsView() {
   );
 }
 
-export function ProfileView({ user, branding, onSignOut }: { user: WebUser; branding: WebBranding; onSignOut: () => void }) {
+async function compressProfileAvatar(file: File): Promise<string> {
+  const dataUrl = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ''));
+    reader.onerror = () => reject(new Error('Unable to read image.'));
+    reader.readAsDataURL(file);
+  });
+  const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+    const el = new Image();
+    el.onload = () => resolve(el);
+    el.onerror = () => reject(new Error('Invalid image file.'));
+    el.src = dataUrl;
+  });
+  const size = 220;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('Canvas unavailable.');
+  const side = Math.min(img.width, img.height);
+  const sx = Math.max(0, (img.width - side) / 2);
+  const sy = Math.max(0, (img.height - side) / 2);
+  ctx.drawImage(img, sx, sy, side, side, 0, 0, size, size);
+  const out = canvas.toDataURL('image/jpeg', 0.78);
+  if (out.length > 44000) {
+    return canvas.toDataURL('image/jpeg', 0.58);
+  }
+  return out;
+}
+
+export function ProfileView({
+  user,
+  branding,
+  onSignOut,
+  onProfileUpdated,
+}: {
+  user: WebUserFull;
+  branding: WebBrandingFull;
+  onSignOut: () => void;
+  onProfileUpdated?: (nextUser: WebUserFull) => void;
+}) {
+  const [name, setName] = useState(user.name);
+  const [avatarUrl, setAvatarUrl] = useState(user.avatarUrl || '');
+  const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
+  const [err, setErr] = useState('');
+
+  useEffect(() => {
+    setName(user.name);
+    setAvatarUrl(user.avatarUrl || '');
+  }, [user]);
+
+  async function handleSaveProfile() {
+    setBusy(true);
+    setErr('');
+    setMsg('');
+    try {
+      const res = await extendedWebApi.updateProfile({
+        name: name.trim(),
+        avatarUrl: avatarUrl.trim(),
+      });
+      onProfileUpdated?.(res.user);
+      setMsg('Profile & photo saved across Web, Android, and iOS.');
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : 'Unable to update profile.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
-    <div className="card">
-      <h3 className="card-title">Profile &amp; Access</h3>
-      <p><strong>Name:</strong> {user.name}</p>
-      <p><strong>Email:</strong> {user.email}</p>
-      <p><strong>Role:</strong> {user.role}</p>
-      <p><strong>Mapped Sheet Tab:</strong> {user.sheetName || '—'}</p>
-      <p><strong>Organization:</strong> {branding.organizationName}</p>
-      {msg ? <div className="badge badge-ok" style={{ marginBottom: 10 }}>{msg}</div> : null}
-      <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 12 }}>
-        <button
-          className="btn btn-secondary"
-          onClick={async () => {
-            await sendWebPasswordReset(user.email);
-            setMsg(`Password reset email sent to ${user.email}.`);
-          }}
-        >
-          Send Password Reset Email
+    <div className="grid-2">
+      <div className="card">
+        <h3 className="card-title">My Profile &amp; Photo</h3>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 14, marginBottom: 16 }}>
+          <UserAvatarBubble user={{ ...user, name, avatarUrl }} size={64} />
+          <div>
+            <div style={{ fontWeight: 800, fontSize: 16, color: 'var(--deep-green)' }}>{name || user.name}</div>
+            <div style={{ fontSize: 13, color: 'var(--muted)' }}>
+              {user.email} • <strong>{user.role}</strong>
+            </div>
+          </div>
+        </div>
+
+        <div className="field">
+          <label>Display Name</label>
+          <input className="input" value={name} onChange={(e) => setName(e.target.value)} />
+        </div>
+        <div className="field">
+          <label>Profile Photo (Upload or HTTPS Image URL)</label>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <input
+              className="input"
+              style={{ flex: '1 1 200px' }}
+              value={avatarUrl}
+              onChange={(e) => setAvatarUrl(e.target.value)}
+              placeholder="https://… or upload photo"
+            />
+            <label className="btn btn-secondary">
+              <Camera size={15} /> Upload Photo
+              <input
+                type="file"
+                accept=".png,.jpg,.jpeg,.webp"
+                style={{ display: 'none' }}
+                onChange={async (e) => {
+                  const f = e.target.files?.[0];
+                  if (!f) return;
+                  setErr('');
+                  try {
+                    setAvatarUrl(await compressProfileAvatar(f));
+                  } catch (ex) {
+                    setErr(ex instanceof Error ? ex.message : 'Photo error.');
+                  }
+                }}
+              />
+            </label>
+            {avatarUrl ? (
+              <button type="button" className="btn btn-secondary" onClick={() => setAvatarUrl('')}>
+                Remove Photo
+              </button>
+            ) : null}
+          </div>
+        </div>
+
+        {err ? <div className="badge badge-err" style={{ marginBottom: 10 }}>{err}</div> : null}
+        {msg ? <div className="badge badge-ok" style={{ marginBottom: 10 }}>{msg}</div> : null}
+
+        <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void handleSaveProfile()}>
+          <CheckCircle2 size={15} /> {busy ? 'Saving…' : 'Save Profile & Photo'}
         </button>
-        <button className="btn btn-danger" onClick={onSignOut}>
-          Sign Out
-        </button>
+      </div>
+
+      <div className="card">
+        <h3 className="card-title">Workspace Access &amp; Security</h3>
+        <p><strong>Organization:</strong> {branding.organizationName}</p>
+        <p><strong>Mapped Sheet Tab:</strong> {user.sheetName || 'Auto-created on first claim'}</p>
+        <p><strong>Default Project:</strong> {user.defaultProject || 'General'}</p>
+        <div className="info-callout" style={{ marginBottom: 14 }}>
+          Your claims, bills, and profile stay protected by Google/Firebase Auth, encrypted session storage, and private Google Drive folder links.
+        </div>
+        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+          {user.sheetUrl ? (
+            <a className="btn btn-secondary" href={user.sheetUrl} target="_blank" rel="noreferrer">
+              <Sheet size={15} /> Open My Sheet Tab
+            </a>
+          ) : null}
+          {user.driveFolderUrl ? (
+            <a className="btn btn-secondary" href={user.driveFolderUrl} target="_blank" rel="noreferrer">
+              <FolderOpen size={15} /> Open My Drive Folder
+            </a>
+          ) : null}
+          <button
+            className="btn btn-secondary"
+            onClick={async () => {
+              await sendWebPasswordReset(user.email);
+              setMsg(`Password reset email sent to ${user.email}.`);
+            }}
+          >
+            Send Password Reset Email
+          </button>
+          <button className="btn btn-danger" onClick={onSignOut}>
+            Sign Out
+          </button>
+        </div>
       </div>
     </div>
   );

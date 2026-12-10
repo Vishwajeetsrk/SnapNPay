@@ -249,6 +249,27 @@ export class AdminService {
       if (c && !/^#[0-9a-fA-F]{6}$/.test(c)) throw new ValidationError('Secondary Color must be a 6-digit HEX color.');
       nextPatch.secondaryColor = sanitizeHexColor(c, '#245F30');
     }
+    if (patch.emailDesign && typeof patch.emailDesign === 'object') {
+      const ed = patch.emailDesign as Record<string, unknown>;
+      const layoutRaw = String(ed.layoutStyle || 'MODERN_CARD').toUpperCase();
+      nextPatch.emailDesign = {
+        layoutStyle: layoutRaw === 'BANNER_HEADER' || layoutRaw === 'COMPACT_EXEC' ? layoutRaw : 'MODERN_CARD',
+        headerColor: sanitizeHexColor(ed.headerColor, '#174422'),
+        buttonColor: sanitizeHexColor(ed.buttonColor, '#347A3D'),
+        accentColor: sanitizeHexColor(ed.accentColor, '#FF8A45'),
+        canvasColor: sanitizeHexColor(ed.canvasColor, '#FFFCF8'),
+        footerNote: String(ed.footerNote || '').trim(),
+        logoUrl: String(ed.logoUrl || '').trim(),
+        showLogo: parseBoolInput(ed.showLogo, true),
+        showQuickLinks: parseBoolInput(ed.showQuickLinks, true),
+        adminNotificationEmails: String(ed.adminNotificationEmails || '').trim(),
+        financeNotificationEmails: String(ed.financeNotificationEmails || '').trim(),
+        failureNotificationEmails: String(ed.failureNotificationEmails || '').trim(),
+        notifyEmployeeOnSync: parseBoolInput(ed.notifyEmployeeOnSync, true),
+        notifyAdminOnMismatch: parseBoolInput(ed.notifyAdminOnMismatch, true),
+        notifyOnFailure: parseBoolInput(ed.notifyOnFailure, true),
+      };
+    }
     const saved = await this.repo.updateBranding(nextPatch, actor.email);
     try {
       await this.repo.appendAudit({
@@ -267,16 +288,18 @@ export class AdminService {
     return saved;
   }
 
-  async getHealthReport(actor: UserRecord) {
+  async getHealthReport(actor: UserRecord, full = false) {
     requireRole(actor, ['ADMIN', 'FINANCE']);
-    const bridgeCapable = this.repo as unknown as { checkBridgeHealth?: (actorEmail?: string) => Promise<Record<string, unknown>> };
+    const bridgeCapable = this.repo as unknown as {
+      checkBridgeHealth?: (actorEmail?: string, full?: boolean) => Promise<Record<string, unknown>>;
+    };
     if (typeof bridgeCapable.checkBridgeHealth === 'function') {
-      return bridgeCapable.checkBridgeHealth(actor.email);
+      return bridgeCapable.checkBridgeHealth(actor.email, full);
     }
     const branding = await this.repo.getBranding(actor.email);
     const users = await this.repo.listUsers(actor.email);
     const lists = await this.repo.listDropdowns(false, actor.email);
-    const records = await this.repo.listRecords({ page: 1, pageSize: 100 });
+    const records = await this.repo.listRecords({ page: 1, pageSize: 100 }, actor.email);
     return {
       status: 'PASS',
       driver: this.repo.driverName,
@@ -292,7 +315,7 @@ export class AdminService {
 
   async getReportsSummary(actor: UserRecord) {
     const scope = isPrivilegedRole(actor.role) ? { page: 1, pageSize: 500 } : { userId: actor.userId, page: 1, pageSize: 500 };
-    const { items, total } = await this.repo.listRecords(scope);
+    const { items, total } = await this.repo.listRecords(scope, actor.email);
     const byCategory: Record<string, { count: number; amount: number }> = {};
     for (const r of items) {
       if (!byCategory[r.expenseType]) byCategory[r.expenseType] = { count: 0, amount: 0 };

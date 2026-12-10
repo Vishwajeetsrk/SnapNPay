@@ -105,6 +105,8 @@ export class RecordService {
       driveUrl: String(rawInput.driveUrl || ''),
       gpayFileId: String(rawInput.gpayFileId || ''),
       gpayUrl,
+      commentFileId: String(rawInput.commentFileId || '') || undefined,
+      commentUrl: String(rawInput.commentUrl || '') || undefined,
       errorCode: '',
       errorMessage: '',
       retryCount: 0,
@@ -133,7 +135,7 @@ export class RecordService {
     const scopedFilter: RecordFilter = isPrivilegedRole(user.role)
       ? filter
       : { ...filter, userId: user.userId };
-    return this.repo.listRecords(scopedFilter);
+    return this.repo.listRecords(scopedFilter, user.email);
   }
 
   async getById(user: UserRecord, reimbursementId: string): Promise<ExpenseRecord> {
@@ -283,6 +285,12 @@ export class RecordService {
     const notes = await this.repo.listNotifications(user.userId);
     const docs = await this.repo.listDocuments(isPrivilegedRole(user.role) ? {} : { userId: user.userId });
     const items = list.items;
+    const byCategory: Record<string, { count: number; amount: number }> = {};
+    for (const r of items) {
+      if (!byCategory[r.expenseType]) byCategory[r.expenseType] = { count: 0, amount: 0 };
+      byCategory[r.expenseType].count += 1;
+      byCategory[r.expenseType].amount += r.enteredAmount;
+    }
     return {
       totalCount: list.total,
       totalAmount: items.reduce((s, r) => s + (r.enteredAmount || 0), 0),
@@ -291,6 +299,7 @@ export class RecordService {
       mismatchCount: items.filter((r) => r.status === 'NEEDS_JUSTIFICATION').length,
       failedCount: items.filter((r) => r.status === 'FAILED_RETRYABLE').length,
       unreadNotifications: notes.filter((n) => !n.read).length,
+      byCategory,
       recentRecords: items.slice(0, 5),
       recentDocuments: docs.slice(0, 5),
     };

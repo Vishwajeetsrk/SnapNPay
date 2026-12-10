@@ -1,9 +1,10 @@
 import React, { useEffect, useState } from 'react';
-import { Alert, FlatList, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Alert, FlatList, Linking, Pressable, RefreshControl, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { mobileApi } from '../../api/client';
+import { mobileExtendedApi } from '../../api/extendedClient';
 import { Card, PrimaryButton, StatusBadge } from '../../components/UiComponents';
 import { DEFAULT_MOBILE_THEME as T } from '../../constants/theme';
 import { sendFirebasePasswordReset } from '../../services/firebaseAuth';
@@ -239,20 +240,34 @@ export function AdminOrganizationScreen() {
   const boot = useQuery({ queryKey: ['bootstrap'], queryFn: () => mobileApi.getBootstrap() });
   const b = boot.data?.branding;
 
+  const [appName, setAppName] = useState('SnapNPay');
   const [orgName, setOrgName] = useState('');
   const [tagline, setTagline] = useState('');
+  const [supportEmail, setSupportEmail] = useState('');
+  const [websiteUrl, setWebsiteUrl] = useState('');
   const [maxAmountInr, setMaxAmountInr] = useState('');
   const [maxFiles, setMaxFiles] = useState('');
+  const [maxFileMb, setMaxFileMb] = useState('');
+  const [allowFutureDates, setAllowFutureDates] = useState(false);
+  const [requireCciForTravel, setRequireCciForTravel] = useState(false);
+  const [requireProjectAdmin, setRequireProjectAdmin] = useState(false);
   const [ocrMode, setOcrMode] = useState('MANUAL');
   const [gpayPolicy, setGpayPolicy] = useState('OPTIONAL');
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     if (!b) return;
+    setAppName(b.appName || 'SnapNPay');
     setOrgName(b.organizationName || '');
     setTagline(b.tagline || '');
+    setSupportEmail(b.supportEmail || '');
+    setWebsiteUrl(b.websiteUrl || 'https://godreams.org/');
     setMaxAmountInr(String(b.maxAmountInr ?? 100000));
     setMaxFiles(String(b.maxFilesPerSubmission ?? 5));
+    setMaxFileMb(String(b.maxFileMb ?? 8));
+    setAllowFutureDates(Boolean(b.allowFutureDates));
+    setRequireCciForTravel(Boolean(b.requireCciForTravel));
+    setRequireProjectAdmin(Boolean(b.requireProjectAdmin));
     setOcrMode(b.ocrMode || 'MANUAL');
     setGpayPolicy(b.gpayPolicy || 'OPTIONAL');
   }, [b]);
@@ -260,16 +275,23 @@ export function AdminOrganizationScreen() {
   async function handleSave() {
     setSaving(true);
     try {
-      await mobileApi.adminUpdateBranding({
+      await mobileExtendedApi.adminUpdateBrandingFull({
+        appName: appName.trim(),
         organizationName: orgName.trim(),
         tagline: tagline.trim(),
+        supportEmail: supportEmail.trim(),
+        websiteUrl: websiteUrl.trim(),
         maxAmountInr: Number(maxAmountInr) || 100000,
         maxFilesPerSubmission: Number(maxFiles) || 5,
-        ocrMode: ocrMode as 'MANUAL' | 'GEMINI_FREE' | 'OCR_SPACE_FREE' | 'OFF',
-        gpayPolicy: gpayPolicy as 'OPTIONAL' | 'REQUIRED_ON_MISMATCH' | 'ALWAYS_REQUIRED',
+        maxFileMb: Number(maxFileMb) || 8,
+        allowFutureDates,
+        requireCciForTravel,
+        requireProjectAdmin,
+        ocrMode,
+        gpayPolicy,
       });
       qc.invalidateQueries({ queryKey: ['bootstrap'] });
-      Alert.alert('Saved ✓', 'Organization settings updated across clients.');
+      Alert.alert('Saved ✓', 'Organization settings updated across Web, Android, and iOS.');
     } catch (err) {
       Alert.alert('Save Failed', err instanceof Error ? err.message : String(err));
     } finally {
@@ -279,15 +301,26 @@ export function AdminOrganizationScreen() {
 
   return (
     <ScrollView style={styles.root} contentContainerStyle={{ padding: 16 }}>
-      <Card title="Organization Branding & Policies">
+      <Card title={`Organization Branding & Policy Rules (v${b?.configVersion || '1'})`}>
+        <Text style={styles.label}>App Name</Text>
+        <TextInput value={appName} onChangeText={setAppName} style={styles.input} />
         <Text style={styles.label}>Organization Name</Text>
         <TextInput value={orgName} onChangeText={setOrgName} style={styles.input} />
         <Text style={styles.label}>Tagline</Text>
         <TextInput value={tagline} onChangeText={setTagline} style={styles.input} />
+        <Text style={styles.label}>Support Email</Text>
+        <TextInput value={supportEmail} onChangeText={setSupportEmail} keyboardType="email-address" autoCapitalize="none" style={styles.input} />
+        <Text style={styles.label}>Website URL</Text>
+        <TextInput value={websiteUrl} onChangeText={setWebsiteUrl} autoCapitalize="none" style={styles.input} />
         <Text style={styles.label}>Max Amount ({b?.currencySymbol || '₹'})</Text>
         <TextInput value={maxAmountInr} onChangeText={setMaxAmountInr} keyboardType="numeric" style={styles.input} />
         <Text style={styles.label}>Max Receipt Files Per Expense</Text>
         <TextInput value={maxFiles} onChangeText={setMaxFiles} keyboardType="numeric" style={styles.input} />
+        <Text style={styles.label}>Max Upload Size (MB)</Text>
+        <TextInput value={maxFileMb} onChangeText={setMaxFileMb} keyboardType="numeric" style={styles.input} />
+        <View style={styles.toggleRow}><Text style={styles.label}>Allow Future Expense Dates</Text><Switch value={allowFutureDates} onValueChange={setAllowFutureDates} /></View>
+        <View style={styles.toggleRow}><Text style={styles.label}>Require CCI for Travel</Text><Switch value={requireCciForTravel} onValueChange={setRequireCciForTravel} /></View>
+        <View style={styles.toggleRow}><Text style={styles.label}>Require Project/Admin</Text><Switch value={requireProjectAdmin} onValueChange={setRequireProjectAdmin} /></View>
         <Text style={styles.label}>OCR Mode</Text>
         <View style={styles.chipRow}>
           {['MANUAL', 'GEMINI_FREE', 'OCR_SPACE_FREE', 'OFF'].map((m) => (
@@ -304,24 +337,201 @@ export function AdminOrganizationScreen() {
             </Pressable>
           ))}
         </View>
-        <PrimaryButton label="Save Organization Rules" iconName="save-outline" loading={saving} onPress={handleSave} />
+        <PrimaryButton label="Save All Organization Rules" iconName="save-outline" loading={saving} onPress={handleSave} />
       </Card>
+      <Card title="How OCR Mode Works (Gemini & OCR.space)">
+        <Text style={styles.meta}>
+          {ocrMode === 'MANUAL'
+            ? 'MANUAL (Fastest): Bills save immediately with 0s AI delay. Admin can run AI Check (Gemini) anytime on individual claims in All Expenses.'
+            : ocrMode === 'GEMINI_FREE'
+              ? 'GEMINI_FREE: Automatically sends receipt photos & PDFs to Google Gemini (gemini-3-flash-preview / gemini-flash-latest) using GEMINI_API_KEY to read totals and flag mismatches.'
+              : ocrMode === 'OCR_SPACE_FREE'
+                ? 'OCR_SPACE_FREE: Automatically extracts bill totals via OCR.space using OCR_SPACE_API_KEY.'
+                : 'OFF: Manual finance verification only; no AI OCR requests.'}
+        </Text>
+      </Card>
+      <Card title="Global Safety & Protection Rules">
+        <Text style={styles.meta}>
+          • Google Sheet / Excel: Zero-overwrite lock, formula &amp; footer protection, automatic tab creation.{'\n'}
+          • Photos &amp; Drive: Magic-byte verification, file limits, private Drive links per user.{'\n'}
+          • Users &amp; Entries: Server RBAC, domain guard, idempotent IDs, User + Admin error emails.
+        </Text>
+      </Card>
+      {b?.spreadsheetUrl || b?.rootDriveFolderUrl ? (
+        <Card title="Connected Google Workspace">
+          <View style={{ gap: 10 }}>
+            {b?.spreadsheetUrl ? <PrimaryButton label="Open Google Sheet Workbook" iconName="grid-outline" variant="secondary" onPress={() => Linking.openURL(b.spreadsheetUrl!)} /> : null}
+            {b?.rootDriveFolderUrl ? <PrimaryButton label="Open Google Drive Root" iconName="folder-open-outline" variant="secondary" onPress={() => Linking.openURL(b.rootDriveFolderUrl!)} /> : null}
+          </View>
+        </Card>
+      ) : null}
     </ScrollView>
   );
 }
 
 export function AdminEmailsScreen() {
+  const qc = useQueryClient();
   const boot = useQuery({ queryKey: ['bootstrap'], queryFn: () => mobileApi.getBootstrap() });
-  const b = boot.data?.branding;
+  const ed = boot.data?.branding.emailDesign;
+
+  const [layoutStyle, setLayoutStyle] = useState<'MODERN_CARD' | 'BANNER_HEADER' | 'COMPACT_EXEC'>('MODERN_CARD');
+  const [headerColor, setHeaderColor] = useState('#174422');
+  const [buttonColor, setButtonColor] = useState('#347A3D');
+  const [accentColor, setAccentColor] = useState('#FF8A45');
+  const [canvasColor, setCanvasColor] = useState('#FFFCF8');
+  const [footerNote, setFooterNote] = useState('');
+  const [adminEmails, setAdminEmails] = useState('');
+  const [financeEmails, setFinanceEmails] = useState('');
+  const [failureEmails, setFailureEmails] = useState('');
+  const [showLogo, setShowLogo] = useState(true);
+  const [showQuickLinks, setShowQuickLinks] = useState(true);
+  const [notifyFailure, setNotifyFailure] = useState(true);
+  const [busy, setBusy] = useState(false);
+
+  const tplQuery = useQuery({ queryKey: ['adminEmailTemplates'], queryFn: () => mobileExtendedApi.adminListEmailTemplates() });
+  const [tplKey, setTplKey] = useState('SUBMISSION_SYNCED');
+  const [tplEnabled, setTplEnabled] = useState(true);
+  const [tplRecipients, setTplRecipients] = useState('EMPLOYEE');
+  const [tplSubject, setTplSubject] = useState('');
+  const [tplBody, setTplBody] = useState('');
+
+  useEffect(() => {
+    const found = (tplQuery.data?.items || []).find((t) => t.templateKey === tplKey);
+    if (found) {
+      setTplEnabled(Boolean(found.enabled));
+      setTplRecipients(found.recipientsRule || 'EMPLOYEE');
+      setTplSubject(found.subjectTemplate || '');
+      setTplBody(found.bodyTemplate || '');
+    }
+  }, [tplKey, tplQuery.data]);
+
+  useEffect(() => {
+    if (!ed) return;
+    setLayoutStyle(ed.layoutStyle || 'MODERN_CARD');
+    setHeaderColor(ed.headerColor || '#174422');
+    setButtonColor(ed.buttonColor || '#347A3D');
+    setAccentColor(ed.accentColor || '#FF8A45');
+    setCanvasColor(ed.canvasColor || '#FFFCF8');
+    setFooterNote(ed.footerNote || '');
+    setAdminEmails(ed.adminNotificationEmails || '');
+    setFinanceEmails(ed.financeNotificationEmails || '');
+    setFailureEmails(ed.failureNotificationEmails || '');
+    setShowLogo(ed.showLogo ?? true);
+    setShowQuickLinks(ed.showQuickLinks ?? true);
+    setNotifyFailure(ed.notifyOnFailure ?? true);
+  }, [ed]);
+
+  async function saveDesign() {
+    setBusy(true);
+    try {
+      await mobileExtendedApi.adminUpdateBrandingFull({
+        emailDesign: {
+          layoutStyle,
+          headerColor,
+          buttonColor,
+          accentColor,
+          canvasColor,
+          footerNote,
+          showLogo,
+          showQuickLinks,
+          adminNotificationEmails: adminEmails,
+          financeNotificationEmails: financeEmails,
+          failureNotificationEmails: failureEmails,
+          notifyOnFailure: notifyFailure,
+        },
+      });
+      qc.invalidateQueries({ queryKey: ['bootstrap'] });
+      Alert.alert('Saved ✓', 'Email design, logo visibility, and alert recipients updated.');
+    } catch (err) {
+      Alert.alert('Error', err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function sendTest() {
+    setBusy(true);
+    try {
+      const res = await mobileExtendedApi.adminSendTestEmail();
+      Alert.alert('Test Email', res.result?.error || 'Live branded test email dispatched via Gmail!');
+    } catch (err) {
+      Alert.alert('Failed', err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
     <ScrollView style={styles.root} contentContainerStyle={{ padding: 16 }}>
-      <Card title="HTML Email Alerts & Templates">
-        <Text style={styles.meta}>
-          Transactional HTML email alerts (`SUBMISSION_SYNCED`, `MISMATCH_NEEDS_JUSTIFICATION`, `SUBMISSION_FAILED`, `NOTIFICATION_TEST`) are dispatched via GmailService on Google Workspace.
-        </Text>
-        <Text style={[styles.line, { marginTop: 10 }]}>Brand Accent Header: {b?.primaryColor || '#347A3D'}</Text>
-        <Text style={styles.line}>Secondary Accent: {b?.secondaryColor || '#245F30'}</Text>
-        <Text style={styles.line}>Use the Admin Web Console (`Emails` tab) to customize full HTML layout templates with live desktop preview.</Text>
+      <Card title="Email Design, Logo & Alert Controls">
+        <Text style={styles.label}>Email Layout Style</Text>
+        <View style={styles.chipRow}>
+          {(['MODERN_CARD', 'BANNER_HEADER', 'COMPACT_EXEC'] as const).map((m) => (
+            <Pressable key={m} onPress={() => setLayoutStyle(m)} style={[styles.chip, layoutStyle === m && styles.chipActive]}>
+              <Text style={[styles.chipText, layoutStyle === m && { color: '#fff' }]}>{m.replace('_', ' ')}</Text>
+            </Pressable>
+          ))}
+        </View>
+        <View style={styles.toggleRow}><Text style={styles.label}>Show Guardians Logo in Email</Text><Switch value={showLogo} onValueChange={setShowLogo} /></View>
+        <View style={styles.toggleRow}><Text style={styles.label}>Show Sheet / Drive Buttons</Text><Switch value={showQuickLinks} onValueChange={setShowQuickLinks} /></View>
+        <View style={styles.toggleRow}><Text style={styles.label}>Email Both User & Admin on Errors</Text><Switch value={notifyFailure} onValueChange={setNotifyFailure} /></View>
+        <Text style={styles.label}>Header Color (HEX)</Text>
+        <TextInput value={headerColor} onChangeText={setHeaderColor} style={styles.input} />
+        <Text style={styles.label}>Button Color (HEX)</Text>
+        <TextInput value={buttonColor} onChangeText={setButtonColor} style={styles.input} />
+        <Text style={styles.label}>Accent Stripe Color (HEX)</Text>
+        <TextInput value={accentColor} onChangeText={setAccentColor} style={styles.input} />
+        <Text style={styles.label}>Admin Alert Emails</Text>
+        <TextInput value={adminEmails} onChangeText={setAdminEmails} placeholder="admin@godreams.org" autoCapitalize="none" style={styles.input} />
+        <Text style={styles.label}>Finance Alert Emails</Text>
+        <TextInput value={financeEmails} onChangeText={setFinanceEmails} placeholder="finance@godreams.org" autoCapitalize="none" style={styles.input} />
+        <Text style={styles.label}>Error Alert Emails</Text>
+        <TextInput value={failureEmails} onChangeText={setFailureEmails} placeholder="alerts@godreams.org" autoCapitalize="none" style={styles.input} />
+        <Text style={styles.label}>Email Footer Note</Text>
+        <TextInput value={footerNote} onChangeText={setFooterNote} multiline style={[styles.input, { minHeight: 72 }]} />
+        <View style={{ gap: 10 }}>
+          <PrimaryButton label="Save Email Design & Alerts" iconName="save-outline" loading={busy} onPress={saveDesign} />
+          <PrimaryButton label="Send Test Email to Admin" iconName="send-outline" variant="secondary" loading={busy} onPress={sendTest} />
+        </View>
+      </Card>
+      <Card title="Edit Email Templates">
+        <View style={styles.chipRow}>
+          {['SUBMISSION_SYNCED', 'MISMATCH_NEEDS_JUSTIFICATION', 'SUBMISSION_FAILED', 'NOTIFICATION_TEST'].map((k) => (
+            <Pressable key={k} onPress={() => setTplKey(k)} style={[styles.chip, tplKey === k && styles.chipActive]}>
+              <Text style={[styles.chipText, tplKey === k && { color: '#fff' }]}>{k}</Text>
+            </Pressable>
+          ))}
+        </View>
+        <View style={styles.toggleRow}><Text style={styles.label}>Template Enabled</Text><Switch value={tplEnabled} onValueChange={setTplEnabled} /></View>
+        <Text style={styles.label}>Recipients Rule (EMPLOYEE, ADMIN, FINANCE, FAILURE)</Text>
+        <TextInput value={tplRecipients} onChangeText={setTplRecipients} style={styles.input} />
+        <Text style={styles.label}>Email Subject</Text>
+        <TextInput value={tplSubject} onChangeText={setTplSubject} style={styles.input} />
+        <Text style={styles.label}>Email Message Body</Text>
+        <TextInput value={tplBody} onChangeText={setTplBody} multiline style={[styles.input, { minHeight: 88 }]} />
+        <PrimaryButton
+          label={`Save Template (${tplKey})`}
+          iconName="document-text-outline"
+          loading={busy}
+          onPress={async () => {
+            setBusy(true);
+            try {
+              await mobileExtendedApi.adminSaveEmailTemplate({
+                templateKey: tplKey,
+                enabled: tplEnabled,
+                recipientsRule: tplRecipients,
+                subjectTemplate: tplSubject,
+                bodyTemplate: tplBody,
+              });
+              await tplQuery.refetch();
+              Alert.alert('Saved ✓', `Template ${tplKey} saved to Google Sheet.`);
+            } catch (err) {
+              Alert.alert('Save Failed', err instanceof Error ? err.message : String(err));
+            } finally {
+              setBusy(false);
+            }
+          }}
+        />
       </Card>
     </ScrollView>
   );
@@ -329,7 +539,7 @@ export function AdminEmailsScreen() {
 
 export function AdminEntriesScreen() {
   const nav = useNavigation<NativeStackNavigationProp<MainStackParamList>>();
-  const q = useQuery({ queryKey: ['adminRecords'], queryFn: () => mobileApi.listRecords({ page: 1, pageSize: 30 }) });
+  const q = useQuery({ queryKey: ['adminRecords'], queryFn: () => mobileApi.listRecords({ page: 1, pageSize: 40 }) });
 
   return (
     <FlatList
@@ -338,6 +548,13 @@ export function AdminEntriesScreen() {
       data={q.data?.items || []}
       keyExtractor={(r) => r.reimbursementId}
       refreshControl={<RefreshControl refreshing={q.isRefetching} onRefresh={() => q.refetch()} />}
+      ListEmptyComponent={
+        <Card title="All Organization Expenses">
+          <Text style={styles.meta}>
+            {q.isLoading ? 'Loading expenses…' : q.error instanceof Error ? q.error.message : 'No expense claims found yet.'}
+          </Text>
+        </Card>
+      }
       renderItem={({ item }) => (
         <Pressable onPress={() => nav.navigate('SubmissionDetail', { id: item.reimbursementId })}>
           <Card>
@@ -345,13 +562,27 @@ export function AdminEntriesScreen() {
               <Text style={styles.title}>{item.reimbursementId}</Text>
               <StatusBadge status={item.status} />
             </View>
-            <Text style={styles.meta}>{item.expenseDate} • {item.expenseType} • ₹{item.enteredAmount.toFixed(2)}</Text>
-            <Text style={styles.meta}>Sheet: {item.targetRow ? `Row ${item.targetRow}` : 'Pending'} • OCR: {item.amountCheck}</Text>
+            <Text style={styles.line}>{item.name || item.email || 'Employee'} • ₹{item.enteredAmount.toFixed(2)}</Text>
+            <Text style={styles.meta}>{item.expenseDate} • {item.expenseType} • {item.location}</Text>
+            <Text style={styles.meta}>Sheet: {item.sheetName || 'Tab'} {item.targetRow ? `Row ${item.targetRow}` : 'Pending'} • OCR: {item.amountCheck}</Text>
           </Card>
         </Pressable>
       )}
     />
   );
+}
+
+function friendlyMobileAuditLabel(action: string): string {
+  const labels: Record<string, string> = {
+    MOBILE_BRIDGE_SYNCED: 'Expense Synced to Sheet',
+    SHEET_SYNCED: 'Expense Synced to Sheet',
+    SHEET_REPAIRED: 'Sheet Repaired / Restored',
+    TAB_CREATED: 'Employee Tab Auto-Created',
+    CONFIG_SAVED: 'Organization Rules Saved',
+    EMAIL_TEMPLATE_UPDATED: 'Email Template Updated',
+    USER_CREATED: 'User Created / Updated',
+  };
+  return labels[action] || action.replace(/_/g, ' ');
 }
 
 export function AdminAuditScreen() {
@@ -366,12 +597,12 @@ export function AdminAuditScreen() {
       keyExtractor={(a) => a.logId}
       refreshControl={<RefreshControl refreshing={q.isRefetching} onRefresh={() => q.refetch()} />}
       ListHeaderComponent={
-        <TextInput value={query} onChangeText={setQuery} placeholder="Filter audit actions or actor email…" style={styles.input} />
+        <TextInput value={query} onChangeText={setQuery} placeholder="Search activity log by email or claim ID…" style={styles.input} />
       }
       renderItem={({ item }) => (
         <Card>
-          <Text style={styles.title}>{item.action} • {item.entity}</Text>
-          <Text style={styles.meta}>{item.actorEmail} • {item.entityId}</Text>
+          <Text style={styles.title}>{friendlyMobileAuditLabel(item.action)}</Text>
+          <Text style={styles.meta}>Who: {item.actorEmail} • {item.entityId || item.entity}</Text>
           <Text style={styles.meta}>{item.timestamp}</Text>
         </Card>
       )}
@@ -381,15 +612,20 @@ export function AdminAuditScreen() {
 
 export function AdminHealthScreen() {
   const qc = useQueryClient();
-  const health = useQuery({ queryKey: ['adminHealth'], queryFn: () => mobileApi.adminGetHealth() });
-  const [dupMsg, setDupMsg] = useState('');
+  const boot = useQuery({ queryKey: ['bootstrap'], queryFn: () => mobileApi.getBootstrap() });
+  const [fullMode, setFullMode] = useState(false);
+  const health = useQuery({
+    queryKey: ['adminHealth', fullMode],
+    queryFn: () => mobileExtendedApi.adminGetHealth(fullMode),
+  });
+  const [statusMsg, setStatusMsg] = useState('');
   const [busy, setBusy] = useState(false);
 
-  async function handleFix() {
+  async function handleFixDuplicates() {
     setBusy(true);
     try {
       const res = await mobileApi.adminFixDuplicates();
-      setDupMsg(`Detached ${res.result.detachedCount}, Re-synced ${res.result.reSyncedCount}, Failed ${res.result.failedCount}`);
+      setStatusMsg(`Detached ${res.result.detachedCount}, Re-synced ${res.result.reSyncedCount}, Failed ${res.result.failedCount}`);
       qc.invalidateQueries({ queryKey: ['adminHealth'] });
     } catch (err) {
       Alert.alert('Fix Failed', err instanceof Error ? err.message : String(err));
@@ -398,13 +634,28 @@ export function AdminHealthScreen() {
     }
   }
 
+  async function handleRepairSheets() {
+    setBusy(true);
+    try {
+      const res = await mobileExtendedApi.adminRepairSheets(false);
+      setStatusMsg(`Checked & repaired ${res.result.checkedCount} employee Sheet tab(s).`);
+      qc.invalidateQueries({ queryKey: ['adminHealth'] });
+    } catch (err) {
+      Alert.alert('Repair Failed', err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const b = boot.data?.branding;
+
   return (
     <ScrollView
       style={styles.root}
       contentContainerStyle={{ padding: 16 }}
       refreshControl={<RefreshControl refreshing={health.isRefetching} onRefresh={() => health.refetch()} />}
     >
-      <Card title={`System Health • ${health.data?.health.status || 'Checking…'}`}>
+      <Card title={`System Health • ${health.data?.health.status === 'PASS' ? 'Everything Healthy' : health.data?.health.status || 'Checking…'}`}>
         {(health.data?.health.categories || []).map((c) => (
           <View key={c.name} style={styles.healthRow}>
             <View style={{ flex: 1 }}>
@@ -415,8 +666,20 @@ export function AdminHealthScreen() {
           </View>
         ))}
         <View style={{ gap: 10, marginTop: 14 }}>
-          <PrimaryButton label="Verify & Fix Sheet Duplicates" iconName="build-outline" loading={busy} onPress={handleFix} />
-          {dupMsg ? <Text style={styles.meta}>{dupMsg}</Text> : null}
+          <PrimaryButton
+            label={fullMode ? 'Re-Run Full Formula Scan' : 'Run Full Workbook & Formula Scan'}
+            iconName="sparkles-outline"
+            variant="secondary"
+            loading={health.isFetching}
+            onPress={() => {
+              if (!fullMode) setFullMode(true);
+              else void health.refetch();
+            }}
+          />
+          <PrimaryButton label="Create Missing Tabs & Repair Sheets" iconName="construct-outline" variant="secondary" loading={busy} onPress={handleRepairSheets} />
+          <PrimaryButton label="Verify & Fix Sheet Duplicates" iconName="build-outline" loading={busy} onPress={handleFixDuplicates} />
+          {b?.spreadsheetUrl ? <PrimaryButton label="Open Google Sheet" iconName="grid-outline" variant="secondary" onPress={() => Linking.openURL(b.spreadsheetUrl!)} /> : null}
+          {statusMsg ? <Text style={styles.meta}>{statusMsg}</Text> : null}
         </View>
       </Card>
     </ScrollView>
@@ -440,6 +703,7 @@ const styles = StyleSheet.create({
   line: { fontSize: 14, color: T.text, marginTop: 6 },
   meta: { fontSize: 13, color: T.muted, marginTop: 2, lineHeight: 18 },
   rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 },
+  toggleRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: T.border, marginBottom: 6 },
   chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 12 },
   chip: { paddingHorizontal: 11, paddingVertical: 7, borderRadius: 8, borderWidth: 1, borderColor: T.border, backgroundColor: '#fff' },
   chipActive: { backgroundColor: T.primary, borderColor: T.primary },

@@ -168,7 +168,7 @@ export class MemoryRepository implements IDataRepository {
     return [...this.users];
   }
 
-  async upsertUser(user: UserRecord): Promise<UserRecord> {
+  async upsertUser(user: UserRecord, _actorEmail?: string): Promise<UserRecord> {
     const idx = this.users.findIndex((u) => u.email.toLowerCase() === user.email.toLowerCase() || u.userId === user.userId);
     if (idx >= 0) {
       this.users[idx] = { ...this.users[idx], ...user, updatedAt: NOW() };
@@ -191,16 +191,16 @@ export class MemoryRepository implements IDataRepository {
     return false;
   }
 
-  async findRecordById(reimbursementId: string): Promise<ExpenseRecord | null> {
+  async findRecordById(reimbursementId: string, _actorEmail?: string): Promise<ExpenseRecord | null> {
     return this.records.find((r) => r.reimbursementId === reimbursementId) || null;
   }
 
-  async findRecordByClientRequestId(clientRequestId: string): Promise<ExpenseRecord | null> {
+  async findRecordByClientRequestId(clientRequestId: string, _actorEmail?: string): Promise<ExpenseRecord | null> {
     if (!clientRequestId) return null;
     return this.records.find((r) => r.clientRequestId === clientRequestId) || null;
   }
 
-  async listRecords(filter: RecordFilter): Promise<PaginatedResult<ExpenseRecord>> {
+  async listRecords(filter: RecordFilter, _actorEmail?: string): Promise<PaginatedResult<ExpenseRecord>> {
     const q = (filter.query || '').trim().toLowerCase();
     const matched = this.records
       .filter((r) => {

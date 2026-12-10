@@ -30,7 +30,7 @@ export interface PaginatedResult<T> {
 export interface UploadedFilePayload {
   userId: string;
   recordId: string;
-  kind: 'BILL' | 'GPAY' | 'REPORT';
+  kind: 'BILL' | 'GPAY' | 'COMMENT' | 'REPORT';
   originalFilename: string;
   mimeType: string;
   fileSize: number;
@@ -45,15 +45,15 @@ export interface IDataRepository {
   findUserByEmail(email: string): Promise<UserRecord | null>;
   findUserById(userId: string): Promise<UserRecord | null>;
   listUsers(actorEmail?: string): Promise<UserRecord[]>;
-  upsertUser(user: UserRecord): Promise<UserRecord>;
+  upsertUser(user: UserRecord, actorEmail?: string): Promise<UserRecord>;
   deleteUser(userIdOrEmail: string): Promise<boolean>;
 
   // Records (Expenses)
-  findRecordById(reimbursementId: string): Promise<ExpenseRecord | null>;
-  findRecordByClientRequestId(clientRequestId: string): Promise<ExpenseRecord | null>;
-  listRecords(filter: RecordFilter): Promise<PaginatedResult<ExpenseRecord>>;
+  findRecordById(reimbursementId: string, actorEmail?: string): Promise<ExpenseRecord | null>;
+  findRecordByClientRequestId(clientRequestId: string, actorEmail?: string): Promise<ExpenseRecord | null>;
+  listRecords(filter: RecordFilter, actorEmail?: string): Promise<PaginatedResult<ExpenseRecord>>;
   createRecord(record: ExpenseRecord): Promise<ExpenseRecord>;
-  updateRecord(reimbursementId: string, patch: Partial<ExpenseRecord>): Promise<ExpenseRecord | null>;
+  updateRecord(reimbursementId: string, patch: Partial<ExpenseRecord>, actorEmail?: string): Promise<ExpenseRecord | null>;
   deleteRecord(reimbursementId: string): Promise<boolean>;
 
   // Documents (Google Drive + Metadata)

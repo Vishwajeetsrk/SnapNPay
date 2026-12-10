@@ -328,6 +328,33 @@ function doPost(e) {
       });
     }
 
+    if (action === 'updateProfile') {
+      const target = getUserRecordByEmail_(actor.email, ss);
+      if (!target) throw new Error('SNP-AUTH-003: User not found.');
+      const nextName = payload.name !== undefined ? (String(payload.name || '').trim() || target.name) : target.name;
+      const nextAvatar = payload.avatarUrl !== undefined ? String(payload.avatarUrl || '').trim() : (target.avatarUrl || '');
+      if (nextAvatar && !/^https:\/\//i.test(nextAvatar) && !/^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(nextAvatar)) {
+        throw new Error('SNP-VALID-001: Avatar must be an https:// URL or safe PNG/JPG image.');
+      }
+      if (nextAvatar.length > 48000) {
+        throw new Error('SNP-VALID-001: Profile photo exceeds 48 KB limit. Choose a smaller image.');
+      }
+      upsertUserRecord_(actor.email, Object.assign({}, target, { name: nextName, avatarUrl: nextAvatar }), ss);
+      const refreshed = getUserRecordByEmail_(actor.email, ss);
+      return bridgeJsonResponse_({
+        ok: true,
+        data: Object.assign({}, refreshed, {
+          userId: actor.email,
+          sheetUrl: refreshed && refreshed.sheetName && typeof buildEmployeeSheetRowUrl_ === 'function'
+            ? buildEmployeeSheetRowUrl_(ss, refreshed.sheetName, 0)
+            : '',
+          driveFolderUrl: refreshed && refreshed.driveFolderId && typeof buildDriveFolderUrl_ === 'function'
+            ? buildDriveFolderUrl_(refreshed.driveFolderId)
+            : ''
+        })
+      });
+    }
+
     if (action === 'getConfigVersion') {
       return bridgeJsonResponse_({
         ok: true,
@@ -400,6 +427,29 @@ function doPost(e) {
           if (patch.requireCciForTravel !== undefined) cfgUpdates.REQUIRE_CCI_FOR_TRAVEL = patch.requireCciForTravel ? 'TRUE' : 'FALSE';
           if (patch.requireProjectAdmin !== undefined) cfgUpdates.REQUIRE_PROJECT_ADMIN = patch.requireProjectAdmin ? 'TRUE' : 'FALSE';
           if (Object.keys(cfgUpdates).length) upsertKeyValueSheet_(cfgSheet, cfgUpdates, function() { return { UpdatedAt: nowIso_(), UpdatedBy: actor.email }; });
+        }
+        const intSheet = ss.getSheetByName(SHEETS.INTEGRATIONS);
+        const ed = (patch && typeof patch.emailDesign === 'object' && patch.emailDesign) ? patch.emailDesign : patch;
+        if (intSheet && ed && typeof ed === 'object') {
+          const intUpdates = {};
+          if (ed.layoutStyle !== undefined) intUpdates.email_layout_style = String(ed.layoutStyle).trim().toUpperCase();
+          if (ed.headerColor !== undefined) intUpdates.email_header_color = String(ed.headerColor).trim();
+          if (ed.buttonColor !== undefined) intUpdates.email_button_color = String(ed.buttonColor).trim();
+          if (ed.accentColor !== undefined) intUpdates.email_accent_color = String(ed.accentColor).trim();
+          if (ed.canvasColor !== undefined) intUpdates.email_surface_color = String(ed.canvasColor).trim();
+          if (ed.footerNote !== undefined) intUpdates.email_footer_text = String(ed.footerNote).trim();
+          if (ed.logoUrl !== undefined) intUpdates.email_logo_url = String(ed.logoUrl).trim();
+          if (ed.showLogo !== undefined) intUpdates.email_show_logo = ed.showLogo ? 'TRUE' : 'FALSE';
+          if (ed.showQuickLinks !== undefined) intUpdates.email_show_quick_links = ed.showQuickLinks ? 'TRUE' : 'FALSE';
+          if (ed.adminNotificationEmails !== undefined) intUpdates.admin_notification_emails = String(ed.adminNotificationEmails).trim();
+          if (ed.financeNotificationEmails !== undefined) intUpdates.finance_notification_emails = String(ed.financeNotificationEmails).trim();
+          if (ed.failureNotificationEmails !== undefined) intUpdates.failure_notification_emails = String(ed.failureNotificationEmails).trim();
+          if (ed.notifyEmployeeOnSync !== undefined) intUpdates.notify_employee_on_sync = ed.notifyEmployeeOnSync ? 'TRUE' : 'FALSE';
+          if (ed.notifyAdminOnMismatch !== undefined) intUpdates.notify_admin_on_mismatch = ed.notifyAdminOnMismatch ? 'TRUE' : 'FALSE';
+          if (ed.notifyOnFailure !== undefined) intUpdates.notify_on_failure = ed.notifyOnFailure ? 'TRUE' : 'FALSE';
+          if (Object.keys(intUpdates).length) {
+            upsertKeyValueSheet_(intSheet, intUpdates, function() { return { UpdatedAt: nowIso_(), UpdatedBy: actor.email }; });
+          }
         }
         const nextVer = bumpConfigVersion_(ss, actor.email);
         if (typeof invalidateAllSnapNPayCaches_ === 'function') invalidateAllSnapNPayCaches_();
@@ -564,7 +614,18 @@ function doPost(e) {
 
     if (action === 'listUsers') {
       requireBridgeAdmin_(actor, runtime);
-      return bridgeJsonResponse_({ ok: true, data: getAllUsers_(ss) });
+      const sheetIdMap = typeof buildSheetTabIdMap_ === 'function' ? buildSheetTabIdMap_(ss) : {};
+      const allUsers = getAllUsers_(ss).map(function(u) {
+        return Object.assign({}, u, {
+          sheetUrl: u.sheetName && typeof buildEmployeeSheetRowUrl_ === 'function'
+            ? buildEmployeeSheetRowUrl_(ss, u.sheetName, 0, sheetIdMap)
+            : '',
+          driveFolderUrl: u.driveFolderId && typeof buildDriveFolderUrl_ === 'function'
+            ? buildDriveFolderUrl_(u.driveFolderId)
+            : ''
+        });
+      });
+      return bridgeJsonResponse_({ ok: true, data: allUsers });
     }
 
     if (action === 'saveUser') {
@@ -580,10 +641,39 @@ function doPost(e) {
     if (action === 'healthCheck') {
       requireBridgeAdmin_(actor, runtime);
       const authCtx = { user: actor, runtime: runtime, spreadsheet: ss };
+      const fullScan = Boolean(payload && payload.full);
       const h = typeof runSystemHealthCheck_ === 'function'
-        ? runSystemHealthCheck_(authCtx, { quick: true })
+        ? runSystemHealthCheck_(authCtx, { quick: !fullScan })
         : { ok: true, categories: [] };
       return bridgeJsonResponse_({ ok: true, data: h });
+    }
+
+    if (action === 'repairSheets') {
+      requireBridgeAdmin_(actor, runtime);
+      const repairRes = bridgeRepairAllSheets_(actor, payload || {}, runtime, ss);
+      return bridgeJsonResponse_({ ok: true, data: repairRes });
+    }
+
+    if (action === 'listEmailTemplates') {
+      requireBridgeAdmin_(actor, runtime);
+      const map = typeof getEmailTemplateMap_ === 'function' ? getEmailTemplateMap_(ss) : {};
+      return bridgeJsonResponse_({ ok: true, data: Object.keys(map).map(function(k) { return map[k]; }) });
+    }
+
+    if (action === 'saveEmailTemplate') {
+      requireBridgeAdmin_(actor, runtime);
+      const saved = bridgeSaveEmailTemplate_(actor, payload.template || payload, ss);
+      return bridgeJsonResponse_({ ok: true, data: saved });
+    }
+
+    if (action === 'sendTestEmail') {
+      requireBridgeAdmin_(actor, runtime);
+      const mailRes = sendTemplatedNotification_('NOTIFICATION_TEST', actor, {
+        reimbursementId: 'TEST-' + Date.now(),
+        status: 'TEST',
+        portalUrl: 'https://websnapnpay.vercel.app/'
+      }, runtime, ss);
+      return bridgeJsonResponse_({ ok: true, data: mailRes });
     }
 
     if (action === 'resolveNotes') {
@@ -668,7 +758,8 @@ function bridgeCreateRecordForUser_(user, raw, runtime, ss) {
     const reimbursementId = String(raw.reimbursementId || ('RNP-' + Utilities.formatDate(new Date(), runtime.app.timezone, 'yyyyMMdd') + '-' + Utilities.getUuid().slice(0, 8).toUpperCase()));
     const now = nowIso_();
     const billUrls = raw.driveUrl ? String(raw.driveUrl).split('\n').filter(Boolean) : [];
-    const billIds = raw.driveFileId ? String(raw.driveFileId).split(',').map(function(s) { return s.trim(); }).filter(Boolean) : [];
+    const billIds = raw.driveFileId ? String(raw.driveFileId).split(/\s+|\n+|,/).map(function(s) { return s.trim(); }).filter(Boolean) : [];
+    const commentUrl = String(raw.commentUrl || '').trim();
     const isManualOcr = !runtime.app || runtime.app.ocrMode === 'MANUAL';
 
     const baseRecord = {
@@ -694,7 +785,7 @@ function bridgeCreateRecordForUser_(user, raw, runtime, ss) {
       amountCheck: 'PENDING',
       ocrProvider: isManualOcr ? 'MANUAL' : runtime.app.ocrMode,
       ocrConfidence: '',
-      comments: valid.comments,
+      comments: valid.comments + (commentUrl ? (valid.comments ? '\n' : '') + '[Photo: ' + commentUrl + ']' : ''),
       status: 'PROCESSING',
       errorCode: '',
       errorMessage: '',
@@ -732,6 +823,23 @@ function bridgeCreateRecordForUser_(user, raw, runtime, ss) {
         OCRConfidence: amountResult.confidence === null || amountResult.confidence === undefined ? '' : amountResult.confidence
       }, ss);
       appendAudit_(activeId, user.email, 'MOBILE_BRIDGE_MISMATCH', 'PROCESSING', 'NEEDS_JUSTIFICATION', 'Mismatch requires justification.', ss);
+      if (typeof sendTemplatedNotification_ === 'function') {
+        const symbol = runtime.organization.currency_symbol || '₹';
+        sendTemplatedNotification_('MISMATCH_NEEDS_JUSTIFICATION', user, {
+          reimbursementId: activeId,
+          status: 'NEEDS_JUSTIFICATION',
+          amount: formatMoney_(valid.amount, symbol),
+          ocrAmount: formatOptionalMoney_(amountResult.billAmount, symbol, 'N/A'),
+          difference: formatOptionalMoney_(amountResult.difference, symbol, 'N/A'),
+          amountCheck: amountResult.status,
+          sheetName: user.sheetName,
+          billUrls: String(raw.driveUrl || ''),
+          gpayUrl: String(raw.gpayUrl || ''),
+          commentUrl: commentUrl,
+          portalUrl: 'https://websnapnpay.vercel.app/',
+          details: 'Receipt amount does not match entered amount. Employee explanation is required.'
+        }, runtime, ss);
+      }
       return normalizeBridgeRecord_(findRegistryById_(activeId, ss), ss, runtime);
     }
 
@@ -739,7 +847,7 @@ function bridgeCreateRecordForUser_(user, raw, runtime, ss) {
     try {
       targetRow = appendToEmployeeSheet_(
         user,
-        Object.assign({}, valid, { parsedDate: valid.parsedDate }),
+        Object.assign({}, valid, { parsedDate: valid.parsedDate, commentUrl: commentUrl }),
         activeId,
         billUrls,
         amountResult,
@@ -756,6 +864,8 @@ function bridgeCreateRecordForUser_(user, raw, runtime, ss) {
           amount: valid.amount,
           billUrls: String(raw.driveUrl || ''),
           gpayUrl: String(raw.gpayUrl || ''),
+          commentUrl: commentUrl,
+          portalUrl: 'https://websnapnpay.vercel.app/',
           operation: 'bridgeCreateRecordForUser',
           actorEmail: user.email,
           oldStatus: 'PROCESSING',
@@ -790,7 +900,9 @@ function bridgeCreateRecordForUser_(user, raw, runtime, ss) {
         targetRow: targetRow,
         billUrls: String(raw.driveUrl || ''),
         gpayUrl: String(raw.gpayUrl || ''),
-        details: 'Synced via SnapNPay Mobile/API.'
+        commentUrl: commentUrl,
+        portalUrl: 'https://websnapnpay.vercel.app/',
+        details: 'Synced via SnapNPay.'
       }, runtime, ss);
     }
     const sheetUrl = user.sheetName && typeof buildEmployeeSheetRowUrl_ === 'function'
@@ -805,4 +917,113 @@ function bridgeCreateRecordForUser_(user, raw, runtime, ss) {
       driveFolderUrl: driveFolderUrl
     });
   });
+}
+
+function bridgeSaveEmailTemplate_(actor, tpl, ss) {
+  const sh = ss.getSheetByName(SHEETS.EMAIL_TEMPLATES);
+  if (!sh) throw new Error('SnapNPay_EmailTemplates sheet missing.');
+  const key = String(tpl && tpl.templateKey || '').trim().toUpperCase();
+  if (!key) throw new Error('SNP-VALID-001: templateKey is required.');
+
+  return withScriptLock_(function() {
+    const lastCol = Math.max(5, sh.getLastColumn());
+    const rows = sh.getLastRow() >= 2 ? sh.getRange(2, 1, sh.getLastRow() - 1, lastCol).getValues() : [];
+    const rowValues = [
+      key,
+      tpl.enabled === undefined ? true : toBool_(tpl.enabled),
+      String(tpl.recipientsRule || 'EMPLOYEE').trim().toUpperCase(),
+      String(tpl.subjectTemplate || ''),
+      String(tpl.bodyTemplate || '')
+    ];
+    for (let i = 0; i < rows.length; i++) {
+      if (String(rows[i][0] || '').trim().toUpperCase() === key) {
+        sh.getRange(i + 2, 1, 1, 5).setValues([rowValues]);
+        bumpConfigVersion_(ss, actor.email);
+        appendAudit_('SYSTEM-EMAIL', actor.email, 'EMAIL_TEMPLATE_UPDATED', '', key, 'Updated via API', ss);
+        return {
+          templateKey: rowValues[0],
+          enabled: rowValues[1],
+          recipientsRule: rowValues[2],
+          subjectTemplate: rowValues[3],
+          bodyTemplate: rowValues[4]
+        };
+      }
+    }
+    sh.appendRow(rowValues);
+    bumpConfigVersion_(ss, actor.email);
+    appendAudit_('SYSTEM-EMAIL', actor.email, 'EMAIL_TEMPLATE_CREATED', '', key, 'Created via API', ss);
+    return {
+      templateKey: rowValues[0],
+      enabled: rowValues[1],
+      recipientsRule: rowValues[2],
+      subjectTemplate: rowValues[3],
+      bodyTemplate: rowValues[4]
+    };
+  });
+}
+
+function bridgeRepairAllSheets_(actor, options, runtime, ss) {
+  const opts = options || {};
+  const dryRun = Boolean(opts.dryRun);
+  const users = getAllUsers_(ss).filter(function(u) { return u.active && u.sheetName; });
+  const tplMeta = typeof detectTemplateSheet_ === 'function' ? detectTemplateSheet_(ss, runtime) : null;
+  const listsData = typeof getLists === 'function' ? getLists(ss) : [];
+  const results = [];
+  const seenTabs = {};
+
+  users.forEach(function(u) {
+    const tabKey = String(u.sheetName || '').trim().toLowerCase();
+    if (!tabKey || seenTabs[tabKey]) return;
+    seenTabs[tabKey] = true;
+
+    let sheet = findSheetByNameCompat_(ss, u.sheetName);
+    let createdTab = false;
+    if (!sheet) {
+      if (dryRun) {
+        results.push({ ok: true, email: u.email, sheetName: u.sheetName, dryRun: true, tabMissing: true });
+        return;
+      }
+      const created = ensureEmployeeTabReady_(u, runtime, ss);
+      sheet = created.sheet;
+      createdTab = Boolean(created.created);
+    }
+
+    if (typeof classifySheet_ === 'function') {
+      const activeSet = {};
+      activeSet[tabKey] = true;
+      const cls = classifySheet_(sheet, tplMeta, activeSet, runtime);
+      if (cls === 'CLOSED_ARCHIVE' || cls === 'NON_REIMBURSEMENT') {
+        results.push({ ok: false, email: u.email, sheetName: u.sheetName, skipped: true, reason: 'Classified as ' + cls });
+        return;
+      }
+    }
+
+    const res = ensureSheetStructure(sheet, null, {
+      dryRun: dryRun,
+      ss: ss,
+      runtime: runtime,
+      templateMeta: tplMeta,
+      listsData: listsData,
+      forceFormulaRepair: Boolean(opts.forceFormulaRepair)
+    });
+    if (!dryRun && typeof resolveNotesBySheetCategory_ === 'function') {
+      resolveNotesBySheetCategory_(
+        u.sheetName,
+        ['FORMULA_MISSING', 'HEADER_REPAIRED', 'HEADER_MISSING', 'DROPDOWN_MISSING', 'SHEET_MISSING'],
+        actor.email,
+        ss
+      );
+    }
+    results.push(Object.assign({ ok: true, email: u.email, sheetName: u.sheetName, createdTab: createdTab }, res));
+  });
+
+  if (!dryRun) {
+    appendAudit_('SYSTEM-REPAIR', actor.email, 'SHEET_REPAIRED', '', 'ALL_ACTIVE', 'Checked/repaired ' + results.length + ' sheet(s)', ss);
+  }
+  return {
+    ok: true,
+    dryRun: dryRun,
+    checkedCount: results.length,
+    results: results
+  };
 }

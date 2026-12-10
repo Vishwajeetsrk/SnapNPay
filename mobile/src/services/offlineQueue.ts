@@ -5,7 +5,7 @@ export type OfflineSyncState = 'DRAFT' | 'QUEUED' | 'UPLOADING' | 'RETRYABLE' | 
 
 export interface LocalAttachmentDraft {
   id: string;
-  kind: 'BILL' | 'GPAY';
+  kind: 'BILL' | 'GPAY' | 'COMMENT';
   filename: string;
   mimeType: string;
   fileSize: number;

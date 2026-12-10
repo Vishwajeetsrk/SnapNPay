@@ -12,7 +12,8 @@ const USER_HEADERS = [
   'DriveFolderId',
   'Role',
   'Active',
-  'DefaultProject'
+  'DefaultProject',
+  'AvatarUrl'
 ];
 
 function getUsersSheet_(ss) {
@@ -35,7 +36,8 @@ function mapUserRow_(row, hMap) {
     driveFolderId: extractDriveId_(col('DriveFolderId', 3) || ''),
     role: String(col('Role', 4) || 'EMPLOYEE').trim().toUpperCase(),
     active: toBool_(col('Active', 5)),
-    defaultProject: String(col('DefaultProject', 6) || '').trim()
+    defaultProject: String(col('DefaultProject', 6) || '').trim(),
+    avatarUrl: String(col('AvatarUrl', 7) || '').trim()
   };
 }
 
@@ -110,12 +112,13 @@ function upsertUserRecord_(actorEmail, input, ss) {
   const sheetName = String(input.sheetName || '').trim();
   const driveFolderId = extractDriveId_(input.driveFolderId || '', true);
   const role = String(input.role || 'EMPLOYEE').trim().toUpperCase();
-  const validRoles = ['EMPLOYEE', 'ADMIN', 'FINANCE', 'SUPER_ADMIN'];
+  const validRoles = ['EMPLOYEE', 'VIEWER', 'MANAGER', 'ADMIN', 'FINANCE', 'SUPER_ADMIN'];
   if (validRoles.indexOf(role) === -1) {
     throw new Error('Role must be EMPLOYEE, FINANCE, or ADMIN.');
   }
   const active = input.active === undefined ? true : toBool_(input.active);
   const defaultProject = String(input.defaultProject || '').trim();
+  const avatarUrl = input.avatarUrl !== undefined ? String(input.avatarUrl || '').trim() : undefined;
 
   if (!name) throw new Error('User Name is required.');
 
@@ -134,6 +137,14 @@ function upsertUserRecord_(actorEmail, input, ss) {
       active: active,
       defaultproject: defaultProject
     };
+    if (avatarUrl !== undefined) {
+      recordByHeader.avatarurl = avatarUrl;
+      if (hMap.avatarurl === undefined) {
+        const nextCol = Math.max(lastCol, sh.getLastColumn()) + 1;
+        sh.getRange(1, nextCol).setValue('AvatarUrl');
+        hMap.avatarurl = nextCol - 1;
+      }
+    }
 
     if (existing) {
       Object.keys(recordByHeader).forEach(function(hKey) {

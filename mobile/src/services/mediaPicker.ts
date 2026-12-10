@@ -4,9 +4,11 @@ import RNFS from 'react-native-fs';
 
 export type UploadStage = 'PREPARING' | 'COMPRESSING' | 'UPLOADING' | 'VERIFYING' | 'COMPLETE' | 'FAILED';
 
+export type AttachmentKind = 'BILL' | 'GPAY' | 'COMMENT';
+
 export interface SelectedReceiptFile {
   id: string;
-  kind: 'BILL' | 'GPAY';
+  kind: AttachmentKind;
   filename: string;
   mimeType: string;
   fileSize: number;
@@ -29,7 +31,7 @@ function makeFileId(): string {
 
 function mapCropResult(
   asset: CropPickerImage,
-  kind: 'BILL' | 'GPAY',
+  kind: AttachmentKind,
   fallbackPrefix: string
 ): SelectedReceiptFile {
   const mimeType = asset.mime || 'image/jpeg';
@@ -52,7 +54,7 @@ function mapCropResult(
  */
 export async function captureOrPickReceiptImage(
   source: 'camera' | 'gallery',
-  kind: 'BILL' | 'GPAY'
+  kind: AttachmentKind
 ): Promise<SelectedReceiptFile | null> {
   const options = {
     mediaType: 'photo' as const,
@@ -62,15 +64,21 @@ export async function captureOrPickReceiptImage(
     enableRotationGesture: true,
     includeBase64: true,
     compressImageQuality: 0.78,
-    compressImageMaxWidth: 1800,
-    compressImageMaxHeight: 1800,
-    cropperToolbarTitle: kind === 'GPAY' ? 'Crop & Rotate Payment Proof' : 'Crop & Rotate Receipt',
+    compressImageMaxWidth: 1600,
+    compressImageMaxHeight: 1600,
+    cropperToolbarTitle:
+      kind === 'GPAY'
+        ? 'Crop & Rotate Payment Proof'
+        : kind === 'COMMENT'
+          ? 'Crop & Rotate Comment Photo'
+          : 'Crop & Rotate Receipt',
   };
 
   try {
     const asset = source === 'camera' ? await ImagePicker.openCamera(options) : await ImagePicker.openPicker(options);
     if (!asset || Array.isArray(asset)) return null;
-    const mapped = mapCropResult(asset, kind, kind === 'GPAY' ? 'payment-proof' : 'receipt');
+    const prefix = kind === 'GPAY' ? 'payment-proof' : kind === 'COMMENT' ? 'comment-photo' : 'receipt';
+    const mapped = mapCropResult(asset, kind, prefix);
     if (!mapped.base64Content && mapped.localUri) {
       mapped.base64Content = await RNFS.readFile(mapped.localUri.replace(/^file:\/\//, ''), 'base64');
     }
@@ -112,7 +120,7 @@ export async function editReceiptImageCropRotate(file: SelectedReceiptFile): Pro
  * Opens native Android/iOS document picker (PDF, JPEG, PNG, WebP) and reads base64 for verified upload.
  */
 export async function pickReceiptDocumentFile(
-  kind: 'BILL' | 'GPAY',
+  kind: AttachmentKind,
   maxFileMb = 10
 ): Promise<SelectedReceiptFile | null> {
   try {

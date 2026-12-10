@@ -586,6 +586,19 @@ function ensureEmployeeTabReady_(user, runtime, ss) {
       appendAudit_('SYSTEM-SHEET', user.email, 'TAB_CREATED', '', createdSheet.getName(), 'Auto-created from ' + templateMeta.templateName, spreadsheet);
     }
 
+    if (typeof sendTemplatedNotification_ === 'function') {
+      try {
+        sendTemplatedNotification_('SUBMISSION_SYNCED', user, {
+          reimbursementId: 'TAB-' + createdSheet.getName(),
+          status: 'TAB_CREATED',
+          sheetName: createdSheet.getName(),
+          targetRow: 4,
+          portalUrl: 'https://websnapnpay.vercel.app/',
+          details: 'Created missing employee sheet tab "' + createdSheet.getName() + '" from template "' + templateMeta.templateName + '".'
+        }, rt, spreadsheet);
+      } catch (ignoreNotify) {}
+    }
+
     return { sheet: createdSheet, created: true, sheetName: createdSheet.getName() };
   });
 }

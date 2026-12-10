@@ -1,16 +1,30 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Alert, Image, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import {
+  Alert,
+  FlatList,
+  Image,
+  Modal,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
 import Ionicons from 'react-native-vector-icons/Ionicons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { z } from 'zod';
 import { mobileApi } from '../../api/client';
+import { mobileExtendedApi } from '../../api/extendedClient';
 import { Card, PrimaryButton } from '../../components/UiComponents';
 import { DEFAULT_MOBILE_THEME as T } from '../../constants/theme';
+import { sqliteGetCache, sqliteSetCache } from '../../db/sqlite';
 import {
   captureOrPickReceiptImage,
   editReceiptImageCropRotate,
   MAX_BILL_FILES,
   pickReceiptDocumentFile,
+  type AttachmentKind,
   type SelectedReceiptFile,
   type UploadStage,
 } from '../../services/mediaPicker';
@@ -22,56 +36,151 @@ import {
   type LocalAttachmentDraft,
 } from '../../services/offlineQueue';
 
-const expenseSchema = z.object({
-  expenseDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD date'),
-  enteredAmount: z.number().positive('Enter a positive amount').max(100000),
-  expenseType: z.string().min(1, 'Select Expense Type'),
-  location: z.string().min(1, 'Select Location'),
-  expenseDetails: z.string().min(3, 'Enter at least 3 characters for Expense Details'),
-});
+const RECENT_KEY = 'snapnpay_mobile_recent_choices_v1';
+
+interface RecentMobileChoices {
+  expenseType?: string;
+  location?: string;
+  cciName?: string;
+  modeOfTransport?: string;
+  projectAdmin?: string;
+  recentValues?: Record<string, string[]>;
+}
 
 const STAGES = [
-  { id: 1, label: 'Date' },
-  { id: 2, label: 'Type' },
-  { id: 3, label: 'Location' },
-  { id: 4, label: 'CCI' },
-  { id: 5, label: 'Transport' },
-  { id: 6, label: 'Project' },
-  { id: 7, label: 'Details' },
-  { id: 8, label: 'Amount' },
-  { id: 9, label: 'Receipt' },
-  { id: 10, label: 'Proof' },
-  { id: 11, label: 'Comments' },
-  { id: 12, label: 'Review' },
-  { id: 13, label: 'Submit' },
+  { id: 1, label: 'Date', title: 'Date of Expense', icon: 'calendar-outline' },
+  { id: 2, label: 'Type', title: 'Type of Expense', icon: 'pricetag-outline' },
+  { id: 3, label: 'Location', title: 'Location', icon: 'location-outline' },
+  { id: 4, label: 'CCI', title: 'CCI / Home Name', icon: 'business-outline' },
+  { id: 5, label: 'Transport', title: 'Mode of Transport', icon: 'car-outline' },
+  { id: 6, label: 'Project', title: 'Project / Admin', icon: 'briefcase-outline' },
+  { id: 7, label: 'Details', title: 'Expense Details', icon: 'document-text-outline' },
+  { id: 8, label: 'Amount', title: 'Claim Amount', icon: 'cash-outline' },
+  { id: 9, label: 'Receipts', title: 'Receipts (Up to 5)', icon: 'receipt-outline' },
+  { id: 10, label: 'Proof', title: 'Payment Proof (Optional)', icon: 'card-outline' },
+  { id: 11, label: 'Comments', title: 'Comments & Photo (Optional)', icon: 'chatbubble-ellipses-outline' },
+  { id: 12, label: 'Review', title: 'Review Details', icon: 'eye-outline' },
+  { id: 13, label: 'Submit', title: 'Submit & Sync', icon: 'send-outline' },
 ] as const;
 
-function OptionChips({
+function SearchableDropdownField({
+  label,
   options,
   value,
+  recentValues,
+  placeholder,
+  required,
   onSelect,
 }: {
+  label: string;
   options: Array<{ value: string; displayLabel: string }>;
   value: string;
+  recentValues: string[];
+  placeholder: string;
+  required?: boolean;
   onSelect: (val: string) => void;
 }) {
-  if (!options.length) {
-    return <Text style={styles.muted}>No active dropdown options configured for this field yet.</Text>;
-  }
+  const [open, setOpen] = useState(false);
+  const [search, setSearch] = useState('');
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return options;
+    return options.filter((o) => `${o.value} ${o.displayLabel}`.toLowerCase().includes(q));
+  }, [options, search]);
+
+  const suggested = useMemo(() => {
+    const optSet = new Set(options.map((o) => o.value));
+    const recs = recentValues.filter((v) => optSet.has(v));
+    if (recs.length >= 4) return recs.slice(0, 6);
+    const extras = options.map((o) => o.value).filter((v) => !recs.includes(v));
+    return [...recs, ...extras].slice(0, 6);
+  }, [options, recentValues]);
+
+  const activeObj = options.find((o) => o.value === value);
+
   return (
-    <View style={styles.chipWrap}>
-      {options.map((o) => {
-        const active = value === o.value;
-        return (
-          <Pressable
-            key={o.value}
-            onPress={() => onSelect(o.value)}
-            style={[styles.chip, active && { backgroundColor: T.primary, borderColor: T.primary }]}
-          >
-            <Text style={[styles.chipText, active && { color: '#fff' }]}>{o.displayLabel || o.value}</Text>
-          </Pressable>
-        );
-      })}
+    <View>
+      <Text style={styles.label}>
+        {label} {required ? '*' : '(Optional)'}
+      </Text>
+
+      <Pressable onPress={() => setOpen(true)} style={styles.dropdownTrigger}>
+        <Text style={[styles.dropdownText, !value && { color: T.muted }]} numberOfLines={1}>
+          {activeObj?.displayLabel || value || placeholder}
+        </Text>
+        <Ionicons name="chevron-down-outline" size={18} color={T.primary} />
+      </Pressable>
+
+      {suggested.length > 0 ? (
+        <View style={{ marginTop: 10 }}>
+          <Text style={styles.suggestHeading}>Quick Picks &amp; Suggestions</Text>
+          <View style={styles.chipWrap}>
+            {suggested.map((optVal) => {
+              const obj = options.find((x) => x.value === optVal);
+              const active = value === optVal;
+              return (
+                <Pressable
+                  key={optVal}
+                  onPress={() => onSelect(optVal)}
+                  style={[styles.chip, active && { backgroundColor: T.primary, borderColor: T.primary }]}
+                >
+                  <Text style={[styles.chipText, active && { color: '#fff' }]}>{obj?.displayLabel || optVal}</Text>
+                </Pressable>
+              );
+            })}
+            {!required && value ? (
+              <Pressable onPress={() => onSelect('')} style={styles.chip}>
+                <Text style={styles.chipText}>Clear</Text>
+              </Pressable>
+            ) : null}
+          </View>
+        </View>
+      ) : (
+        <Text style={[styles.muted, { marginTop: 8 }]}>No active options configured yet.</Text>
+      )}
+
+      <Modal visible={open} animationType="slide" transparent onRequestClose={() => setOpen(false)}>
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modalCard}>
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>Select {label}</Text>
+              <Pressable onPress={() => setOpen(false)} style={styles.smallBtn}>
+                <Text style={styles.smallBtnText}>Done</Text>
+              </Pressable>
+            </View>
+            <TextInput
+              value={search}
+              onChangeText={setSearch}
+              placeholder={`Search ${options.length} options…`}
+              style={[styles.input, { marginBottom: 10 }]}
+            />
+            <FlatList
+              data={filtered}
+              keyExtractor={(item) => item.value}
+              style={{ maxHeight: 340 }}
+              renderItem={({ item }) => {
+                const selected = value === item.value;
+                return (
+                  <Pressable
+                    onPress={() => {
+                      onSelect(item.value);
+                      setSearch('');
+                      setOpen(false);
+                    }}
+                    style={[styles.modalRow, selected && { backgroundColor: '#EDF7ED' }]}
+                  >
+                    <Text style={[styles.modalRowText, selected && { color: T.primary, fontWeight: '800' }]}>
+                      {item.displayLabel || item.value}
+                    </Text>
+                    {selected ? <Ionicons name="checkmark-circle" size={18} color={T.primary} /> : null}
+                  </Pressable>
+                );
+              }}
+            />
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 }
@@ -159,7 +268,26 @@ export function NewExpenseScreen() {
   const [comments, setComments] = useState('');
   const [billFiles, setBillFiles] = useState<SelectedReceiptFile[]>([]);
   const [gpayFile, setGpayFile] = useState<SelectedReceiptFile | null>(null);
+  const [commentFile, setCommentFile] = useState<SelectedReceiptFile | null>(null);
+  const [recentChoices, setRecentChoices] = useState<RecentMobileChoices>({});
   const [submitting, setSubmitting] = useState(false);
+
+  const maxAmount = boot.data?.branding.maxAmountInr || 100000;
+  const maxBills = Math.min(MAX_BILL_FILES, boot.data?.branding.maxFilesPerSubmission || MAX_BILL_FILES);
+  const maxFileMb = boot.data?.branding.maxFileMb || 10;
+  const sym = boot.data?.branding.currencySymbol || '₹';
+
+  const expenseSchema = useMemo(
+    () =>
+      z.object({
+        expenseDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD date'),
+        enteredAmount: z.number().positive('Enter a positive amount').max(maxAmount),
+        expenseType: z.string().min(1, 'Select Expense Type'),
+        location: z.string().min(1, 'Select Location'),
+        expenseDetails: z.string().min(3, 'Enter at least 3 characters for Expense Details'),
+      }),
+    [maxAmount]
+  );
 
   const listsByField = useMemo(() => {
     const map: Record<string, Array<{ value: string; displayLabel: string }>> = {};
@@ -171,6 +299,12 @@ export function NewExpenseScreen() {
       });
     return map;
   }, [boot.data?.lists]);
+
+  useEffect(() => {
+    sqliteGetCache<RecentMobileChoices>(RECENT_KEY).then((cached) => {
+      if (cached?.value) setRecentChoices(cached.value);
+    });
+  }, []);
 
   useEffect(() => {
     if (boot.data?.user.defaultProject && !projectAdmin) {
@@ -211,7 +345,7 @@ export function NewExpenseScreen() {
         },
         step
       );
-    }, 250);
+    }, 220);
     return () => clearTimeout(t);
   }, [
     step,
@@ -226,72 +360,74 @@ export function NewExpenseScreen() {
     comments,
   ]);
 
-  const maxBills = Math.min(MAX_BILL_FILES, boot.data?.branding.maxFilesPerSubmission || MAX_BILL_FILES);
-  const maxFileMb = boot.data?.branding.maxFileMb || 10;
-  const sym = boot.data?.branding.currencySymbol || '₹';
+  function applyLastChoices() {
+    if (recentChoices.expenseType) setExpenseType(recentChoices.expenseType);
+    if (recentChoices.location) setLocation(recentChoices.location);
+    if (recentChoices.cciName) setCciName(recentChoices.cciName);
+    if (recentChoices.modeOfTransport) setModeOfTransport(recentChoices.modeOfTransport);
+    if (recentChoices.projectAdmin) setProjectAdmin(recentChoices.projectAdmin);
+    Alert.alert('Autofilled', 'Applied your last used Expense Type, Location, CCI, Transport, and Project.');
+  }
 
-  async function addBillAttachment(mode: 'camera' | 'gallery' | 'doc') {
-    if (billFiles.length >= maxBills) {
+  async function addAttachment(mode: 'camera' | 'gallery' | 'doc', target: AttachmentKind) {
+    if (target === 'BILL' && billFiles.length >= maxBills) {
       Alert.alert('Limit Reached', `Maximum ${maxBills} receipt files per submission.`);
       return;
     }
     try {
       const picked =
         mode === 'doc'
-          ? await pickReceiptDocumentFile('BILL', maxFileMb)
-          : await captureOrPickReceiptImage(mode, 'BILL');
-      if (picked) {
-        setBillFiles((prev) => [...prev, picked]);
-      }
+          ? await pickReceiptDocumentFile(target, maxFileMb)
+          : await captureOrPickReceiptImage(mode, target);
+      if (!picked) return;
+      if (target === 'GPAY') setGpayFile(picked);
+      else if (target === 'COMMENT') setCommentFile(picked);
+      else setBillFiles((prev) => [...prev, picked]);
     } catch (err) {
       Alert.alert('Attachment Error', err instanceof Error ? err.message : String(err));
     }
   }
 
-  async function addGpayAttachment(mode: 'camera' | 'gallery' | 'doc') {
-    try {
-      const picked =
-        mode === 'doc'
-          ? await pickReceiptDocumentFile('GPAY', maxFileMb)
-          : await captureOrPickReceiptImage(mode, 'GPAY');
-      if (picked) {
-        setGpayFile(picked);
-      }
-    } catch (err) {
-      Alert.alert('Attachment Error', err instanceof Error ? err.message : String(err));
-    }
-  }
-
-  async function editFileCrop(target: 'BILL' | 'GPAY', file: SelectedReceiptFile) {
+  async function editFileCrop(target: AttachmentKind, file: SelectedReceiptFile) {
     try {
       const edited = await editReceiptImageCropRotate(file);
       if (!edited) return;
       if (target === 'GPAY') setGpayFile(edited);
+      else if (target === 'COMMENT') setCommentFile(edited);
       else setBillFiles((prev) => prev.map((x) => (x.id === file.id ? edited : x)));
     } catch (err) {
       Alert.alert('Edit Failed', err instanceof Error ? err.message : String(err));
     }
   }
 
-  function updateFileStage(target: 'BILL' | 'GPAY', fileId: string, stage: UploadStage, progress: number, errorMessage?: string) {
+  function updateFileStage(target: AttachmentKind, fileId: string, stage: UploadStage, progress: number, errorMessage?: string) {
     const updater = (f: SelectedReceiptFile) =>
       f.id === fileId ? { ...f, stage, progress, errorMessage } : f;
     if (target === 'GPAY') {
       setGpayFile((prev) => (prev ? updater(prev) : null));
+    } else if (target === 'COMMENT') {
+      setCommentFile((prev) => (prev ? updater(prev) : null));
     } else {
       setBillFiles((prev) => prev.map(updater));
     }
   }
 
-  async function uploadSingleFile(file: SelectedReceiptFile, target: 'BILL' | 'GPAY') {
-    updateFileStage(target, file.id, 'COMPRESSING', 25);
+  async function uploadSingleFile(file: SelectedReceiptFile, target: AttachmentKind) {
     updateFileStage(target, file.id, 'UPLOADING', 60);
-    const res = await mobileApi.uploadDocument({
-      filename: file.filename,
-      mimeType: file.mimeType,
-      base64Content: file.base64Content,
-      kind: target,
-    });
+    const res =
+      target === 'COMMENT'
+        ? await mobileExtendedApi.uploadDocument({
+            filename: file.filename,
+            mimeType: file.mimeType,
+            base64Content: file.base64Content,
+            kind: 'COMMENT',
+          })
+        : await mobileApi.uploadDocument({
+            filename: file.filename,
+            mimeType: file.mimeType,
+            base64Content: file.base64Content,
+            kind: target,
+          });
     updateFileStage(target, file.id, 'VERIFYING', 90);
     if (!res.document.driveFileId || !res.document.driveUrl) {
       updateFileStage(target, file.id, 'FAILED', 0, 'Verification missing Drive ID');
@@ -308,6 +444,7 @@ export function NewExpenseScreen() {
           }
         : f;
     if (target === 'GPAY') setGpayFile((p) => (p ? doneUpdater(p) : null));
+    else if (target === 'COMMENT') setCommentFile((p) => (p ? doneUpdater(p) : null));
     else setBillFiles((p) => p.map(doneUpdater));
     return res.document;
   }
@@ -330,6 +467,14 @@ export function NewExpenseScreen() {
       Alert.alert('Complete Required Fields', parsed.error.issues.map((i) => i.message).join('\n'));
       return;
     }
+    if (boot.data?.branding.requireProjectAdmin && !projectAdmin.trim()) {
+      Alert.alert('Project Required', 'Select a Project / Admin in Step 6.');
+      return;
+    }
+    if (boot.data?.branding.requireCciForTravel && /travel|intercity|intracity/i.test(expenseType) && !cciName.trim()) {
+      Alert.alert('CCI Required', 'Select a CCI Name for travel claims in Step 4.');
+      return;
+    }
 
     const reqId = `MOB-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     const payload: Record<string, unknown> = {
@@ -343,15 +488,13 @@ export function NewExpenseScreen() {
 
     setSubmitting(true);
     try {
-      const uploadedBills: Array<{ driveFileId: string; driveUrl: string }> = [];
-      for (const file of billFiles) {
-        if (file.driveFileId && file.driveUrl) {
-          uploadedBills.push({ driveFileId: file.driveFileId, driveUrl: file.driveUrl });
-        } else {
-          const doc = await uploadSingleFile(file, 'BILL');
-          uploadedBills.push({ driveFileId: doc.driveFileId, driveUrl: doc.driveUrl });
-        }
-      }
+      const uploadedBills = await Promise.all(
+        billFiles.map((file) =>
+          file.driveFileId && file.driveUrl
+            ? Promise.resolve({ driveFileId: file.driveFileId, driveUrl: file.driveUrl })
+            : uploadSingleFile(file, 'BILL')
+        )
+      );
 
       if (uploadedBills.length) {
         payload.driveFileId = uploadedBills.map((b) => b.driveFileId).join('\n');
@@ -359,17 +502,43 @@ export function NewExpenseScreen() {
       }
 
       if (gpayFile) {
-        if (gpayFile.driveFileId && gpayFile.driveUrl) {
-          payload.gpayFileId = gpayFile.driveFileId;
-          payload.gpayUrl = gpayFile.driveUrl;
-        } else {
-          const gdoc = await uploadSingleFile(gpayFile, 'GPAY');
-          payload.gpayFileId = gdoc.driveFileId;
-          payload.gpayUrl = gdoc.driveUrl;
-        }
+        const gdoc =
+          gpayFile.driveFileId && gpayFile.driveUrl ? gpayFile : await uploadSingleFile(gpayFile, 'GPAY');
+        payload.gpayFileId = gdoc.driveFileId;
+        payload.gpayUrl = gdoc.driveUrl;
+      }
+
+      if (commentFile) {
+        const cdoc =
+          commentFile.driveFileId && commentFile.driveUrl
+            ? commentFile
+            : await uploadSingleFile(commentFile, 'COMMENT');
+        payload.commentFileId = cdoc.driveFileId;
+        payload.commentUrl = cdoc.driveUrl;
       }
 
       const res = await mobileApi.createRecord(payload);
+
+      const prev = recentChoices.recentValues || {};
+      const pushRecent = (key: string, val: string) =>
+        val ? [val, ...(prev[key] || []).filter((x) => x !== val)].slice(0, 6) : prev[key] || [];
+      const nextRecent: RecentMobileChoices = {
+        expenseType,
+        location,
+        cciName,
+        modeOfTransport,
+        projectAdmin,
+        recentValues: {
+          'Type of expense': pushRecent('Type of expense', expenseType),
+          Location: pushRecent('Location', location),
+          'CCI Name': pushRecent('CCI Name', cciName),
+          'Mode of transport': pushRecent('Mode of transport', modeOfTransport),
+          'Project/Admin': pushRecent('Project/Admin', projectAdmin),
+        },
+      };
+      setRecentChoices(nextRecent);
+      void sqliteSetCache(RECENT_KEY, nextRecent);
+
       await clearFormDraft();
       setStep(1);
       setEnteredAmount('');
@@ -377,6 +546,7 @@ export function NewExpenseScreen() {
       setComments('');
       setBillFiles([]);
       setGpayFile(null);
+      setCommentFile(null);
       qc.invalidateQueries({ queryKey: ['dashboard'] });
       qc.invalidateQueries({ queryKey: ['records'] });
       Alert.alert('Submitted ✓', `Reimbursement ${res.record.reimbursementId} synced cleanly.`);
@@ -405,6 +575,19 @@ export function NewExpenseScreen() {
               },
             ]
           : []),
+        ...(commentFile
+          ? [
+              {
+                id: commentFile.id,
+                kind: 'COMMENT' as const,
+                filename: commentFile.filename,
+                mimeType: commentFile.mimeType,
+                fileSize: commentFile.fileSize,
+                localUri: commentFile.localUri,
+                base64Content: commentFile.base64Content,
+              },
+            ]
+          : []),
       ];
       await enqueueOfflineSubmission({
         clientRequestId: reqId,
@@ -417,8 +600,8 @@ export function NewExpenseScreen() {
       });
       await clearFormDraft();
       Alert.alert(
-        'Waiting for Connection',
-        `Saved safely on this device (${reqId}). It will upload and sync automatically without duplicates when online.`
+        'Saved Locally',
+        `Saved safely on this device (${reqId}). On workspace errors, both you and Admin receive an email alert, and you can retry safely anytime.`
       );
     } finally {
       setSubmitting(false);
@@ -427,6 +610,19 @@ export function NewExpenseScreen() {
 
   return (
     <ScrollView style={styles.root} contentContainerStyle={styles.content}>
+      <View style={styles.topUtilityRow}>
+        <View style={styles.autosavePill}>
+          <Ionicons name="checkmark-circle" size={14} color={T.success} />
+          <Text style={styles.autosaveText}>Draft Autosaved</Text>
+        </View>
+        {recentChoices.location || recentChoices.expenseType ? (
+          <Pressable onPress={applyLastChoices} style={styles.quickFillBtn}>
+            <Ionicons name="sparkles-outline" size={14} color={T.primary} />
+            <Text style={styles.quickFillText}>Fill Last Choices</Text>
+          </Pressable>
+        ) : null}
+      </View>
+
       <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 14 }}>
         <View style={styles.stepStrip}>
           {STAGES.map((st) => {
@@ -437,6 +633,7 @@ export function NewExpenseScreen() {
                 onPress={() => setStep(st.id)}
                 style={[styles.stepPill, active && styles.stepPillActive]}
               >
+                <Ionicons name={st.icon} size={13} color={active ? '#fff' : T.primary} />
                 <Text style={[styles.stepPillText, active && styles.stepPillTextActive]}>
                   {st.id}. {st.label}
                 </Text>
@@ -446,7 +643,7 @@ export function NewExpenseScreen() {
         </View>
       </ScrollView>
 
-      <Card title={`Step ${step} of 13 • ${STAGES[step - 1].label}`}>
+      <Card title={`Step ${step} of 13 • ${STAGES[step - 1].title}`}>
         {step === 1 ? (
           <View>
             <Text style={styles.label}>Expense Date (YYYY-MM-DD) *</Text>
@@ -455,46 +652,62 @@ export function NewExpenseScreen() {
         ) : null}
 
         {step === 2 ? (
-          <View>
-            <Text style={styles.label}>Select Expense Type *</Text>
-            <OptionChips options={listsByField['Type of expense'] || []} value={expenseType} onSelect={setExpenseType} />
-          </View>
+          <SearchableDropdownField
+            label="Type of Expense"
+            options={listsByField['Type of expense'] || []}
+            value={expenseType}
+            recentValues={recentChoices.recentValues?.['Type of expense'] || []}
+            placeholder="Tap to choose expense type…"
+            required
+            onSelect={setExpenseType}
+          />
         ) : null}
 
         {step === 3 ? (
-          <View>
-            <Text style={styles.label}>Select Location *</Text>
-            <OptionChips options={listsByField['Location'] || []} value={location} onSelect={setLocation} />
-          </View>
+          <SearchableDropdownField
+            label="Location"
+            options={listsByField['Location'] || []}
+            value={location}
+            recentValues={recentChoices.recentValues?.['Location'] || []}
+            placeholder="Tap to choose location…"
+            required
+            onSelect={setLocation}
+          />
         ) : null}
 
         {step === 4 ? (
-          <View>
-            <Text style={styles.label}>Select CCI Name</Text>
-            <OptionChips options={listsByField['CCI Name'] || []} value={cciName} onSelect={setCciName} />
-          </View>
+          <SearchableDropdownField
+            label="CCI Name"
+            options={listsByField['CCI Name'] || []}
+            value={cciName}
+            recentValues={recentChoices.recentValues?.['CCI Name'] || []}
+            placeholder="Tap to search 40+ CCI / Home names…"
+            required={Boolean(boot.data?.branding.requireCciForTravel)}
+            onSelect={setCciName}
+          />
         ) : null}
 
         {step === 5 ? (
-          <View>
-            <Text style={styles.label}>Mode of Transport</Text>
-            <OptionChips
-              options={listsByField['Mode of transport'] || []}
-              value={modeOfTransport}
-              onSelect={setModeOfTransport}
-            />
-          </View>
+          <SearchableDropdownField
+            label="Mode of Transport"
+            options={listsByField['Mode of transport'] || []}
+            value={modeOfTransport}
+            recentValues={recentChoices.recentValues?.['Mode of transport'] || []}
+            placeholder="Tap to choose transport mode…"
+            onSelect={setModeOfTransport}
+          />
         ) : null}
 
         {step === 6 ? (
-          <View>
-            <Text style={styles.label}>Project / Admin</Text>
-            <OptionChips
-              options={listsByField['Project/Admin'] || []}
-              value={projectAdmin}
-              onSelect={setProjectAdmin}
-            />
-          </View>
+          <SearchableDropdownField
+            label="Project / Admin"
+            options={listsByField['Project/Admin'] || []}
+            value={projectAdmin}
+            recentValues={recentChoices.recentValues?.['Project/Admin'] || []}
+            placeholder="Tap to choose Project / Admin…"
+            required={Boolean(boot.data?.branding.requireProjectAdmin)}
+            onSelect={setProjectAdmin}
+          />
         ) : null}
 
         {step === 7 ? (
@@ -526,20 +739,20 @@ export function NewExpenseScreen() {
         {step === 9 ? (
           <View style={{ gap: 10 }}>
             <Text style={styles.label}>
-              Receipts & Bills ({billFiles.length}/{maxBills} • JPEG, PNG, WEBP, PDF)
+              Receipts &amp; Bills ({billFiles.length}/{maxBills} files max • JPEG, PNG, WEBP, PDF)
             </Text>
-            <PrimaryButton label="Take Receipt Photo" iconName="camera-outline" onPress={() => addBillAttachment('camera')} />
+            <PrimaryButton label="Take Receipt Photo" iconName="camera-outline" onPress={() => addAttachment('camera', 'BILL')} />
             <PrimaryButton
               label="Choose Photo from Gallery"
               iconName="image-outline"
               variant="secondary"
-              onPress={() => addBillAttachment('gallery')}
+              onPress={() => addAttachment('gallery', 'BILL')}
             />
             <PrimaryButton
               label="Choose PDF / File"
               iconName="document-attach-outline"
               variant="secondary"
-              onPress={() => addBillAttachment('doc')}
+              onPress={() => addAttachment('doc', 'BILL')}
             />
             {billFiles.map((f) => (
               <FileUploadRow
@@ -557,18 +770,18 @@ export function NewExpenseScreen() {
         {step === 10 ? (
           <View style={{ gap: 10 }}>
             <Text style={styles.label}>Payment Proof (Optional • Max 1 file)</Text>
-            <PrimaryButton label="Capture Proof Photo" iconName="camera-outline" onPress={() => addGpayAttachment('camera')} />
+            <PrimaryButton label="Capture Proof Photo" iconName="camera-outline" onPress={() => addAttachment('camera', 'GPAY')} />
             <PrimaryButton
               label="Choose Proof Screenshot"
               iconName="image-outline"
               variant="secondary"
-              onPress={() => addGpayAttachment('gallery')}
+              onPress={() => addAttachment('gallery', 'GPAY')}
             />
             <PrimaryButton
               label="Choose PDF Proof"
               iconName="document-attach-outline"
               variant="secondary"
-              onPress={() => addGpayAttachment('doc')}
+              onPress={() => addAttachment('doc', 'GPAY')}
             />
             {gpayFile ? (
               <FileUploadRow
@@ -583,15 +796,26 @@ export function NewExpenseScreen() {
         ) : null}
 
         {step === 11 ? (
-          <View>
-            <Text style={styles.label}>Comments (Optional)</Text>
+          <View style={{ gap: 10 }}>
+            <Text style={styles.label}>Comments &amp; Supporting Photo (Optional)</Text>
             <TextInput
               value={comments}
               onChangeText={setComments}
               multiline
-              placeholder="Optional note saved to Excel Comments column"
+              placeholder="Write a comment or note saved to Excel Comments column"
               style={[styles.input, { minHeight: 96, textAlignVertical: 'top' }]}
             />
+            <PrimaryButton label="Capture Comment Photo" iconName="camera-outline" variant="secondary" onPress={() => addAttachment('camera', 'COMMENT')} />
+            <PrimaryButton label="Attach Comment Image / PDF" iconName="image-outline" variant="secondary" onPress={() => addAttachment('gallery', 'COMMENT')} />
+            {commentFile ? (
+              <FileUploadRow
+                file={commentFile}
+                disabled={submitting}
+                onEdit={() => editFileCrop('COMMENT', commentFile)}
+                onRemove={() => setCommentFile(null)}
+                onRetry={() => void uploadSingleFile(commentFile, 'COMMENT')}
+              />
+            ) : null}
           </View>
         ) : null}
 
@@ -606,9 +830,14 @@ export function NewExpenseScreen() {
               Amount: {sym}
               {Number.isFinite(Number(enteredAmount)) ? Number(enteredAmount).toFixed(2) : '0.00'}
             </Text>
-            <Text style={styles.revRow}>Bill Receipts: {billFiles.length} attached</Text>
+            <Text style={styles.revRow}>Receipts: {billFiles.length} file(s)</Text>
             <Text style={styles.revRow}>Payment Proof: {gpayFile ? gpayFile.filename : 'None'}</Text>
-            <Text style={styles.revRow}>Comments: {comments || 'None'}</Text>
+            <Text style={styles.revRow}>
+              Comments: {comments || 'None'}{commentFile ? ` • Photo: ${commentFile.filename}` : ''}
+            </Text>
+            <Text style={[styles.muted, { marginTop: 6 }]}>
+              Missing Sheet tabs are auto-created cleanly, and both you and Admin are emailed automatically if any sync issue occurs.
+            </Text>
           </View>
         ) : null}
 
@@ -636,8 +865,34 @@ export function NewExpenseScreen() {
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: T.warmSurface },
   content: { padding: 16, paddingBottom: 36 },
+  topUtilityRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 },
+  autosavePill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: '#DCFCE7',
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 999,
+  },
+  autosaveText: { fontSize: 12, fontWeight: '700', color: '#166534' },
+  quickFillBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: '#fff',
+    borderWidth: 1,
+    borderColor: T.border,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 999,
+  },
+  quickFillText: { fontSize: 12, fontWeight: '700', color: T.primary },
   stepStrip: { flexDirection: 'row', gap: 6, paddingBottom: 4 },
   stepPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
     paddingHorizontal: 10,
     paddingVertical: 6,
     borderRadius: 999,
@@ -649,7 +904,20 @@ const styles = StyleSheet.create({
   stepPillText: { fontSize: 12, fontWeight: '700', color: T.deepGreen },
   stepPillTextActive: { color: '#fff' },
   label: { fontSize: 13.5, fontWeight: '700', color: T.secondary, marginBottom: 8 },
+  suggestHeading: { fontSize: 12, fontWeight: '700', color: T.muted, marginBottom: 6 },
   muted: { fontSize: 13, color: T.muted },
+  dropdownTrigger: {
+    minHeight: 48,
+    borderWidth: 1,
+    borderColor: T.border,
+    borderRadius: 12,
+    paddingHorizontal: 14,
+    backgroundColor: '#fff',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  dropdownText: { fontSize: 15, fontWeight: '600', color: T.text, flex: 1 },
   input: {
     minHeight: 48,
     borderWidth: 1,
@@ -671,6 +939,20 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
   },
   chipText: { fontSize: 13.5, fontWeight: '600', color: T.deepGreen },
+  modalBackdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.45)', justifyContent: 'flex-end' },
+  modalCard: { backgroundColor: '#fff', borderTopLeftRadius: 20, borderTopRightRadius: 20, padding: 18, maxHeight: '80%' },
+  modalHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 },
+  modalTitle: { fontSize: 17, fontWeight: '800', color: T.deepGreen },
+  modalRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingVertical: 12,
+    paddingHorizontal: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: T.border,
+  },
+  modalRowText: { fontSize: 15, color: T.text },
   fileCard: {
     borderWidth: 1,
     borderColor: T.border,

@@ -1,16 +1,16 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Bell, Home, PlusCircle, Receipt, ShieldCheck, User } from 'lucide-react';
 import {
   WebApiError,
   getWebToken,
   setWebToken,
   webApi,
-  type WebBranding,
   type WebDropdownOption,
-  type WebUser,
 } from './api';
+import { clearAllWebCaches, readWebCache, writeWebCache } from './cache';
+import type { WebBrandingFull, WebUserFull } from './extendedApi';
 import { signOutWebFirebase } from './firebase';
 import { GuardiansUmbrellaSvg } from './components/BrandMark';
+import { CorbelNavShell, type NavTabId } from './components/CorbelNavShell';
 import { LoginView } from './components/LoginView';
 import {
   EmployeeDashboard,
@@ -21,29 +21,44 @@ import {
 } from './components/EmployeeViews';
 import { AdminConsole } from './components/AdminViews';
 
-type ActiveTab = 'HOME' | 'NEW_EXPENSE' | 'SUBMISSIONS' | 'NOTIFICATIONS' | 'PROFILE' | 'ADMIN';
+interface CachedBootstrap {
+  user: WebUserFull;
+  branding: WebBrandingFull;
+  lists: WebDropdownOption[];
+}
 
 export function App() {
+  const initialCache = getWebToken() ? readWebCache<CachedBootstrap>('bootstrap') : null;
   const [hasToken, setHasToken] = useState(Boolean(getWebToken()));
-  const [user, setUser] = useState<WebUser | null>(null);
-  const [branding, setBranding] = useState<WebBranding | null>(null);
-  const [lists, setLists] = useState<WebDropdownOption[]>([]);
-  const [configVersion, setConfigVersion] = useState<string>('');
-  const [tab, setTab] = useState<ActiveTab>('HOME');
+  const [user, setUser] = useState<WebUserFull | null>(initialCache?.user || null);
+  const [branding, setBranding] = useState<WebBrandingFull | null>(initialCache?.branding || null);
+  const [lists, setLists] = useState<WebDropdownOption[]>(initialCache?.lists || []);
+  const [configVersion, setConfigVersion] = useState<string>(initialCache?.branding?.configVersion || '');
+  const [tab, setTab] = useState<NavTabId>('HOME');
   const [loading, setLoading] = useState(false);
+  const [loadPct, setLoadPct] = useState(12);
   const [bootError, setBootError] = useState('');
 
   const loadBootstrap = useCallback(async () => {
-    setLoading(true);
+    setLoading((prev) => prev || !readWebCache<CachedBootstrap>('bootstrap'));
     setBootError('');
     try {
       const boot = await webApi.getBootstrap();
-      setUser(boot.user);
-      setBranding(boot.branding);
+      const bFull = boot.branding as WebBrandingFull;
+      const uFull = boot.user as WebUserFull;
+      setLoadPct(100);
+      setUser(uFull);
+      setBranding(bFull);
       setLists(boot.lists);
-      setConfigVersion(boot.branding.configVersion || '');
+      setConfigVersion(bFull.configVersion || '');
+      writeWebCache<CachedBootstrap>('bootstrap', {
+        user: uFull,
+        branding: bFull,
+        lists: boot.lists,
+      });
     } catch (err) {
       if (err instanceof WebApiError && (err.status === 401 || err.status === 403)) {
+        clearAllWebCaches();
         setWebToken(null);
         setHasToken(false);
       } else {
@@ -53,6 +68,20 @@ export function App() {
       setLoading(false);
     }
   }, []);
+
+  useEffect(() => {
+    if (!loading || (user && branding)) return;
+    setLoadPct(14);
+    const steps = [28, 46, 67, 84, 94];
+    let idx = 0;
+    const t = window.setInterval(() => {
+      if (idx < steps.length) {
+        setLoadPct(steps[idx]);
+        idx += 1;
+      }
+    }, 320);
+    return () => window.clearInterval(t);
+  }, [loading, user, branding]);
 
   useEffect(() => {
     if (hasToken) {
@@ -93,10 +122,22 @@ export function App() {
 
   async function handleSignOut() {
     await signOutWebFirebase();
+    clearAllWebCaches();
     setWebToken(null);
     setHasToken(false);
     setUser(null);
     setBranding(null);
+  }
+
+  function handleUserProfileUpdated(updated: WebUserFull) {
+    setUser(updated);
+    if (branding) {
+      writeWebCache<CachedBootstrap>('bootstrap', {
+        user: updated,
+        branding,
+        lists,
+      });
+    }
   }
 
   if (!hasToken) {
@@ -104,13 +145,25 @@ export function App() {
   }
 
   if (loading && (!user || !branding)) {
+    const stageText =
+      loadPct < 35
+        ? 'Connecting securely to SnapNPay…'
+        : loadPct < 70
+          ? 'Verifying your profile & policy rules…'
+          : loadPct < 95
+            ? 'Syncing Google Sheet & dropdown options…'
+            : 'Preparing workspace…';
     return (
       <div className="auth-center">
-        <div className="card" style={{ textAlign: 'center', maxWidth: 340, width: '100%' }}>
-          <div className="brand-logo-box" style={{ margin: '0 auto 12px' }}>
-            <GuardiansUmbrellaSvg size={28} />
+        <div className="card" style={{ textAlign: 'center', maxWidth: 380, width: '100%' }}>
+          <div className="brand-logo-box" style={{ margin: '0 auto 12px', width: 54, height: 54 }}>
+            <GuardiansUmbrellaSvg size={32} />
           </div>
-          <h2 className="font-display">Loading SnapNPay…</h2>
+          <h2 className="font-display">Loading SnapNPay… {loadPct}%</h2>
+          <p style={{ fontSize: 13, color: 'var(--muted)', margin: '6px 0 12px' }}>{stageText}</p>
+          <div className="bar-track" style={{ height: 10 }}>
+            <div className="bar-fill" style={{ width: `${loadPct}%`, transition: 'width 0.25s ease' }} />
+          </div>
         </div>
       </div>
     );
@@ -143,65 +196,37 @@ export function App() {
   const isPrivileged = user.role === 'ADMIN' || user.role === 'FINANCE' || user.role === 'MANAGER';
 
   return (
-    <div className="app-shell">
-      <header className="topbar">
-        <div className="topbar-inner">
-          <div className="brand-row">
-            <div className="brand-logo-box">
-              <GuardiansUmbrellaSvg size={28} />
-            </div>
-            <div>
-              <div className="brand-title">{branding.appName || 'SnapNPay'}</div>
-              <div className="brand-sub">
-                {branding.organizationName} • {branding.tagline}
-              </div>
-            </div>
-          </div>
-
-          <nav className="nav-pills" aria-label="Primary Navigation">
-            <button className={`nav-btn ${tab === 'HOME' ? 'active' : ''}`} onClick={() => setTab('HOME')}>
-              <Home size={15} /> Home
-            </button>
-            <button className={`nav-btn ${tab === 'NEW_EXPENSE' ? 'active' : ''}`} onClick={() => setTab('NEW_EXPENSE')}>
-              <PlusCircle size={15} /> New Expense
-            </button>
-            <button className={`nav-btn ${tab === 'SUBMISSIONS' ? 'active' : ''}`} onClick={() => setTab('SUBMISSIONS')}>
-              <Receipt size={15} /> Submissions
-            </button>
-            <button className={`nav-btn ${tab === 'NOTIFICATIONS' ? 'active' : ''}`} onClick={() => setTab('NOTIFICATIONS')}>
-              <Bell size={15} /> Alerts
-            </button>
-            {isPrivileged ? (
-              <button className={`nav-btn ${tab === 'ADMIN' ? 'active' : ''}`} onClick={() => setTab('ADMIN')}>
-                <ShieldCheck size={15} /> Admin
-              </button>
-            ) : null}
-            <button className={`nav-btn ${tab === 'PROFILE' ? 'active' : ''}`} onClick={() => setTab('PROFILE')}>
-              <User size={15} /> {user.name.split(' ')[0]}
-            </button>
-          </nav>
-        </div>
-      </header>
-
-      <main className="page-wrap">
-        {tab === 'HOME' ? (
-          <EmployeeDashboard user={user} branding={branding} onNavigate={(t) => setTab(t as ActiveTab)} />
-        ) : null}
-        {tab === 'NEW_EXPENSE' ? (
-          <NewExpenseView
-            user={user}
-            branding={branding}
-            lists={lists}
-            onSubmitted={() => setTab('SUBMISSIONS')}
-          />
-        ) : null}
-        {tab === 'SUBMISSIONS' ? <SubmissionsView /> : null}
-        {tab === 'NOTIFICATIONS' ? <NotificationsView /> : null}
-        {tab === 'PROFILE' ? <ProfileView user={user} branding={branding} onSignOut={() => void handleSignOut()} /> : null}
-        {tab === 'ADMIN' && isPrivileged ? (
-          <AdminConsole branding={branding} onConfigMutated={() => void loadBootstrap()} />
-        ) : null}
-      </main>
-    </div>
+    <CorbelNavShell
+      user={user}
+      branding={branding}
+      tab={tab}
+      onSelectTab={setTab}
+      isPrivileged={isPrivileged}
+    >
+      {tab === 'HOME' ? (
+        <EmployeeDashboard user={user} branding={branding} onNavigate={(t) => setTab(t as NavTabId)} />
+      ) : null}
+      {tab === 'NEW_EXPENSE' ? (
+        <NewExpenseView
+          user={user}
+          branding={branding}
+          lists={lists}
+          onSubmitted={() => setTab('SUBMISSIONS')}
+        />
+      ) : null}
+      {tab === 'SUBMISSIONS' ? <SubmissionsView /> : null}
+      {tab === 'NOTIFICATIONS' ? <NotificationsView /> : null}
+      {tab === 'PROFILE' ? (
+        <ProfileView
+          user={user}
+          branding={branding}
+          onSignOut={() => void handleSignOut()}
+          onProfileUpdated={handleUserProfileUpdated}
+        />
+      ) : null}
+      {tab === 'ADMIN' && isPrivileged ? (
+        <AdminConsole branding={branding} onConfigMutated={() => void loadBootstrap()} />
+      ) : null}
+    </CorbelNavShell>
   );
 }

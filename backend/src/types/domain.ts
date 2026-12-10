@@ -58,6 +58,8 @@ export interface ExpenseRecord {
   driveUrl: string;
   gpayFileId: string;
   gpayUrl: string;
+  commentFileId?: string;
+  commentUrl?: string;
   errorCode: string;
   errorMessage: string;
   retryCount: number;
@@ -69,7 +71,7 @@ export interface DocumentRecord {
   documentId: string;
   userId: string;
   recordId: string;
-  kind: 'BILL' | 'GPAY' | 'REPORT';
+  kind: 'BILL' | 'GPAY' | 'COMMENT' | 'REPORT';
   originalFilename: string;
   driveFileId: string;
   driveUrl: string;
@@ -120,6 +122,32 @@ export interface AuditLogRecord {
   timestamp: string;
 }
 
+export interface EmailDesignConfig {
+  layoutStyle: 'MODERN_CARD' | 'BANNER_HEADER' | 'COMPACT_EXEC';
+  headerColor: string;
+  buttonColor: string;
+  accentColor: string;
+  canvasColor: string;
+  footerNote: string;
+  logoUrl?: string;
+  showLogo: boolean;
+  showQuickLinks: boolean;
+  adminNotificationEmails?: string;
+  financeNotificationEmails?: string;
+  failureNotificationEmails?: string;
+  notifyEmployeeOnSync?: boolean;
+  notifyAdminOnMismatch?: boolean;
+  notifyOnFailure?: boolean;
+}
+
+export interface EmailTemplateRecord {
+  templateKey: string;
+  enabled: boolean;
+  recipientsRule: string;
+  subjectTemplate: string;
+  bodyTemplate: string;
+}
+
 export interface OrganizationBranding {
   appName: string;
   organizationName: string;
@@ -144,4 +172,7 @@ export interface OrganizationBranding {
   maxAmountInr?: number;
   requireCciForTravel?: boolean;
   requireProjectAdmin?: boolean;
+  spreadsheetUrl?: string;
+  rootDriveFolderUrl?: string;
+  emailDesign?: EmailDesignConfig;
 }

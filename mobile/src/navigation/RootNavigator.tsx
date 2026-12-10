@@ -6,8 +6,9 @@ import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import Ionicons from 'react-native-vector-icons/Ionicons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError, mobileApi } from '../api/client';
+import { mobileExtendedApi } from '../api/extendedClient';
 import { GuardiansUmbrellaSvg, SnapNPayLogo } from '../components/BrandMark';
-import { PrimaryButton } from '../components/UiComponents';
+import { PrimaryButton, ProfileBadge } from '../components/UiComponents';
 import { DEFAULT_MOBILE_THEME as T } from '../constants/theme';
 import {
   AdminAuditScreen,
@@ -64,21 +65,48 @@ function BrandHeaderTitle({ title }: { title: string }) {
 
 function EmployeeTabs({
   isAdminOrFinance,
+  user,
   onSignedOut,
 }: {
   isAdminOrFinance: boolean;
+  user?: MobileUser;
   onSignedOut: () => Promise<void>;
 }) {
   return (
     <TabNav.Navigator
-      screenOptions={{
-        tabBarActiveTintColor: T.primary,
-        tabBarInactiveTintColor: T.muted,
-        tabBarStyle: { backgroundColor: '#fff', borderTopColor: T.border, height: 60, paddingBottom: 6 },
+      screenOptions={({ navigation }) => ({
+        tabBarActiveTintColor: '#FFFFFF',
+        tabBarInactiveTintColor: 'rgba(255,255,255,0.74)',
+        tabBarActiveBackgroundColor: T.primary,
+        tabBarItemStyle: { borderRadius: 999, margin: 4 },
+        tabBarStyle: {
+          backgroundColor: T.deepGreen,
+          borderTopWidth: 0,
+          marginHorizontal: 10,
+          marginBottom: 8,
+          borderRadius: 999,
+          height: 60,
+          paddingBottom: 4,
+          paddingHorizontal: 6,
+          elevation: 6,
+        },
         headerStyle: { backgroundColor: T.warmSurface },
         headerTintColor: T.deepGreen,
         headerTitleStyle: { fontWeight: '700' },
-      }}
+        headerRight: () =>
+          user ? (
+            <View style={{ marginRight: 12 }}>
+              <ProfileBadge
+                compact
+                size={28}
+                name={user.name}
+                email={user.email}
+                avatarUrl={user.avatarUrl}
+                onPress={() => navigation.navigate('Profile')}
+              />
+            </View>
+          ) : null,
+      })}
     >
       <TabNav.Screen
         name="Home"
@@ -151,7 +179,24 @@ function EmployeeTabs({
 export function RootNavigator() {
   const qc = useQueryClient();
   const [booting, setBooting] = useState(true);
+  const [bootPct, setBootPct] = useState(14);
   const [authenticated, setAuthenticated] = useState(false);
+
+  useEffect(() => {
+    if (!booting) {
+      setBootPct(100);
+      return;
+    }
+    const milestones = [26, 48, 72, 91];
+    let i = 0;
+    const t = setInterval(() => {
+      if (i < milestones.length) {
+        setBootPct(milestones[i]);
+        i += 1;
+      }
+    }, 240);
+    return () => clearInterval(t);
+  }, [booting]);
 
   const bootQuery = useQuery({
     queryKey: ['bootstrap'],
@@ -277,7 +322,7 @@ export function RootNavigator() {
         const res = await flushOfflineQueue(
           async (att) => {
             const base64 = att.base64Content || (await readLocalFileSafe(att.localUri));
-            const up = await mobileApi.uploadDocument({
+            const up = await mobileExtendedApi.uploadDocument({
               filename: att.filename,
               mimeType: att.mimeType,
               base64Content: base64,
@@ -322,11 +367,22 @@ export function RootNavigator() {
   }, [authenticated, qc]);
 
   if (booting) {
+    const label =
+      bootPct < 40
+        ? 'Connecting workspace…'
+        : bootPct < 75
+          ? 'Checking session & rules…'
+          : 'Loading SnapNPay…';
     return (
-      <View style={{ flex: 1, backgroundColor: T.warmSurface, alignItems: 'center', justifyContent: 'center' }}>
+      <View style={{ flex: 1, backgroundColor: T.warmSurface, alignItems: 'center', justifyContent: 'center', padding: 28 }}>
         <SnapNPayLogo size={76} />
         <Text style={{ fontSize: 26, fontWeight: '800', color: T.deepGreen, marginTop: 14 }}>SnapNPay</Text>
-        <ActivityIndicator size="large" color={T.primary} style={{ marginTop: 20 }} />
+        <Text style={{ fontSize: 13.5, fontWeight: '700', color: T.primary, marginTop: 14 }}>
+          {label} {bootPct}%
+        </Text>
+        <View style={{ width: 220, height: 8, borderRadius: 999, backgroundColor: '#DDE8DC', marginTop: 10, overflow: 'hidden' }}>
+          <View style={{ width: `${bootPct}%`, height: '100%', backgroundColor: T.primary, borderRadius: 999 }} />
+        </View>
       </View>
     );
   }
@@ -403,7 +459,13 @@ export function RootNavigator() {
           }}
         >
           <MainStackNav.Screen name="EmployeeTabs" options={{ headerShown: false }}>
-            {() => <EmployeeTabs isAdminOrFinance={isAdminOrFinance} onSignedOut={handleSignOut} />}
+            {() => (
+              <EmployeeTabs
+                isAdminOrFinance={isAdminOrFinance}
+                user={bootQuery.data?.user}
+                onSignedOut={handleSignOut}
+              />
+            )}
           </MainStackNav.Screen>
           <MainStackNav.Screen name="SubmissionDetail" component={SubmissionDetailScreen} options={{ title: 'Expense Details' }} />
           {isAdminOrFinance ? (

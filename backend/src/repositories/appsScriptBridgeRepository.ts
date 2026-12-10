@@ -5,6 +5,8 @@ import type {
   AuditLogRecord,
   DocumentRecord,
   DropdownOption,
+  EmailDesignConfig,
+  EmailTemplateRecord,
   ExpenseRecord,
   OrganizationBranding,
   UserRecord,
@@ -17,6 +19,8 @@ import type { PaginatedResult, RecordFilter, UploadedFilePayload } from './types
 const USER_CACHE_TTL_MS = 60_000;
 const DROPDOWN_CACHE_TTL_MS = 300_000;
 const BRANDING_CACHE_TTL_MS = 120_000;
+const RECORDS_CACHE_TTL_MS = 20_000;
+const AUDITS_CACHE_TTL_MS = 15_000;
 
 const BRIDGE_ROLES: Record<string, UserRole> = {
   ADMIN: 'ADMIN',
@@ -51,6 +55,8 @@ export class AppsScriptBridgeRepository extends MemoryRepository {
   private usersCache: { users: UserRecord[]; expiresAt: number } | null = null;
   private dropdownCache = new Map<boolean, { options: DropdownOption[]; expiresAt: number }>();
   private brandingCache: { branding: OrganizationBranding; expiresAt: number } | null = null;
+  private recordsCache = new Map<string, { result: PaginatedResult<ExpenseRecord>; expiresAt: number }>();
+  private auditsCache = new Map<string, { result: PaginatedResult<AuditLogRecord>; expiresAt: number }>();
 
   constructor(bridgeUrl: string, sharedSecret: string, serviceActorEmail = '') {
     super();
@@ -84,7 +90,7 @@ export class AppsScriptBridgeRepository extends MemoryRepository {
     const sig = hmacSignature(canonical, this.sharedSecret);
 
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 25_000);
+    const timer = setTimeout(() => controller.abort(), 35_000);
     try {
       const res = await fetch(this.bridgeUrl, {
         method: 'POST',
@@ -127,6 +133,7 @@ export class AppsScriptBridgeRepository extends MemoryRepository {
       defaultProject: String(raw.defaultProject || '').trim(),
       sheetUrl: String(raw.sheetUrl || '').trim() || undefined,
       driveFolderUrl: String(raw.driveFolderUrl || '').trim() || undefined,
+      avatarUrl: String(raw.avatarUrl || '').trim() || undefined,
       createdAt: String(raw.createdAt || now),
       updatedAt: String(raw.updatedAt || now),
     };
@@ -167,6 +174,8 @@ export class AppsScriptBridgeRepository extends MemoryRepository {
       driveUrl: String(raw.driveUrl || ''),
       gpayFileId: String(raw.gpayFileId || ''),
       gpayUrl: String(raw.gpayUrl || ''),
+      commentFileId: String(raw.commentFileId || '') || undefined,
+      commentUrl: String(raw.commentUrl || '') || undefined,
       errorCode: String(raw.errorCode || ''),
       errorMessage: String(raw.errorMessage || ''),
       retryCount: Number(raw.retryCount || 0),
@@ -197,9 +206,13 @@ export class AppsScriptBridgeRepository extends MemoryRepository {
 
   private mapPublicConfigToBranding(cfg: Record<string, unknown>): OrganizationBranding {
     const org = (cfg.organization || {}) as Record<string, unknown>;
+    const ed = (cfg.emailDesign || {}) as Record<string, unknown>;
     const ocrRaw = String(cfg.ocrMode || 'MANUAL').toUpperCase();
     const envRaw = String(cfg.environment || 'PRODUCTION').toUpperCase();
     const gpayRaw = String(cfg.gpayPolicy || 'OPTIONAL').toUpperCase();
+    const layoutRaw = String(ed.layoutStyle || 'MODERN_CARD').toUpperCase();
+    const layoutStyle: EmailDesignConfig['layoutStyle'] =
+      layoutRaw === 'BANNER_HEADER' || layoutRaw === 'COMPACT_EXEC' ? layoutRaw : 'MODERN_CARD';
     return {
       appName: normalizeAppName(cfg.appName),
       organizationName: String(org.name || 'Guardians of Dreams'),
@@ -228,6 +241,27 @@ export class AppsScriptBridgeRepository extends MemoryRepository {
       maxAmountInr: Number(cfg.maxAmountInr || 100000),
       requireCciForTravel: Boolean(cfg.requireCciForTravel),
       requireProjectAdmin: Boolean(cfg.requireProjectAdmin),
+      spreadsheetUrl: String(cfg.spreadsheetUrl || '') || undefined,
+      rootDriveFolderUrl: String(cfg.rootDriveFolderUrl || '') || undefined,
+      emailDesign: {
+        layoutStyle,
+        headerColor: sanitizeHexColor(ed.headerColor, '#174422'),
+        buttonColor: sanitizeHexColor(ed.buttonColor, '#347A3D'),
+        accentColor: sanitizeHexColor(ed.accentColor, '#FF8A45'),
+        canvasColor: sanitizeHexColor(ed.canvasColor, '#FFFCF8'),
+        footerNote: String(
+          ed.footerNote || 'Retrying failed uploads or sheet syncs from SnapNPay never creates duplicate rows or duplicate Reimbursement IDs.'
+        ),
+        logoUrl: String(ed.logoUrl || ''),
+        showLogo: ed.showLogo === undefined ? true : Boolean(ed.showLogo),
+        showQuickLinks: ed.showQuickLinks === undefined ? true : Boolean(ed.showQuickLinks),
+        adminNotificationEmails: String(ed.adminNotificationEmails || ''),
+        financeNotificationEmails: String(ed.financeNotificationEmails || ''),
+        failureNotificationEmails: String(ed.failureNotificationEmails || ''),
+        notifyEmployeeOnSync: ed.notifyEmployeeOnSync === undefined ? true : Boolean(ed.notifyEmployeeOnSync),
+        notifyAdminOnMismatch: ed.notifyAdminOnMismatch === undefined ? true : Boolean(ed.notifyAdminOnMismatch),
+        notifyOnFailure: ed.notifyOnFailure === undefined ? true : Boolean(ed.notifyOnFailure),
+      },
     };
   }
 
@@ -337,21 +371,36 @@ export class AppsScriptBridgeRepository extends MemoryRepository {
     return raw ? this.mapBridgeRecord(raw) : null;
   }
 
-  override async listRecords(filter: RecordFilter): Promise<PaginatedResult<ExpenseRecord>> {
-    const actor = filter.userId && filter.userId.includes('@') ? filter.userId : this.getServiceActor();
+  private invalidateRecordCaches(): void {
+    this.recordsCache.clear();
+    this.auditsCache.clear();
+  }
+
+  override async listRecords(filter: RecordFilter, actorEmail?: string): Promise<PaginatedResult<ExpenseRecord>> {
+    const actor =
+      String(actorEmail || '').trim().toLowerCase() ||
+      (filter.userId && filter.userId.includes('@') ? filter.userId.trim().toLowerCase() : this.getServiceActor());
+    const cacheKey = `${actor}|${JSON.stringify(filter)}`;
+    const cached = this.recordsCache.get(cacheKey);
+    if (cached && cached.expiresAt > Date.now()) {
+      return cached.result;
+    }
     const res = await this.callBridge<PaginatedResult<Record<string, unknown>>>(
       'listRecords',
       { filter },
       actor
     );
-    return {
+    const mapped: PaginatedResult<ExpenseRecord> = {
       ...res,
       items: (res.items || []).map((item) => this.mapBridgeRecord(item)),
     };
+    this.recordsCache.set(cacheKey, { result: mapped, expiresAt: Date.now() + RECORDS_CACHE_TTL_MS });
+    return mapped;
   }
 
   override async createRecord(record: ExpenseRecord): Promise<ExpenseRecord> {
     const raw = await this.callBridge<Record<string, unknown>>('createRecord', { record }, record.email);
+    this.invalidateRecordCaches();
     return this.mapBridgeRecord({ ...record, ...raw });
   }
 
@@ -361,6 +410,7 @@ export class AppsScriptBridgeRepository extends MemoryRepository {
       { reimbursementId, patch },
       actorEmail || this.getServiceActor()
     );
+    this.invalidateRecordCaches();
     return raw ? this.mapBridgeRecord(raw) : null;
   }
 
@@ -375,6 +425,7 @@ export class AppsScriptBridgeRepository extends MemoryRepository {
       actorEmail
     );
     if (!res?.record) throw new BridgeError(502, 'SNP-BRIDGE-ERR', 'Justify did not return updated record.');
+    this.invalidateRecordCaches();
     return this.mapBridgeRecord(res.record);
   }
 
@@ -385,11 +436,14 @@ export class AppsScriptBridgeRepository extends MemoryRepository {
       actorEmail
     );
     if (!res?.record) throw new BridgeError(502, 'SNP-BRIDGE-ERR', 'Retry did not return updated record.');
+    this.invalidateRecordCaches();
     return this.mapBridgeRecord(res.record);
   }
 
   async runAiCheck(actorEmail: string, reimbursementId: string): Promise<Record<string, unknown>> {
-    return this.callBridge<Record<string, unknown>>('runAiCheck', { reimbursementId }, actorEmail);
+    const res = await this.callBridge<Record<string, unknown>>('runAiCheck', { reimbursementId }, actorEmail);
+    this.invalidateRecordCaches();
+    return res;
   }
 
   async resolveHealthNotes(actorEmail: string, options: Record<string, unknown>): Promise<{ ok: boolean; resolvedCount: number }> {
@@ -536,15 +590,40 @@ export class AppsScriptBridgeRepository extends MemoryRepository {
   }
 
   override async listAudits(page = 1, pageSize = 20, query = '', actorEmail?: string): Promise<PaginatedResult<AuditLogRecord>> {
-    return this.callBridge<PaginatedResult<AuditLogRecord>>(
+    const actor = this.getServiceActor(actorEmail);
+    const key = `${actor}|${page}|${pageSize}|${query}`;
+    const cached = this.auditsCache.get(key);
+    if (cached && cached.expiresAt > Date.now()) return cached.result;
+    const result = await this.callBridge<PaginatedResult<AuditLogRecord>>(
       'listAudits',
       { filter: { query }, page, pageSize },
-      this.getServiceActor(actorEmail)
+      actor
     );
+    this.auditsCache.set(key, { result, expiresAt: Date.now() + AUDITS_CACHE_TTL_MS });
+    return result;
   }
 
-  async checkBridgeHealth(actorEmail?: string): Promise<Record<string, unknown>> {
-    return this.callBridge<Record<string, unknown>>('healthCheck', {}, this.getServiceActor(actorEmail));
+  async checkBridgeHealth(actorEmail?: string, full = false): Promise<Record<string, unknown>> {
+    return this.callBridge<Record<string, unknown>>('healthCheck', { full }, this.getServiceActor(actorEmail));
+  }
+
+  async repairSheets(actorEmail: string, options: Record<string, unknown> = {}): Promise<Record<string, unknown>> {
+    const res = await this.callBridge<Record<string, unknown>>('repairSheets', options, this.getServiceActor(actorEmail));
+    this.invalidateRecordCaches();
+    return res;
+  }
+
+  async listEmailTemplates(actorEmail: string): Promise<EmailTemplateRecord[]> {
+    return this.callBridge<EmailTemplateRecord[]>('listEmailTemplates', {}, this.getServiceActor(actorEmail));
+  }
+
+  async saveEmailTemplate(actorEmail: string, template: EmailTemplateRecord): Promise<EmailTemplateRecord> {
+    this.brandingCache = null;
+    return this.callBridge<EmailTemplateRecord>('saveEmailTemplate', { template }, this.getServiceActor(actorEmail));
+  }
+
+  async sendTestEmail(actorEmail: string): Promise<Record<string, unknown>> {
+    return this.callBridge<Record<string, unknown>>('sendTestEmail', {}, this.getServiceActor(actorEmail));
   }
 
   async pingBridge(): Promise<{ service?: string; env?: string }> {
@@ -556,10 +635,25 @@ export class AppsScriptBridgeRepository extends MemoryRepository {
   }
 
   async fixDuplicates(actorEmail: string): Promise<Record<string, unknown>> {
-    return this.callBridge<Record<string, unknown>>('fixDuplicates', {}, actorEmail);
+    const res = await this.callBridge<Record<string, unknown>>('fixDuplicates', {}, actorEmail);
+    this.invalidateRecordCaches();
+    return res;
   }
 
   async sendPasswordResetEmail(email: string, name: string, resetUrl: string): Promise<{ ok: boolean }> {
     return this.callBridge<{ ok: boolean }>('sendPasswordResetEmail', { email, name, resetUrl }, this.getServiceActor(email));
+  }
+
+  async updateUserProfile(actorEmail: string, patch: { name?: string; avatarUrl?: string }): Promise<UserRecord> {
+    const raw = await this.callBridge<Record<string, unknown>>(
+      'updateProfile',
+      patch,
+      this.getServiceActor(actorEmail)
+    );
+    this.userCache.delete(actorEmail.trim().toLowerCase());
+    this.usersCache = null;
+    const mapped = this.mapBridgeUser(raw);
+    this.rememberUser(mapped);
+    return mapped;
   }
 }

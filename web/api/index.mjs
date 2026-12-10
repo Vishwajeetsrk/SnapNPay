@@ -720,7 +720,7 @@ var MemoryRepository = class {
   async listUsers() {
     return [...this.users];
   }
-  async upsertUser(user) {
+  async upsertUser(user, _actorEmail) {
     const idx = this.users.findIndex((u) => u.email.toLowerCase() === user.email.toLowerCase() || u.userId === user.userId);
     if (idx >= 0) {
       this.users[idx] = { ...this.users[idx], ...user, updatedAt: NOW() };
@@ -741,14 +741,14 @@ var MemoryRepository = class {
     }
     return false;
   }
-  async findRecordById(reimbursementId) {
+  async findRecordById(reimbursementId, _actorEmail) {
     return this.records.find((r) => r.reimbursementId === reimbursementId) || null;
   }
-  async findRecordByClientRequestId(clientRequestId) {
+  async findRecordByClientRequestId(clientRequestId, _actorEmail) {
     if (!clientRequestId) return null;
     return this.records.find((r) => r.clientRequestId === clientRequestId) || null;
   }
-  async listRecords(filter) {
+  async listRecords(filter, _actorEmail) {
     const q = (filter.query || "").trim().toLowerCase();
     const matched = this.records.filter((r) => {
       if (filter.userId && r.userId !== filter.userId) return false;
@@ -925,6 +925,8 @@ var MemoryRepository = class {
 var USER_CACHE_TTL_MS = 6e4;
 var DROPDOWN_CACHE_TTL_MS = 3e5;
 var BRANDING_CACHE_TTL_MS = 12e4;
+var RECORDS_CACHE_TTL_MS = 2e4;
+var AUDITS_CACHE_TTL_MS = 15e3;
 var BRIDGE_ROLES = {
   ADMIN: "ADMIN",
   SUPER_ADMIN: "ADMIN",
@@ -951,6 +953,8 @@ var AppsScriptBridgeRepository = class extends MemoryRepository {
   usersCache = null;
   dropdownCache = /* @__PURE__ */ new Map();
   brandingCache = null;
+  recordsCache = /* @__PURE__ */ new Map();
+  auditsCache = /* @__PURE__ */ new Map();
   constructor(bridgeUrl, sharedSecret, serviceActorEmail = "") {
     super();
     this.bridgeUrl = bridgeUrl;
@@ -980,7 +984,7 @@ var AppsScriptBridgeRepository = class extends MemoryRepository {
     const canonical = `${ts}:${nonce}:${action}:${JSON.stringify(payload || {})}:${cleanActor}`;
     const sig = hmacSignature(canonical, this.sharedSecret);
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 25e3);
+    const timer = setTimeout(() => controller.abort(), 35e3);
     try {
       const res = await fetch(this.bridgeUrl, {
         method: "POST",
@@ -1022,6 +1026,7 @@ var AppsScriptBridgeRepository = class extends MemoryRepository {
       defaultProject: String(raw.defaultProject || "").trim(),
       sheetUrl: String(raw.sheetUrl || "").trim() || void 0,
       driveFolderUrl: String(raw.driveFolderUrl || "").trim() || void 0,
+      avatarUrl: String(raw.avatarUrl || "").trim() || void 0,
       createdAt: String(raw.createdAt || now),
       updatedAt: String(raw.updatedAt || now)
     };
@@ -1061,6 +1066,8 @@ var AppsScriptBridgeRepository = class extends MemoryRepository {
       driveUrl: String(raw.driveUrl || ""),
       gpayFileId: String(raw.gpayFileId || ""),
       gpayUrl: String(raw.gpayUrl || ""),
+      commentFileId: String(raw.commentFileId || "") || void 0,
+      commentUrl: String(raw.commentUrl || "") || void 0,
       errorCode: String(raw.errorCode || ""),
       errorMessage: String(raw.errorMessage || ""),
       retryCount: Number(raw.retryCount || 0),
@@ -1088,9 +1095,12 @@ var AppsScriptBridgeRepository = class extends MemoryRepository {
   }
   mapPublicConfigToBranding(cfg) {
     const org = cfg.organization || {};
+    const ed = cfg.emailDesign || {};
     const ocrRaw = String(cfg.ocrMode || "MANUAL").toUpperCase();
     const envRaw = String(cfg.environment || "PRODUCTION").toUpperCase();
     const gpayRaw = String(cfg.gpayPolicy || "OPTIONAL").toUpperCase();
+    const layoutRaw = String(ed.layoutStyle || "MODERN_CARD").toUpperCase();
+    const layoutStyle = layoutRaw === "BANNER_HEADER" || layoutRaw === "COMPACT_EXEC" ? layoutRaw : "MODERN_CARD";
     return {
       appName: normalizeAppName(cfg.appName),
       organizationName: String(org.name || "Guardians of Dreams"),
@@ -1113,7 +1123,28 @@ var AppsScriptBridgeRepository = class extends MemoryRepository {
       allowFutureDates: Boolean(cfg.allowFutureDates),
       maxAmountInr: Number(cfg.maxAmountInr || 1e5),
       requireCciForTravel: Boolean(cfg.requireCciForTravel),
-      requireProjectAdmin: Boolean(cfg.requireProjectAdmin)
+      requireProjectAdmin: Boolean(cfg.requireProjectAdmin),
+      spreadsheetUrl: String(cfg.spreadsheetUrl || "") || void 0,
+      rootDriveFolderUrl: String(cfg.rootDriveFolderUrl || "") || void 0,
+      emailDesign: {
+        layoutStyle,
+        headerColor: sanitizeHexColor(ed.headerColor, "#174422"),
+        buttonColor: sanitizeHexColor(ed.buttonColor, "#347A3D"),
+        accentColor: sanitizeHexColor(ed.accentColor, "#FF8A45"),
+        canvasColor: sanitizeHexColor(ed.canvasColor, "#FFFCF8"),
+        footerNote: String(
+          ed.footerNote || "Retrying failed uploads or sheet syncs from SnapNPay never creates duplicate rows or duplicate Reimbursement IDs."
+        ),
+        logoUrl: String(ed.logoUrl || ""),
+        showLogo: ed.showLogo === void 0 ? true : Boolean(ed.showLogo),
+        showQuickLinks: ed.showQuickLinks === void 0 ? true : Boolean(ed.showQuickLinks),
+        adminNotificationEmails: String(ed.adminNotificationEmails || ""),
+        financeNotificationEmails: String(ed.financeNotificationEmails || ""),
+        failureNotificationEmails: String(ed.failureNotificationEmails || ""),
+        notifyEmployeeOnSync: ed.notifyEmployeeOnSync === void 0 ? true : Boolean(ed.notifyEmployeeOnSync),
+        notifyAdminOnMismatch: ed.notifyAdminOnMismatch === void 0 ? true : Boolean(ed.notifyAdminOnMismatch),
+        notifyOnFailure: ed.notifyOnFailure === void 0 ? true : Boolean(ed.notifyOnFailure)
+      }
     };
   }
   rememberUser(user) {
@@ -1210,20 +1241,32 @@ var AppsScriptBridgeRepository = class extends MemoryRepository {
     );
     return raw ? this.mapBridgeRecord(raw) : null;
   }
-  async listRecords(filter) {
-    const actor = filter.userId && filter.userId.includes("@") ? filter.userId : this.getServiceActor();
+  invalidateRecordCaches() {
+    this.recordsCache.clear();
+    this.auditsCache.clear();
+  }
+  async listRecords(filter, actorEmail) {
+    const actor = String(actorEmail || "").trim().toLowerCase() || (filter.userId && filter.userId.includes("@") ? filter.userId.trim().toLowerCase() : this.getServiceActor());
+    const cacheKey = `${actor}|${JSON.stringify(filter)}`;
+    const cached = this.recordsCache.get(cacheKey);
+    if (cached && cached.expiresAt > Date.now()) {
+      return cached.result;
+    }
     const res = await this.callBridge(
       "listRecords",
       { filter },
       actor
     );
-    return {
+    const mapped = {
       ...res,
       items: (res.items || []).map((item) => this.mapBridgeRecord(item))
     };
+    this.recordsCache.set(cacheKey, { result: mapped, expiresAt: Date.now() + RECORDS_CACHE_TTL_MS });
+    return mapped;
   }
   async createRecord(record) {
     const raw = await this.callBridge("createRecord", { record }, record.email);
+    this.invalidateRecordCaches();
     return this.mapBridgeRecord({ ...record, ...raw });
   }
   async updateRecord(reimbursementId, patch, actorEmail) {
@@ -1232,6 +1275,7 @@ var AppsScriptBridgeRepository = class extends MemoryRepository {
       { reimbursementId, patch },
       actorEmail || this.getServiceActor()
     );
+    this.invalidateRecordCaches();
     return raw ? this.mapBridgeRecord(raw) : null;
   }
   async justifyBridgeRecord(actorEmail, reimbursementId, payload) {
@@ -1241,6 +1285,7 @@ var AppsScriptBridgeRepository = class extends MemoryRepository {
       actorEmail
     );
     if (!res?.record) throw new BridgeError(502, "SNP-BRIDGE-ERR", "Justify did not return updated record.");
+    this.invalidateRecordCaches();
     return this.mapBridgeRecord(res.record);
   }
   async retryBridgeRecord(actorEmail, reimbursementId) {
@@ -1250,10 +1295,13 @@ var AppsScriptBridgeRepository = class extends MemoryRepository {
       actorEmail
     );
     if (!res?.record) throw new BridgeError(502, "SNP-BRIDGE-ERR", "Retry did not return updated record.");
+    this.invalidateRecordCaches();
     return this.mapBridgeRecord(res.record);
   }
   async runAiCheck(actorEmail, reimbursementId) {
-    return this.callBridge("runAiCheck", { reimbursementId }, actorEmail);
+    const res = await this.callBridge("runAiCheck", { reimbursementId }, actorEmail);
+    this.invalidateRecordCaches();
+    return res;
   }
   async resolveHealthNotes(actorEmail, options) {
     return this.callBridge("resolveNotes", options, actorEmail);
@@ -1384,14 +1432,35 @@ var AppsScriptBridgeRepository = class extends MemoryRepository {
     return branding;
   }
   async listAudits(page = 1, pageSize = 20, query = "", actorEmail) {
-    return this.callBridge(
+    const actor = this.getServiceActor(actorEmail);
+    const key = `${actor}|${page}|${pageSize}|${query}`;
+    const cached = this.auditsCache.get(key);
+    if (cached && cached.expiresAt > Date.now()) return cached.result;
+    const result = await this.callBridge(
       "listAudits",
       { filter: { query }, page, pageSize },
-      this.getServiceActor(actorEmail)
+      actor
     );
+    this.auditsCache.set(key, { result, expiresAt: Date.now() + AUDITS_CACHE_TTL_MS });
+    return result;
   }
-  async checkBridgeHealth(actorEmail) {
-    return this.callBridge("healthCheck", {}, this.getServiceActor(actorEmail));
+  async checkBridgeHealth(actorEmail, full = false) {
+    return this.callBridge("healthCheck", { full }, this.getServiceActor(actorEmail));
+  }
+  async repairSheets(actorEmail, options = {}) {
+    const res = await this.callBridge("repairSheets", options, this.getServiceActor(actorEmail));
+    this.invalidateRecordCaches();
+    return res;
+  }
+  async listEmailTemplates(actorEmail) {
+    return this.callBridge("listEmailTemplates", {}, this.getServiceActor(actorEmail));
+  }
+  async saveEmailTemplate(actorEmail, template) {
+    this.brandingCache = null;
+    return this.callBridge("saveEmailTemplate", { template }, this.getServiceActor(actorEmail));
+  }
+  async sendTestEmail(actorEmail) {
+    return this.callBridge("sendTestEmail", {}, this.getServiceActor(actorEmail));
   }
   async pingBridge() {
     return this.callBridge("ping", {}, "");
@@ -1400,10 +1469,24 @@ var AppsScriptBridgeRepository = class extends MemoryRepository {
     return this.callBridge("verifyDuplicates", {}, actorEmail);
   }
   async fixDuplicates(actorEmail) {
-    return this.callBridge("fixDuplicates", {}, actorEmail);
+    const res = await this.callBridge("fixDuplicates", {}, actorEmail);
+    this.invalidateRecordCaches();
+    return res;
   }
   async sendPasswordResetEmail(email, name, resetUrl) {
     return this.callBridge("sendPasswordResetEmail", { email, name, resetUrl }, this.getServiceActor(email));
+  }
+  async updateUserProfile(actorEmail, patch) {
+    const raw = await this.callBridge(
+      "updateProfile",
+      patch,
+      this.getServiceActor(actorEmail)
+    );
+    this.userCache.delete(actorEmail.trim().toLowerCase());
+    this.usersCache = null;
+    const mapped = this.mapBridgeUser(raw);
+    this.rememberUser(mapped);
+    return mapped;
   }
 };
 
@@ -1693,6 +1776,27 @@ var AdminService = class {
       if (c && !/^#[0-9a-fA-F]{6}$/.test(c)) throw new ValidationError("Secondary Color must be a 6-digit HEX color.");
       nextPatch.secondaryColor = sanitizeHexColor(c, "#245F30");
     }
+    if (patch.emailDesign && typeof patch.emailDesign === "object") {
+      const ed = patch.emailDesign;
+      const layoutRaw = String(ed.layoutStyle || "MODERN_CARD").toUpperCase();
+      nextPatch.emailDesign = {
+        layoutStyle: layoutRaw === "BANNER_HEADER" || layoutRaw === "COMPACT_EXEC" ? layoutRaw : "MODERN_CARD",
+        headerColor: sanitizeHexColor(ed.headerColor, "#174422"),
+        buttonColor: sanitizeHexColor(ed.buttonColor, "#347A3D"),
+        accentColor: sanitizeHexColor(ed.accentColor, "#FF8A45"),
+        canvasColor: sanitizeHexColor(ed.canvasColor, "#FFFCF8"),
+        footerNote: String(ed.footerNote || "").trim(),
+        logoUrl: String(ed.logoUrl || "").trim(),
+        showLogo: parseBoolInput(ed.showLogo, true),
+        showQuickLinks: parseBoolInput(ed.showQuickLinks, true),
+        adminNotificationEmails: String(ed.adminNotificationEmails || "").trim(),
+        financeNotificationEmails: String(ed.financeNotificationEmails || "").trim(),
+        failureNotificationEmails: String(ed.failureNotificationEmails || "").trim(),
+        notifyEmployeeOnSync: parseBoolInput(ed.notifyEmployeeOnSync, true),
+        notifyAdminOnMismatch: parseBoolInput(ed.notifyAdminOnMismatch, true),
+        notifyOnFailure: parseBoolInput(ed.notifyOnFailure, true)
+      };
+    }
     const saved = await this.repo.updateBranding(nextPatch, actor.email);
     try {
       await this.repo.appendAudit({
@@ -1711,16 +1815,16 @@ var AdminService = class {
     }
     return saved;
   }
-  async getHealthReport(actor) {
+  async getHealthReport(actor, full = false) {
     requireRole(actor, ["ADMIN", "FINANCE"]);
     const bridgeCapable = this.repo;
     if (typeof bridgeCapable.checkBridgeHealth === "function") {
-      return bridgeCapable.checkBridgeHealth(actor.email);
+      return bridgeCapable.checkBridgeHealth(actor.email, full);
     }
     const branding = await this.repo.getBranding(actor.email);
     const users = await this.repo.listUsers(actor.email);
     const lists = await this.repo.listDropdowns(false, actor.email);
-    const records = await this.repo.listRecords({ page: 1, pageSize: 100 });
+    const records = await this.repo.listRecords({ page: 1, pageSize: 100 }, actor.email);
     return {
       status: "PASS",
       driver: this.repo.driverName,
@@ -1735,7 +1839,7 @@ var AdminService = class {
   }
   async getReportsSummary(actor) {
     const scope = isPrivilegedRole(actor.role) ? { page: 1, pageSize: 500 } : { userId: actor.userId, page: 1, pageSize: 500 };
-    const { items, total } = await this.repo.listRecords(scope);
+    const { items, total } = await this.repo.listRecords(scope, actor.email);
     const byCategory = {};
     for (const r of items) {
       if (!byCategory[r.expenseType]) byCategory[r.expenseType] = { count: 0, amount: 0 };
@@ -1947,6 +2051,8 @@ var RecordService = class {
       driveUrl: String(rawInput.driveUrl || ""),
       gpayFileId: String(rawInput.gpayFileId || ""),
       gpayUrl,
+      commentFileId: String(rawInput.commentFileId || "") || void 0,
+      commentUrl: String(rawInput.commentUrl || "") || void 0,
       errorCode: "",
       errorMessage: "",
       retryCount: 0,
@@ -1971,7 +2077,7 @@ var RecordService = class {
   }
   async listForUser(user, filter) {
     const scopedFilter = isPrivilegedRole(user.role) ? filter : { ...filter, userId: user.userId };
-    return this.repo.listRecords(scopedFilter);
+    return this.repo.listRecords(scopedFilter, user.email);
   }
   async getById(user, reimbursementId) {
     const bridgeRepo = this.repo;
@@ -2109,6 +2215,12 @@ var RecordService = class {
     const notes = await this.repo.listNotifications(user.userId);
     const docs = await this.repo.listDocuments(isPrivilegedRole(user.role) ? {} : { userId: user.userId });
     const items = list.items;
+    const byCategory = {};
+    for (const r of items) {
+      if (!byCategory[r.expenseType]) byCategory[r.expenseType] = { count: 0, amount: 0 };
+      byCategory[r.expenseType].count += 1;
+      byCategory[r.expenseType].amount += r.enteredAmount;
+    }
     return {
       totalCount: list.total,
       totalAmount: items.reduce((s, r) => s + (r.enteredAmount || 0), 0),
@@ -2117,6 +2229,7 @@ var RecordService = class {
       mismatchCount: items.filter((r) => r.status === "NEEDS_JUSTIFICATION").length,
       failedCount: items.filter((r) => r.status === "FAILED_RETRYABLE").length,
       unreadNotifications: notes.filter((n) => !n.read).length,
+      byCategory,
       recentRecords: items.slice(0, 5),
       recentDocuments: docs.slice(0, 5)
     };
@@ -2412,6 +2525,28 @@ function createAppServer(env, repo, googleTokenVerifier, firebaseTokenVerifier) 
         respond(200, { ok: true, user: enrichedUser, branding, lists }, "no-store");
         return;
       }
+      if (method === "PATCH" && path === "/api/profile") {
+        const body = await readJsonBody(req);
+        const nextName = body.name !== void 0 ? String(body.name || "").trim() : void 0;
+        const nextAvatar = body.avatarUrl !== void 0 ? String(body.avatarUrl || "").trim() : void 0;
+        if (nextName !== void 0 && nextName.length < 2) {
+          throw new ValidationError("Display name must be at least 2 characters.");
+        }
+        if (nextAvatar !== void 0 && nextAvatar !== "" && !/^https:\/\//i.test(nextAvatar) && !/^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(nextAvatar)) {
+          throw new ValidationError("Profile photo must be an https:// URL or PNG/JPEG image.");
+        }
+        if (nextAvatar && nextAvatar.length > 48e3) {
+          throw new ValidationError("Profile photo is too large (max ~35 KB compressed thumbnail).");
+        }
+        const profileCapable = repo;
+        const updatedUser = typeof profileCapable.updateUserProfile === "function" ? await profileCapable.updateUserProfile(user.email, { name: nextName, avatarUrl: nextAvatar }) : await repo.upsertUser({
+          ...user,
+          ...nextName !== void 0 ? { name: nextName } : {},
+          ...nextAvatar !== void 0 ? { avatarUrl: nextAvatar } : {}
+        });
+        respond(200, { ok: true, user: updatedUser });
+        return;
+      }
       if (method === "GET" && path === "/api/lists") {
         const lists = await repo.listDropdowns(false, user.email);
         respond(200, { ok: true, items: lists }, "no-store");
@@ -2489,7 +2624,7 @@ function createAppServer(env, repo, googleTokenVerifier, firebaseTokenVerifier) 
         const base64Content = String(body.base64Content || "");
         const recordId = String(body.recordId || "UNLINKED");
         const kindRaw = String(body.kind || "BILL").toUpperCase();
-        const kind = kindRaw === "GPAY" || kindRaw === "REPORT" ? kindRaw : "BILL";
+        const kind = kindRaw === "GPAY" || kindRaw === "COMMENT" || kindRaw === "REPORT" ? kindRaw : "BILL";
         const validated = validateUploadedFile(filename, mimeType, base64Content, branding);
         const doc = await repo.storeDocument({
           userId: user.userId,
@@ -2668,7 +2803,62 @@ function createAppServer(env, repo, googleTokenVerifier, firebaseTokenVerifier) 
         return;
       }
       if (method === "GET" && path === "/api/admin/health") {
-        respond(200, { ok: true, health: await adminSvc.getHealthReport(user) }, "no-store");
+        const full = url.searchParams.get("full") === "1" || url.searchParams.get("full") === "true";
+        respond(200, { ok: true, health: await adminSvc.getHealthReport(user, full) }, "no-store");
+        return;
+      }
+      if (method === "POST" && path === "/api/admin/health/repair-sheets") {
+        requireRole(user, ["ADMIN"]);
+        const body = await readJsonBody(req);
+        const bridgeCapable = repo;
+        if (typeof bridgeCapable.repairSheets === "function") {
+          const result = await bridgeCapable.repairSheets(user.email, body);
+          respond(200, { ok: true, result });
+          return;
+        }
+        respond(200, { ok: true, result: { ok: true, checkedCount: 0, results: [] } });
+        return;
+      }
+      if (method === "GET" && path === "/api/admin/email-templates") {
+        requireRole(user, ["ADMIN", "FINANCE"]);
+        const bridgeCapable = repo;
+        if (typeof bridgeCapable.listEmailTemplates === "function") {
+          respond(200, { ok: true, items: await bridgeCapable.listEmailTemplates(user.email) }, "no-store");
+          return;
+        }
+        respond(200, {
+          ok: true,
+          items: [
+            { templateKey: "SUBMISSION_SYNCED", enabled: true, recipientsRule: "EMPLOYEE", subjectTemplate: "[{{environment}}] {{appName}} \u2014 {{status}} \u2014 {{reimbursementId}}", bodyTemplate: "Synced expense {{reimbursementId}} for {{amount}}." },
+            { templateKey: "MISMATCH_NEEDS_JUSTIFICATION", enabled: true, recipientsRule: "EMPLOYEE,ADMIN", subjectTemplate: "[{{environment}}] {{appName}} \u2014 Action Required \u2014 {{reimbursementId}}", bodyTemplate: "OCR mismatch detected on {{reimbursementId}}." },
+            { templateKey: "SUBMISSION_FAILED", enabled: true, recipientsRule: "EMPLOYEE,ADMIN,FAILURE", subjectTemplate: "[{{environment}}] {{appName}} \u2014 Submission Failure \u2014 {{reimbursementId}}", bodyTemplate: "Submission failed: {{details}}" },
+            { templateKey: "NOTIFICATION_TEST", enabled: true, recipientsRule: "ADMIN", subjectTemplate: "[{{environment}}] {{appName}} \u2014 Notification Test", bodyTemplate: "Test alert from SnapNPay." }
+          ]
+        }, "no-store");
+        return;
+      }
+      if (method === "POST" && path === "/api/admin/email-templates") {
+        requireRole(user, ["ADMIN"]);
+        const body = await readJsonBody(req);
+        const bridgeCapable = repo;
+        if (typeof bridgeCapable.saveEmailTemplate === "function") {
+          const template = await bridgeCapable.saveEmailTemplate(user.email, body);
+          void notifyConfigUpdate("EMAIL_TEMPLATES", user.email);
+          respond(200, { ok: true, template });
+          return;
+        }
+        respond(200, { ok: true, template: body });
+        return;
+      }
+      if (method === "POST" && path === "/api/admin/emails/test") {
+        requireRole(user, ["ADMIN"]);
+        const bridgeCapable = repo;
+        if (typeof bridgeCapable.sendTestEmail === "function") {
+          const result = await bridgeCapable.sendTestEmail(user.email);
+          respond(200, { ok: true, result });
+          return;
+        }
+        respond(200, { ok: true, result: { ok: true, simulated: true } });
         return;
       }
       const aiCheckMatch = path.match(/^\/api\/admin\/records\/([^/]+)\/ai-check$/);

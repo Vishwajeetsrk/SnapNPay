@@ -4,6 +4,7 @@ import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { mobileApi } from '../../api/client';
+import { mobileExtendedApi } from '../../api/extendedClient';
 import { Card, EmptyState, PrimaryButton, SkeletonCard, StatusBadge } from '../../components/UiComponents';
 import { DEFAULT_MOBILE_THEME as T } from '../../constants/theme';
 import type { MainStackParamList } from '../../navigation/types';
@@ -43,7 +44,7 @@ export function SubmissionsScreen() {
       const res = await flushOfflineQueue(
         async (att) => {
           const base64 = att.base64Content || (await readLocalFileSafe(att.localUri));
-          const up = await mobileApi.uploadDocument({
+          const up = await mobileExtendedApi.uploadDocument({
             filename: att.filename,
             mimeType: att.mimeType,
             base64Content: base64,
