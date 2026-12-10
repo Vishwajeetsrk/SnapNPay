@@ -340,8 +340,8 @@ function doPost(e) {
       if (nextAvatar && !/^https:\/\//i.test(nextAvatar) && !/^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(nextAvatar)) {
         throw new Error('SNP-VALID-001: Avatar must be an https:// URL or safe PNG/JPG image.');
       }
-      if (nextAvatar.length > 48000) {
-        throw new Error('SNP-VALID-001: Profile photo exceeds 48 KB limit. Choose a smaller image.');
+      if (nextAvatar.length > 120000) {
+        throw new Error('SNP-VALID-001: Profile photo exceeds 90 KB limit. Choose a smaller image.');
       }
       upsertUserRecord_(actor.email, Object.assign({}, target, { name: nextName, avatarUrl: nextAvatar }), ss);
       const refreshed = getUserRecordByEmail_(actor.email, ss);

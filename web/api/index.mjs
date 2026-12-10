@@ -1489,12 +1489,13 @@ var AppsScriptBridgeRepository = class extends MemoryRepository {
     return this.callBridge("sendPasswordResetEmail", { email, name, resetUrl }, this.getServiceActor(email));
   }
   async updateUserProfile(actorEmail, patch) {
+    const cleanActor = actorEmail.trim().toLowerCase();
     const raw = await this.callBridge(
       "updateProfile",
       patch,
-      this.getServiceActor(actorEmail)
+      cleanActor
     );
-    this.userCache.delete(actorEmail.trim().toLowerCase());
+    this.userCache.delete(cleanActor);
     this.usersCache = null;
     const mapped = this.mapBridgeUser(raw);
     this.rememberUser(mapped);

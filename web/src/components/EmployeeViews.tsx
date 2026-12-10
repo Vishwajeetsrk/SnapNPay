@@ -745,11 +745,17 @@ export function NewExpenseView({
   }
 
   const stages: Array<{ id: number; label: string; title: string; icon: ReactNode; done: boolean }> = [
-    { id: 1, label: 'Date', title: 'Date of Expense', icon: <Calendar size={13} />, done: Boolean(expenseDate) },
-    { id: 2, label: 'Details', title: 'Form Details', icon: <FileText size={13} />, done: Boolean(expenseType && location && expenseDetails.trim().length >= 3) },
-    { id: 3, label: 'Amount', title: 'Claim Amount', icon: <IndianRupee size={13} />, done: Number(enteredAmount) > 0 },
-    { id: 4, label: 'Proof & Comment', title: 'Proof & Comments', icon: <MessageSquarePlus size={13} />, done: bills.length > 0 },
-    { id: 5, label: 'Review', title: 'Review & Submit', icon: <Eye size={13} />, done: false },
+    { id: 1, label: '1 Date', title: 'Date of Expense', icon: <Calendar size={13} />, done: Boolean(expenseDate) },
+    { id: 2, label: '2 Type', title: 'Type of Expense', icon: <Tag size={13} />, done: Boolean(expenseType) },
+    { id: 3, label: '3 Location', title: 'Location', icon: <MapPin size={13} />, done: Boolean(location) },
+    { id: 4, label: '4 CCI', title: 'CCI / Home Name', icon: <Building2 size={13} />, done: Boolean(cciName) },
+    { id: 5, label: '5 Transport', title: 'Mode of Transport', icon: <Car size={13} />, done: Boolean(modeOfTransport) },
+    { id: 6, label: '6 Project', title: 'Project / Admin', icon: <Briefcase size={13} />, done: Boolean(projectAdmin) },
+    { id: 7, label: '7 Details', title: 'Expense Details', icon: <FileText size={13} />, done: expenseDetails.trim().length >= 3 },
+    { id: 8, label: '8 Amount', title: 'Claim Amount', icon: <IndianRupee size={13} />, done: Number(enteredAmount) > 0 },
+    { id: 9, label: `9 Receipts (Up to ${maxBills})`, title: `Attach Bills (Up to ${maxBills} Files)`, icon: <Receipt size={13} />, done: bills.length > 0 },
+    { id: 10, label: '10 Comments & Photo', title: 'Comments & Supporting Photo (Optional)', icon: <MessageSquarePlus size={13} />, done: Boolean(comments.trim() || commentPhoto) },
+    { id: 11, label: '11 Review & Submit', title: 'Review Claim & Submit', icon: <Eye size={13} />, done: false },
   ];
 
   const activeStage = stages[step - 1];
@@ -907,7 +913,7 @@ export function NewExpenseView({
         </div>
       ) : null}
 
-      {step === 4 ? (
+      {step === 9 ? (
         <div>
           <div className="field">
             <label>Attach Bills / Receipts (Up to {maxBills} Files) *</label>
@@ -960,46 +966,12 @@ export function NewExpenseView({
               </div>
             ) : null}
           </div>
+        </div>
+      ) : null}
 
-          <div className="field" style={{ marginTop: 20, paddingTop: 16, borderTop: '1px solid var(--border)' }}>
-            <label>Payment Proof (Optional • 1 File)</label>
-            <label className="btn btn-secondary">
-              <CreditCard size={16} /> Attach GPay / Payment Proof
-              <input
-                type="file"
-                accept=".jpg,.jpeg,.png,.webp,.pdf"
-                style={{ display: 'none' }}
-                onChange={(e) => void handleFileSelect(e.target.files, 'GPAY')}
-              />
-            </label>
-            {gpay ? (
-              <div className="card" style={{ padding: 12, marginTop: 10, marginBottom: 0 }}>
-                <div className="toolbar-row" style={{ alignItems: 'center', gap: 12 }}>
-                  {gpay.mimeType.startsWith('image/') && gpay.base64Content ? (
-                    <img
-                      src={`data:${gpay.mimeType};base64,${gpay.base64Content}`}
-                      alt={gpay.filename}
-                      style={{ width: 44, height: 44, borderRadius: 8, objectFit: 'cover', border: '1px solid var(--border)' }}
-                    />
-                  ) : null}
-                  <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ fontWeight: 700, fontSize: 13.5 }}>{gpay.filename}</div>
-                    <div style={{ fontSize: 12, color: 'var(--muted)' }}>{Math.max(1, Math.round(gpay.size / 1024))} KB • {gpay.stage}</div>
-                  </div>
-                  <button
-                    type="button"
-                    className="btn btn-danger"
-                    style={{ minHeight: 32, padding: '4px 10px', fontSize: 12 }}
-                    onClick={() => setGpay(null)}
-                  >
-                    <Trash2 size={13} /> Remove
-                  </button>
-                </div>
-              </div>
-            ) : null}
-          </div>
-
-          <div className="field" style={{ marginTop: 20, paddingTop: 16, borderTop: '1px solid var(--border)' }}>
+      {step === 10 ? (
+        <div>
+          <div className="field">
             <label>Comments (Optional)</label>
             <textarea
               className="textarea"

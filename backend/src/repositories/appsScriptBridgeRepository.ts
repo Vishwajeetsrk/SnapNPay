@@ -649,12 +649,13 @@ export class AppsScriptBridgeRepository extends MemoryRepository {
   }
 
   async updateUserProfile(actorEmail: string, patch: { name?: string; avatarUrl?: string }): Promise<UserRecord> {
+    const cleanActor = actorEmail.trim().toLowerCase();
     const raw = await this.callBridge<Record<string, unknown>>(
       'updateProfile',
       patch,
-      this.getServiceActor(actorEmail)
+      cleanActor
     );
-    this.userCache.delete(actorEmail.trim().toLowerCase());
+    this.userCache.delete(cleanActor);
     this.usersCache = null;
     const mapped = this.mapBridgeUser(raw);
     this.rememberUser(mapped);

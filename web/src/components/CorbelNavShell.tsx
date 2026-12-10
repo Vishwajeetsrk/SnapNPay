@@ -260,7 +260,9 @@ export function CorbelNavShell({
               </div>
             </button>
 
-            <div className="cb-desktop-pills" aria-hidden="true" />
+            <div className="cb-desktop-pills">
+              <CorbelPillTabs items={navItems} value={tab} onSelect={onSelectTab} />
+            </div>
 
             <div className="cb-top-right">
               {branding.spreadsheetUrl ? (
@@ -301,22 +303,6 @@ export function CorbelNavShell({
             </div>
           </div>
         </header>
-
-        <aside className="cb-sidebar" aria-label="Primary sidebar navigation">
-          {dockItems.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              className={`cb-sidebar-btn ${tab === item.id ? 'active' : ''}`}
-              onClick={() => onSelectTab(item.id)}
-              aria-current={tab === item.id ? 'page' : undefined}
-              title={item.label}
-            >
-              <span className="cb-sidebar-icon">{item.icon}</span>
-              <span className="cb-sidebar-label">{item.label}</span>
-            </button>
-          ))}
-        </aside>
 
         <main className="page-wrap cb-main">
           <RisePageTitle title={titles[tab].title} subtitle={titles[tab].subtitle} />
