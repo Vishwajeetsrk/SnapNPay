@@ -242,9 +242,14 @@ export function AdminOrganizationScreen() {
 
   const [appName, setAppName] = useState('SnapNPay');
   const [orgName, setOrgName] = useState('');
+  const [shortName, setShortName] = useState('');
   const [tagline, setTagline] = useState('');
   const [supportEmail, setSupportEmail] = useState('');
   const [websiteUrl, setWebsiteUrl] = useState('');
+  const [logoUrl, setLogoUrl] = useState('');
+  const [currencySymbol, setCurrencySymbol] = useState('₹');
+  const [primaryColor, setPrimaryColor] = useState('#347A3D');
+  const [secondaryColor, setSecondaryColor] = useState('#245F30');
   const [maxAmountInr, setMaxAmountInr] = useState('');
   const [maxFiles, setMaxFiles] = useState('');
   const [maxFileMb, setMaxFileMb] = useState('');
@@ -259,9 +264,14 @@ export function AdminOrganizationScreen() {
     if (!b) return;
     setAppName(b.appName || 'SnapNPay');
     setOrgName(b.organizationName || '');
+    setShortName(b.shortName || 'GoD');
     setTagline(b.tagline || '');
     setSupportEmail(b.supportEmail || '');
     setWebsiteUrl(b.websiteUrl || 'https://godreams.org/');
+    setLogoUrl(b.logoUrl || '');
+    setCurrencySymbol(b.currencySymbol || '₹');
+    setPrimaryColor(b.primaryColor || '#347A3D');
+    setSecondaryColor(b.secondaryColor || '#245F30');
     setMaxAmountInr(String(b.maxAmountInr ?? 100000));
     setMaxFiles(String(b.maxFilesPerSubmission ?? 5));
     setMaxFileMb(String(b.maxFileMb ?? 8));
@@ -278,9 +288,14 @@ export function AdminOrganizationScreen() {
       await mobileExtendedApi.adminUpdateBrandingFull({
         appName: appName.trim(),
         organizationName: orgName.trim(),
+        shortName: shortName.trim(),
         tagline: tagline.trim(),
         supportEmail: supportEmail.trim(),
         websiteUrl: websiteUrl.trim(),
+        logoUrl: logoUrl.trim(),
+        currencySymbol: currencySymbol.trim() || '₹',
+        primaryColor: primaryColor.trim(),
+        secondaryColor: secondaryColor.trim(),
         maxAmountInr: Number(maxAmountInr) || 100000,
         maxFilesPerSubmission: Number(maxFiles) || 5,
         maxFileMb: Number(maxFileMb) || 8,
@@ -290,8 +305,8 @@ export function AdminOrganizationScreen() {
         ocrMode,
         gpayPolicy,
       });
-      qc.invalidateQueries({ queryKey: ['bootstrap'] });
-      Alert.alert('Saved ✓', 'Organization settings updated across Web, Android, and iOS.');
+      await qc.invalidateQueries({ queryKey: ['bootstrap'] });
+      Alert.alert('Saved ✓', 'Organization settings & branding updated across Web, Android, and iOS.');
     } catch (err) {
       Alert.alert('Save Failed', err instanceof Error ? err.message : String(err));
     } finally {
@@ -306,13 +321,23 @@ export function AdminOrganizationScreen() {
         <TextInput value={appName} onChangeText={setAppName} style={styles.input} />
         <Text style={styles.label}>Organization Name</Text>
         <TextInput value={orgName} onChangeText={setOrgName} style={styles.input} />
+        <Text style={styles.label}>Short Name</Text>
+        <TextInput value={shortName} onChangeText={setShortName} style={styles.input} />
         <Text style={styles.label}>Tagline</Text>
         <TextInput value={tagline} onChangeText={setTagline} style={styles.input} />
         <Text style={styles.label}>Support Email</Text>
         <TextInput value={supportEmail} onChangeText={setSupportEmail} keyboardType="email-address" autoCapitalize="none" style={styles.input} />
         <Text style={styles.label}>Website URL</Text>
         <TextInput value={websiteUrl} onChangeText={setWebsiteUrl} autoCapitalize="none" style={styles.input} />
-        <Text style={styles.label}>Max Amount ({b?.currencySymbol || '₹'})</Text>
+        <Text style={styles.label}>Organization Logo URL (HTTPS or Data URI)</Text>
+        <TextInput value={logoUrl} onChangeText={setLogoUrl} autoCapitalize="none" placeholder="https:// or data:image/..." style={styles.input} />
+        <Text style={styles.label}>Currency Symbol</Text>
+        <TextInput value={currencySymbol} onChangeText={setCurrencySymbol} style={styles.input} />
+        <Text style={styles.label}>Primary Brand Color (HEX)</Text>
+        <TextInput value={primaryColor} onChangeText={setPrimaryColor} style={styles.input} />
+        <Text style={styles.label}>Secondary Brand Color (HEX)</Text>
+        <TextInput value={secondaryColor} onChangeText={setSecondaryColor} style={styles.input} />
+        <Text style={styles.label}>Max Amount ({currencySymbol})</Text>
         <TextInput value={maxAmountInr} onChangeText={setMaxAmountInr} keyboardType="numeric" style={styles.input} />
         <Text style={styles.label}>Max Receipt Files Per Expense</Text>
         <TextInput value={maxFiles} onChangeText={setMaxFiles} keyboardType="numeric" style={styles.input} />
