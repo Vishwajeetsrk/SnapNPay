@@ -1,7 +1,9 @@
 import React, { useEffect, useState } from 'react';
-import { Alert, Image, Linking, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Alert, Image, Linking, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import ImagePicker from 'react-native-image-crop-picker';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useNavigation } from '@react-navigation/native';
+import { Ionicons } from '@expo/vector-icons';
 import { mobileApi } from '../../api/client';
 import { mobileExtendedApi } from '../../api/extendedClient';
 import { Card, PrimaryButton, ProfileBadge } from '../../components/UiComponents';
@@ -10,6 +12,7 @@ import { sendFirebasePasswordReset } from '../../services/firebaseAuth';
 
 export function ProfileScreen({ onSignedOut }: { onSignedOut: () => Promise<void> }) {
   const qc = useQueryClient();
+  const navigation = useNavigation();
   const boot = useQuery({ queryKey: ['bootstrap'], queryFn: () => mobileApi.getBootstrap() });
   const user = boot.data?.user;
   const brand = boot.data?.branding;
@@ -18,6 +21,17 @@ export function ProfileScreen({ onSignedOut }: { onSignedOut: () => Promise<void
   const [avatarUrl, setAvatarUrl] = useState('');
   const [saveBusy, setSaveBusy] = useState(false);
   const [resetBusy, setResetBusy] = useState(false);
+  const [menuVisible, setMenuVisible] = useState(false);
+
+  useEffect(() => {
+    navigation.setOptions({
+      headerRight: () => (
+        <Pressable onPress={() => setMenuVisible(true)} style={{ marginRight: 16 }}>
+          <Ionicons name="ellipsis-vertical" size={24} color={T.deepGreen} />
+        </Pressable>
+      )
+    });
+  }, [navigation]);
 
   useEffect(() => {
     if (!user) return;
@@ -97,99 +111,205 @@ export function ProfileScreen({ onSignedOut }: { onSignedOut: () => Promise<void
   }
 
   return (
-    <ScrollView style={styles.root} contentContainerStyle={{ padding: 16, paddingBottom: 32 }}>
-      <Card title="My Profile & Photo">
-        <View style={styles.avatarRow}>
-          {avatarUrl ? (
-            <Image source={{ uri: avatarUrl }} style={styles.avatarLarge} />
-          ) : (
-            <ProfileBadge size={54} name={name || user?.name} email={user?.email} />
-          )}
-          <View style={{ flex: 1 }}>
-            <Text style={styles.title}>{name || user?.name || 'SnapNPay User'}</Text>
-            <Text style={styles.meta}>{user?.email || '—'} • {user?.role || 'EMPLOYEE'}</Text>
-          </View>
-        </View>
-
-        <Text style={styles.label}>Display Name</Text>
-        <TextInput value={name} onChangeText={setName} placeholder="Full Name" style={styles.input} />
-
-        <Text style={styles.label}>Profile Photo URL (or tap buttons below)</Text>
-        <TextInput value={avatarUrl} onChangeText={setAvatarUrl} placeholder="https://…" autoCapitalize="none" style={styles.input} />
-
-        <View style={{ gap: 8, marginBottom: 10 }}>
-          <View style={{ flexDirection: 'row', gap: 8 }}>
+    <>
+      <ScrollView style={styles.root} contentContainerStyle={{ padding: 16, paddingBottom: 32 }}>
+        <View style={styles.glassCard}>
+          <View style={styles.avatarRow}>
+            {avatarUrl ? (
+              <Image source={{ uri: avatarUrl }} style={styles.avatarLarge} />
+            ) : (
+              <ProfileBadge size={64} name={name || user?.name} email={user?.email} />
+            )}
             <View style={{ flex: 1 }}>
-              <PrimaryButton label="Choose Photo" iconName="image-outline" variant="secondary" onPress={() => void pickAvatarPhoto('gallery')} />
-            </View>
-            <View style={{ flex: 1 }}>
-              <PrimaryButton label="Take Photo" iconName="camera-outline" variant="secondary" onPress={() => void pickAvatarPhoto('camera')} />
+              <Text style={styles.title}>{name || user?.name || 'SnapNPay User'}</Text>
+              <Text style={styles.meta}>{user?.email || '—'}</Text>
+              <View style={styles.roleBadge}>
+                <Text style={styles.roleText}>{user?.role || 'EMPLOYEE'}</Text>
+              </View>
             </View>
           </View>
-          {avatarUrl ? (
-            <PrimaryButton label="Remove Photo" iconName="close-circle-outline" variant="secondary" onPress={() => setAvatarUrl('')} />
-          ) : null}
+
+          <Text style={styles.label}>Display Name</Text>
+          <TextInput value={name} onChangeText={setName} placeholder="Full Name" style={styles.glassInput} />
+
+          <Text style={styles.label}>Profile Photo URL (or tap below)</Text>
+          <TextInput value={avatarUrl} onChangeText={setAvatarUrl} placeholder="https://…" autoCapitalize="none" style={styles.glassInput} />
+
+          <View style={{ gap: 8, marginBottom: 16 }}>
+            <View style={{ flexDirection: 'row', gap: 8 }}>
+              <View style={{ flex: 1 }}>
+                <PrimaryButton label="Gallery" iconName="image-outline" variant="secondary" onPress={() => void pickAvatarPhoto('gallery')} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <PrimaryButton label="Camera" iconName="camera-outline" variant="secondary" onPress={() => void pickAvatarPhoto('camera')} />
+              </View>
+            </View>
+            {avatarUrl ? (
+              <PrimaryButton label="Remove Photo" iconName="close-circle-outline" variant="secondary" onPress={() => setAvatarUrl('')} />
+            ) : null}
+          </View>
+
+          <PrimaryButton label="Save Profile & Photo" iconName="checkmark-circle-outline" loading={saveBusy} onPress={handleSaveProfile} />
         </View>
 
-        <PrimaryButton label="Save Profile & Photo" iconName="checkmark-circle-outline" loading={saveBusy} onPress={handleSaveProfile} />
-      </Card>
+        <View style={[styles.glassCard, { marginTop: 16 }]}>
+          <Text style={styles.sectionTitle}>Google Workspace</Text>
+          <Text style={styles.line}>Sheet Tab: <Text style={styles.lineValue}>{user?.sheetName || 'Auto-created'}</Text></Text>
+          <Text style={styles.line}>Project: <Text style={styles.lineValue}>{user?.defaultProject || 'General'}</Text></Text>
+          <Text style={styles.line}>Org: <Text style={styles.lineValue}>{brand?.organizationName || 'Guardians of Dreams'}</Text></Text>
 
-      <Card title="Google Workspace Access">
-        <Text style={styles.line}>Sheet Tab: {user?.sheetName || 'Auto-created on first claim'}</Text>
-        <Text style={styles.line}>Default Project: {user?.defaultProject || 'General'}</Text>
-        <Text style={styles.line}>Organization: {brand?.organizationName || 'Guardians of Dreams'}</Text>
-        <Pressable
-          accessibilityRole="link"
-          onPress={() => Linking.openURL(brand?.websiteUrl || 'https://godreams.org/')}
-          style={{ marginVertical: 6 }}
-        >
-          <Text style={[styles.line, { color: T.primary, textDecorationLine: 'underline', fontWeight: '700' }]}>
-            {brand?.websiteUrl || 'https://godreams.org/'}
-          </Text>
+          <Pressable
+            accessibilityRole="link"
+            onPress={() => Linking.openURL(brand?.websiteUrl || 'https://godreams.org/')}
+            style={{ marginVertical: 12 }}
+          >
+            <Text style={styles.linkLine}>
+              {brand?.websiteUrl || 'https://godreams.org/'}
+            </Text>
+          </Pressable>
+
+          <View style={{ gap: 10, marginTop: 8 }}>
+            {user?.sheetUrl ? (
+              <PrimaryButton label="Open My Google Sheet" iconName="grid-outline" variant="secondary" onPress={() => Linking.openURL(user.sheetUrl!)} />
+            ) : null}
+            {user?.driveFolderUrl ? (
+              <PrimaryButton label="Open My Drive Folder" iconName="folder-open-outline" variant="secondary" onPress={() => Linking.openURL(user.driveFolderUrl!)} />
+            ) : null}
+          </View>
+        </View>
+      </ScrollView>
+
+      {/* Glassmorphism Dropdown Menu */}
+      <Modal visible={menuVisible} transparent animationType="fade" onRequestClose={() => setMenuVisible(false)}>
+        <Pressable style={styles.modalOverlay} onPress={() => setMenuVisible(false)}>
+          <View style={styles.dropdownMenu}>
+            <Pressable
+              style={styles.dropdownItem}
+              onPress={() => {
+                setMenuVisible(false);
+                // "Show all profile" essentially keeps us on this screen where they see everything
+              }}
+            >
+              <Ionicons name="person-outline" size={18} color={T.deepGreen} />
+              <Text style={styles.dropdownItemText}>Settings (Profile)</Text>
+            </Pressable>
+
+            <Pressable
+              style={styles.dropdownItem}
+              onPress={() => {
+                setMenuVisible(false);
+                handlePasswordReset();
+              }}
+            >
+              <Ionicons name="key-outline" size={18} color={T.deepGreen} />
+              <Text style={styles.dropdownItemText}>Reset Password</Text>
+            </Pressable>
+
+            <Pressable
+              style={styles.dropdownItem}
+              onPress={() => {
+                setMenuVisible(false);
+                handleDeactivate();
+              }}
+            >
+              <Ionicons name="trash-outline" size={18} color={T.danger} />
+              <Text style={[styles.dropdownItemText, { color: T.danger }]}>Deactivate Account</Text>
+            </Pressable>
+
+            <Pressable
+              style={[styles.dropdownItem, { borderBottomWidth: 0 }]}
+              onPress={() => {
+                setMenuVisible(false);
+                void onSignedOut();
+              }}
+            >
+              <Ionicons name="log-out-outline" size={18} color={T.danger} />
+              <Text style={[styles.dropdownItemText, { color: T.danger }]}>Sign Out</Text>
+            </Pressable>
+          </View>
         </Pressable>
-        <View style={{ gap: 10, marginTop: 8 }}>
-          {user?.sheetUrl ? (
-            <PrimaryButton label="Open My Google Sheet Tab" iconName="grid-outline" variant="secondary" onPress={() => Linking.openURL(user.sheetUrl!)} />
-          ) : null}
-          {user?.driveFolderUrl ? (
-            <PrimaryButton label="Open My Drive Folder" iconName="folder-open-outline" variant="secondary" onPress={() => Linking.openURL(user.driveFolderUrl!)} />
-          ) : null}
-        </View>
-      </Card>
-
-      <Card title="Security">
-        <View style={{ gap: 10 }}>
-          <PrimaryButton
-            label="Send Password Reset Email"
-            iconName="key-outline"
-            variant="secondary"
-            loading={resetBusy}
-            onPress={handlePasswordReset}
-          />
-          <PrimaryButton label="Sign Out" iconName="log-out-outline" variant="secondary" onPress={() => void onSignedOut()} />
-          <PrimaryButton label="Deactivate My Account" iconName="trash-outline" variant="danger" onPress={handleDeactivate} />
-        </View>
-      </Card>
-    </ScrollView>
+      </Modal>
+    </>
   );
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: T.warmSurface },
-  avatarRow: { flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 14 },
-  avatarLarge: { width: 58, height: 58, borderRadius: 29, borderWidth: 1.5, borderColor: T.border },
-  title: { fontSize: 16, fontWeight: '800', color: T.deepGreen },
-  label: { fontSize: 13, fontWeight: '700', color: T.secondary, marginBottom: 6 },
-  input: {
-    minHeight: 46,
+  root: { flex: 1, backgroundColor: '#F0F4F8' }, // Cool/serene background for glass effect
+  glassCard: {
+    backgroundColor: 'rgba(255, 255, 255, 0.65)', // Translucent frosted glass look
+    borderColor: 'rgba(255, 255, 255, 0.8)',
     borderWidth: 1,
-    borderColor: T.border,
-    borderRadius: 10,
-    paddingHorizontal: 12,
-    marginBottom: 10,
-    backgroundColor: '#fff',
-    fontSize: 14,
+    borderRadius: 24, // softer rounded corners
+    padding: 20,
+    elevation: 2,
+    shadowColor: '#174422',
+    shadowOpacity: 0.05,
+    shadowOffset: { width: 0, height: 8 },
+    shadowRadius: 16,
   },
-  line: { fontSize: 14, color: T.text, marginBottom: 6 },
-  meta: { fontSize: 13, color: T.muted, lineHeight: 19 },
+  sectionTitle: { fontSize: 18, fontWeight: '800', color: T.deepGreen, marginBottom: 16 },
+  avatarRow: { flexDirection: 'row', alignItems: 'center', gap: 16, marginBottom: 20 },
+  avatarLarge: { width: 64, height: 64, borderRadius: 32, borderWidth: 2, borderColor: '#fff' },
+  title: { fontSize: 18, fontWeight: '800', color: T.deepGreen },
+  meta: { fontSize: 13, color: T.muted, marginTop: 2 },
+  roleBadge: {
+    alignSelf: 'flex-start',
+    backgroundColor: 'rgba(52, 122, 61, 0.1)',
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 99,
+    marginTop: 6,
+  },
+  roleText: { fontSize: 11, fontWeight: '800', color: T.primary },
+  label: { fontSize: 13, fontWeight: '700', color: '#475569', marginBottom: 8 },
+  glassInput: {
+    minHeight: 48,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.9)',
+    borderRadius: 14,
+    paddingHorizontal: 16,
+    marginBottom: 16,
+    backgroundColor: 'rgba(255, 255, 255, 0.7)',
+    fontSize: 15,
+    color: T.deepGreen,
+  },
+  line: { fontSize: 14, color: T.muted, marginBottom: 10, fontWeight: '600' },
+  lineValue: { color: T.deepGreen, fontWeight: '700' },
+  linkLine: { fontSize: 14, color: T.primary, textDecorationLine: 'underline', fontWeight: '700' },
+
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.15)',
+    justifyContent: 'flex-start',
+    alignItems: 'flex-end',
+  },
+  dropdownMenu: {
+    marginTop: 50,
+    marginRight: 16,
+    width: 210,
+    backgroundColor: 'rgba(255, 255, 255, 0.95)',
+    borderRadius: 16,
+    paddingVertical: 4,
+    shadowColor: '#000',
+    shadowOpacity: 0.1,
+    shadowOffset: { width: 0, height: 8 },
+    shadowRadius: 20,
+    elevation: 10,
+    borderColor: 'rgba(255, 255, 255, 0.8)',
+    borderWidth: 1,
+  },
+  dropdownItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 14,
+    paddingHorizontal: 16,
+    borderBottomWidth: 1,
+    borderBottomColor: 'rgba(0,0,0,0.04)',
+    gap: 12,
+  },
+  dropdownItemText: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: T.deepGreen,
+  }
 });

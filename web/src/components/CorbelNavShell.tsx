@@ -18,6 +18,7 @@ import {
   ShieldCheck,
   User,
 } from 'lucide-react';
+import { setWebToken } from '../api';
 import type { WebBrandingFull, WebUserFull } from '../extendedApi';
 import { GuardiansUmbrellaSvg } from './BrandMark';
 
@@ -322,18 +323,28 @@ export function CorbelNavShell({
                   <Sheet size={14} /> <span className="cb-hide-sm">Sheet</span> <ExternalLink size={11} />
                 </a>
               ) : null}
-              <button
-                type="button"
-                onClick={() => onSelectTab('PROFILE')}
-                className={`cb-profile-pill ${tab === 'PROFILE' ? 'active' : ''}`}
-                title="Manage Profile & Photo"
-              >
-                <UserAvatarBubble user={user} size={30} />
-                <span className="cb-profile-meta">
-                  <strong>{user.name.split(' ')[0]}</strong>
-                  <small>{user.role}</small>
-                </span>
-              </button>
+              {/* Profile Dropdown (Glassmorphism style) */}
+              <div className="cb-profile-dropdown-wrapper">
+                <button
+                  type="button"
+                  className={`cb-profile-pill ${tab === 'PROFILE' ? 'active' : ''}`}
+                  title="Profile Menu"
+                >
+                  <UserAvatarBubble user={user} size={30} />
+                  <span className="cb-profile-meta">
+                    <strong>{user.name.split(' ')[0]}</strong>
+                    <small>{user.role}</small>
+                  </span>
+                </button>
+                <div className="cb-profile-dropdown-menu">
+                  <button onClick={() => onSelectTab('PROFILE')} className="cb-dropdown-item">
+                    Settings (Show all profile)
+                  </button>
+                  <button onClick={() => { setWebToken(null); window.location.reload(); }} className="cb-dropdown-item text-danger">
+                    Sign out
+                  </button>
+                </div>
+              </div>
             </div>
           </div>
         </header>

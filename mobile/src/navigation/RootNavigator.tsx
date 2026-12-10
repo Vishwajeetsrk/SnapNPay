@@ -96,14 +96,18 @@ function EmployeeTabs({
         headerRight: () =>
           user ? (
             <View style={{ marginRight: 12 }}>
-              <ProfileBadge
-                compact
-                size={28}
-                name={user.name}
-                email={user.email}
-                avatarUrl={user.avatarUrl}
+              <Pressable
                 onPress={() => navigation.navigate('Profile')}
-              />
+                style={{ padding: 4 }}
+              >
+                <ProfileBadge
+                  compact
+                  size={32}
+                  name={user.name}
+                  email={user.email}
+                  avatarUrl={user.avatarUrl}
+                />
+              </Pressable>
             </View>
           ) : null,
       })}
