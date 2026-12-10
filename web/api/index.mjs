@@ -978,7 +978,7 @@ var AppsScriptBridgeRepository = class extends MemoryRepository {
       const res = await fetch(this.bridgeUrl, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action, payloadString, actorEmail: cleanActor, ts, nonce, sig }),
+        body: JSON.stringify({ action, payload, payloadString, actorEmail: cleanActor, ts, nonce, sig }),
         signal: controller.signal
       });
       if (!res.ok) {
