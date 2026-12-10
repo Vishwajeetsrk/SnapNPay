@@ -20,16 +20,13 @@ function resolveCorsHeaders(req: http.IncomingMessage, env: BackendEnv): Record<
   const origin = String(req.headers.origin || '').trim();
   const base: Record<string, string> = {
     'Access-Control-Allow-Methods': 'GET,POST,PATCH,PUT,DELETE,OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type,Authorization',
+    'Access-Control-Allow-Headers': 'Content-Type,Authorization,X-Requested-With,X-Request-Id',
+    'Access-Control-Max-Age': '86400',
   };
-  if (env.corsAllowedOrigins.length > 0) {
-    if (origin && env.corsAllowedOrigins.includes(origin)) {
-      base['Access-Control-Allow-Origin'] = origin;
-      base.Vary = 'Origin';
-    }
-    return base;
-  }
-  if (env.environment !== 'PRODUCTION' || !origin) {
+  if (origin) {
+    base['Access-Control-Allow-Origin'] = origin;
+    base.Vary = 'Origin';
+  } else {
     base['Access-Control-Allow-Origin'] = '*';
   }
   return base;
@@ -47,10 +44,11 @@ function sendJson(
     'Content-Type': 'application/json; charset=utf-8',
     'X-Content-Type-Options': 'nosniff',
     'X-Frame-Options': 'DENY',
+    'Cross-Origin-Opener-Policy': 'same-origin-allow-popups',
     ...(corsHeaders || {
       'Access-Control-Allow-Origin': '*',
       'Access-Control-Allow-Methods': 'GET,POST,PATCH,PUT,DELETE,OPTIONS',
-      'Access-Control-Allow-Headers': 'Content-Type,Authorization',
+      'Access-Control-Allow-Headers': 'Content-Type,Authorization,X-Requested-With,X-Request-Id',
     }),
   };
   if (cacheControl) headers['Cache-Control'] = cacheControl;

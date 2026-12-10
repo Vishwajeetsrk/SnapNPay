@@ -754,7 +754,7 @@ export function NewExpenseView({
     { id: 7, label: '7 Details', title: 'Expense Details', icon: <FileText size={13} />, done: expenseDetails.trim().length >= 3 },
     { id: 8, label: '8 Amount', title: 'Claim Amount', icon: <IndianRupee size={13} />, done: Number(enteredAmount) > 0 },
     { id: 9, label: `9 Receipts (Up to ${maxBills})`, title: `Attach Bills (Up to ${maxBills} Files)`, icon: <Receipt size={13} />, done: bills.length > 0 },
-    { id: 10, label: '10 Comments & Photo', title: 'Comments & Supporting Photo (Optional)', icon: <MessageSquarePlus size={13} />, done: Boolean(comments.trim() || commentPhoto) },
+    { id: 10, label: '10 Comments', title: 'Comments & Supporting Photo (Optional)', icon: <MessageSquarePlus size={13} />, done: Boolean(comments.trim() || commentPhoto) },
     { id: 11, label: '11 Review & Submit', title: 'Review Claim & Submit', icon: <Eye size={13} />, done: false },
   ];
 
