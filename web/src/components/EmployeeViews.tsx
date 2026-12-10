@@ -57,7 +57,7 @@ interface UploadFileEntry {
   mimeType: string;
   size: number;
   base64Content: string;
-  stage: 'PREPARING' | 'UPLOADING' | 'VERIFYING' | 'COMPLETE' | 'FAILED';
+  stage: 'PREPARING' | 'READY' | 'UPLOADING' | 'VERIFYING' | 'COMPLETE' | 'FAILED';
   progress: number;
   driveFileId?: string;
   driveUrl?: string;
@@ -573,8 +573,8 @@ export function NewExpenseView({
         mimeType: prepared.mimeType,
         size: prepared.size,
         base64Content: prepared.base64Content,
-        stage: 'PREPARING',
-        progress: 0,
+        stage: 'READY',
+        progress: 100,
       });
     }
     if (kind === 'GPAY' && selected[0]) setGpay(selected[0]);
@@ -907,88 +907,109 @@ export function NewExpenseView({
         </div>
       ) : null}
 
-      {step === 9 ? (
-        <div>
-          <div className="info-callout" style={{ marginBottom: 12 }}>
-            Attach up to <strong>{maxBills} receipt photos or PDFs</strong> for this expense (max {maxMb} MB per file). Large phone photos are compressed automatically for faster uploads.
-          </div>
-          <label className="btn btn-secondary" style={{ marginBottom: 12 }}>
-            <FileUp size={16} /> Attach Receipts ({bills.length}/{maxBills})
-            <input
-              type="file"
-              accept=".jpg,.jpeg,.png,.webp,.pdf"
-              multiple
-              style={{ display: 'none' }}
-              onChange={(e) => void handleFileSelect(e.target.files, 'BILL')}
-            />
-          </label>
-          {bills.map((b) => (
-            <div key={b.id} className="card" style={{ padding: 12, marginBottom: 8 }}>
-              <div className="toolbar-row">
-                <strong>
-                  {b.filename} ({Math.max(1, Math.round(b.size / 1024))} KB) — {b.stage} ({b.progress}%)
-                </strong>
-                <button
-                  type="button"
-                  className="btn btn-danger"
-                  style={{ minHeight: 34, padding: '4px 10px' }}
-                  onClick={() => setBills((p) => p.filter((x) => x.id !== b.id))}
-                >
-                  <Trash2 size={14} /> Remove
-                </button>
-              </div>
-              <div className="bar-track">
-                <div className="bar-fill" style={{ width: `${b.progress}%` }} />
-              </div>
-            </div>
-          ))}
-        </div>
-      ) : null}
-
-      {step === 10 ? (
-        <div>
-          <div className="info-callout" style={{ marginBottom: 12 }}>
-            Upload <strong>1 Payment Proof</strong> screenshot (GPay / UPI / Bank transfer). Organization rule: <strong>{branding.gpayPolicy.replace(/_/g, ' ')}</strong>.
-          </div>
-          <label className="btn btn-secondary" style={{ marginBottom: 12 }}>
-            <FileUp size={16} /> Attach Payment Proof (Max 1 file)
-            <input
-              type="file"
-              accept=".jpg,.jpeg,.png,.webp,.pdf"
-              style={{ display: 'none' }}
-              onChange={(e) => void handleFileSelect(e.target.files, 'GPAY')}
-            />
-          </label>
-          {gpay ? (
-            <div className="card" style={{ padding: 12 }}>
-              <div className="toolbar-row">
-                <strong>
-                  {gpay.filename} ({Math.max(1, Math.round(gpay.size / 1024))} KB) — {gpay.stage} ({gpay.progress}%)
-                </strong>
-                <button type="button" className="btn btn-danger" style={{ minHeight: 34, padding: '4px 10px' }} onClick={() => setGpay(null)}>
-                  <Trash2 size={14} /> Remove
-                </button>
-              </div>
-            </div>
-          ) : null}
-        </div>
-      ) : null}
-
-      {step === 11 ? (
+      {step === 4 ? (
         <div>
           <div className="field">
-            <label>Comments &amp; Notes (Optional)</label>
+            <label>Attach Bills / Receipts (Up to {maxBills} Files) *</label>
+            <label className="btn btn-secondary">
+              <FileUp size={16} /> Choose Receipts / PDF
+              <input
+                type="file"
+                multiple
+                accept=".jpg,.jpeg,.png,.webp,.pdf"
+                style={{ display: 'none' }}
+                onChange={(e) => void handleFileSelect(e.target.files, 'BILL')}
+              />
+            </label>
+            <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 6 }}>
+              Bills are auto-compressed for fast upload. Max {maxMb}MB per file.
+            </div>
+            {bills.length > 0 ? (
+              <div style={{ marginTop: 12, display: 'flex', flexDirection: 'column', gap: 10 }}>
+                {bills.map((b) => (
+                  <div key={b.id} className="card" style={{ padding: 12, marginBottom: 0 }}>
+                    <div className="toolbar-row" style={{ alignItems: 'center', gap: 12 }}>
+                      {b.mimeType.startsWith('image/') && b.base64Content ? (
+                        <img
+                          src={`data:${b.mimeType};base64,${b.base64Content}`}
+                          alt={b.filename}
+                          style={{ width: 44, height: 44, borderRadius: 8, objectFit: 'cover', border: '1px solid var(--border)' }}
+                        />
+                      ) : (
+                        <FileText size={28} color="var(--primary)" />
+                      )}
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <div style={{ fontWeight: 700, fontSize: 13.5, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                          {b.filename}
+                        </div>
+                        <div style={{ fontSize: 12, color: 'var(--muted)' }}>
+                          {Math.max(1, Math.round(b.size / 1024))} KB • {b.stage}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        className="btn btn-danger"
+                        style={{ minHeight: 32, padding: '4px 10px', fontSize: 12 }}
+                        onClick={() => setBills((prev) => prev.filter((x) => x.id !== b.id))}
+                      >
+                        <Trash2 size={13} /> Remove
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : null}
+          </div>
+
+          <div className="field" style={{ marginTop: 20, paddingTop: 16, borderTop: '1px solid var(--border)' }}>
+            <label>Payment Proof (Optional • 1 File)</label>
+            <label className="btn btn-secondary">
+              <CreditCard size={16} /> Attach GPay / Payment Proof
+              <input
+                type="file"
+                accept=".jpg,.jpeg,.png,.webp,.pdf"
+                style={{ display: 'none' }}
+                onChange={(e) => void handleFileSelect(e.target.files, 'GPAY')}
+              />
+            </label>
+            {gpay ? (
+              <div className="card" style={{ padding: 12, marginTop: 10, marginBottom: 0 }}>
+                <div className="toolbar-row" style={{ alignItems: 'center', gap: 12 }}>
+                  {gpay.mimeType.startsWith('image/') && gpay.base64Content ? (
+                    <img
+                      src={`data:${gpay.mimeType};base64,${gpay.base64Content}`}
+                      alt={gpay.filename}
+                      style={{ width: 44, height: 44, borderRadius: 8, objectFit: 'cover', border: '1px solid var(--border)' }}
+                    />
+                  ) : null}
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div style={{ fontWeight: 700, fontSize: 13.5 }}>{gpay.filename}</div>
+                    <div style={{ fontSize: 12, color: 'var(--muted)' }}>{Math.max(1, Math.round(gpay.size / 1024))} KB • {gpay.stage}</div>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn btn-danger"
+                    style={{ minHeight: 32, padding: '4px 10px', fontSize: 12 }}
+                    onClick={() => setGpay(null)}
+                  >
+                    <Trash2 size={13} /> Remove
+                  </button>
+                </div>
+              </div>
+            ) : null}
+          </div>
+
+          <div className="field" style={{ marginTop: 20, paddingTop: 16, borderTop: '1px solid var(--border)' }}>
+            <label>Comments (Optional)</label>
             <textarea
               className="textarea"
               placeholder="Write any explanation or note (saved directly to Google Sheet Comments column)"
               value={comments}
               onChange={(e) => setComments(e.target.value)}
+              style={{ marginBottom: 12 }}
             />
-          </div>
-          <div className="field">
-            <label>Attach Supporting Photo for Comment (Optional • 1 photo/PDF)</label>
             <label className="btn btn-secondary">
-              <Camera size={16} /> Attach Comment Photo / Document
+              <Camera size={16} /> Attach Comment Photo
               <input
                 type="file"
                 accept=".jpg,.jpeg,.png,.webp,.pdf"
@@ -997,18 +1018,26 @@ export function NewExpenseView({
               />
             </label>
             {commentPhoto ? (
-              <div className="card" style={{ padding: 12, marginTop: 10 }}>
-                <div className="toolbar-row">
-                  <strong>
-                    {commentPhoto.filename} ({Math.max(1, Math.round(commentPhoto.size / 1024))} KB) — {commentPhoto.stage}
-                  </strong>
+              <div className="card" style={{ padding: 12, marginTop: 10, marginBottom: 0 }}>
+                <div className="toolbar-row" style={{ alignItems: 'center', gap: 12 }}>
+                  {commentPhoto.mimeType.startsWith('image/') && commentPhoto.base64Content ? (
+                    <img
+                      src={`data:${commentPhoto.mimeType};base64,${commentPhoto.base64Content}`}
+                      alt={commentPhoto.filename}
+                      style={{ width: 44, height: 44, borderRadius: 8, objectFit: 'cover', border: '1px solid var(--border)' }}
+                    />
+                  ) : null}
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div style={{ fontWeight: 700, fontSize: 13.5 }}>{commentPhoto.filename}</div>
+                    <div style={{ fontSize: 12, color: 'var(--muted)' }}>{Math.max(1, Math.round(commentPhoto.size / 1024))} KB • {commentPhoto.stage}</div>
+                  </div>
                   <button
                     type="button"
                     className="btn btn-danger"
-                    style={{ minHeight: 34, padding: '4px 10px' }}
+                    style={{ minHeight: 32, padding: '4px 10px', fontSize: 12 }}
                     onClick={() => setCommentPhoto(null)}
                   >
-                    <Trash2 size={14} /> Remove
+                    <Trash2 size={13} /> Remove
                   </button>
                 </div>
               </div>
@@ -1017,7 +1046,7 @@ export function NewExpenseView({
         </div>
       ) : null}
 
-      {step === 12 || step === 13 ? (
+      {step === 5 ? (
         <div>
           <div style={{ fontSize: 14, lineHeight: 1.8, marginBottom: 12 }}>
             <div>Date: <strong>{expenseDate}</strong></div>
@@ -1029,7 +1058,7 @@ export function NewExpenseView({
             </div>
             <div>Receipts: <strong>{bills.length} file(s)</strong> • Payment Proof: <strong>{gpay ? gpay.filename : 'None'}</strong></div>
             <div>
-              Comment: <strong>{comments || 'None'}</strong>
+              Comments: <strong>{comments || 'None'}</strong>
               {commentPhoto ? ` • Photo: ${commentPhoto.filename}` : ''}
             </div>
           </div>
