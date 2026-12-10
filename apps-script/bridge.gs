@@ -709,18 +709,6 @@ function doPost(e) {
       return bridgeJsonResponse_({ ok: true, data: repairRes });
     }
 
-    if (action === 'listEmailTemplates') {
-      requireBridgeAdmin_(actor, runtime);
-      const map = typeof getEmailTemplateMap_ === 'function' ? getEmailTemplateMap_(ss) : {};
-      return bridgeJsonResponse_({ ok: true, data: Object.keys(map).map(function(k) { return map[k]; }) });
-    }
-
-    if (action === 'saveEmailTemplate') {
-      requireBridgeAdmin_(actor, runtime);
-      const saved = bridgeSaveEmailTemplate_(actor, payload.template || payload, ss);
-      return bridgeJsonResponse_({ ok: true, data: saved });
-    }
-
     if (action === 'sendTestEmail') {
       requireBridgeAdmin_(actor, runtime);
       const mailRes = sendTemplatedNotification_('NOTIFICATION_TEST', actor, {
@@ -972,6 +960,11 @@ function bridgeCreateRecordForUser_(user, raw, runtime, ss) {
       driveFolderUrl: driveFolderUrl
     });
   });
+}
+
+function bridgeListEmailTemplates_(ss) {
+  const map = typeof getEmailTemplateMap_ === 'function' ? getEmailTemplateMap_(ss) : {};
+  return Object.keys(map).map(function(k) { return map[k]; });
 }
 
 function bridgeSaveEmailTemplate_(actor, tpl, ss) {
