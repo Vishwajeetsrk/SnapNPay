@@ -1018,7 +1018,7 @@ export function NewExpenseView({
         </div>
       ) : null}
 
-      {step === 5 ? (
+      {step === 11 ? (
         <div>
           <div style={{ fontSize: 14, lineHeight: 1.8, marginBottom: 12 }}>
             <div>Date: <strong>{expenseDate}</strong></div>
@@ -1057,7 +1057,7 @@ export function NewExpenseView({
             Back
           </button>
         ) : null}
-        {step < 5 ? (
+        {step < 11 ? (
           <button type="button" className="btn btn-primary" onClick={() => setStep(step + 1)}>
             Next Step
           </button>
