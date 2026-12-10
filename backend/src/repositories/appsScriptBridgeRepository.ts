@@ -246,6 +246,10 @@ export class AppsScriptBridgeRepository extends MemoryRepository {
       requireProjectAdmin: Boolean(cfg.requireProjectAdmin),
       spreadsheetUrl: String(cfg.spreadsheetUrl || '') || undefined,
       rootDriveFolderUrl: String(cfg.rootDriveFolderUrl || '') || undefined,
+      workspaceSpreadsheetId: String(cfg.workspaceSpreadsheetId || '').trim() || undefined,
+      workspaceSpreadsheetName: String(cfg.workspaceSpreadsheetName || '').trim() || undefined,
+      workspaceDriveFolderId: String(cfg.workspaceDriveFolderId || '').trim() || undefined,
+      workspaceDriveFolderName: String(cfg.workspaceDriveFolderName || '').trim() || undefined,
       emailDesign: {
         layoutStyle,
         headerColor: sanitizeHexColor(ed.headerColor, '#174422'),
@@ -289,9 +293,6 @@ export class AppsScriptBridgeRepository extends MemoryRepository {
   override async findUserByEmail(email: string): Promise<UserRecord | null> {
     const clean = email.trim().toLowerCase();
     if (!clean) return null;
-
-    const cached = this.userCache.get(clean);
-    if (cached && cached.expiresAt > Date.now()) return cached.user;
 
     const raw = await this.lookupBridgeUser(clean);
     const user = raw ? this.mapBridgeUser(raw) : null;

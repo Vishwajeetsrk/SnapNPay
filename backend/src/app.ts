@@ -711,6 +711,18 @@ export function createAppServer(
       if (method === 'POST' && path === '/api/admin/email-templates') {
         requireRole(user, ['ADMIN']);
         const body = await readJsonBody(req);
+        const templateKey = String(body.templateKey || '').trim().toUpperCase();
+        if (!templateKey) throw new ValidationError('templateKey is required.');
+        if (!String(body.subjectTemplate || '').trim()) throw new ValidationError('Subject template is required.');
+        if (!String(body.bodyTemplate || '').trim()) throw new ValidationError('Body template is required.');
+        const recipientsRule = String(body.recipientsRule || 'EMPLOYEE').trim().toUpperCase();
+        const allowedRecipientRules = ['EMPLOYEE', 'ADMIN', 'FINANCE', 'MANAGER', 'VIEWER', 'FAILURE'];
+        const recipients = recipientsRule.split(',').map((item) => item.trim()).filter(Boolean);
+        if (!recipients.length || recipients.some((item) => !allowedRecipientRules.includes(item))) {
+          throw new ValidationError('Recipients rule contains an unsupported recipient.');
+        }
+        body.templateKey = templateKey;
+        body.recipientsRule = recipients.join(',');
         const bridgeCapable = repo as unknown as {
           saveEmailTemplate?: (email: string, template: Record<string, unknown>) => Promise<Record<string, unknown>>;
         };

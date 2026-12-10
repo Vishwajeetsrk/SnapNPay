@@ -193,7 +193,7 @@ export function App() {
     );
   }
 
-  const isPrivileged = user.role === 'ADMIN' || user.role === 'FINANCE' || user.role === 'MANAGER';
+  const isPrivileged = user.role === 'ADMIN';
 
   return (
     <CorbelNavShell
@@ -202,6 +202,7 @@ export function App() {
       tab={tab}
       onSelectTab={setTab}
       isPrivileged={isPrivileged}
+      onSignOut={() => void handleSignOut()}
     >
       {tab === 'HOME' ? (
         <EmployeeDashboard user={user} branding={branding} onNavigate={(t) => setTab(t as NavTabId)} />

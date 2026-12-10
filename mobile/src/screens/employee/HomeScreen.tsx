@@ -10,6 +10,19 @@ import { Card, PrimaryButton, ProfileBadge, SkeletonCard, StatusBadge } from '..
 import { DEFAULT_MOBILE_THEME as T } from '../../constants/theme';
 import type { EmployeeTabParamList, MainStackParamList } from '../../navigation/types';
 import { loadOfflineQueue, flushOfflineQueue, readLocalFileSafe } from './syncHelpers';
+import { cacheDashboardData, loadCachedDashboardData } from '../../services/offlineQueue';
+import type { MobileExpenseRecord } from '../../types/models';
+
+type CachedDashboardSummary = {
+  totalCount: number;
+  totalAmount: number;
+  syncedCount: number;
+  pendingCount: number;
+  mismatchCount: number;
+  failedCount: number;
+  unreadNotifications: number;
+  recentRecords: MobileExpenseRecord[];
+};
 
 export function HomeScreen() {
   const tabNav = useNavigation<BottomTabNavigationProp<EmployeeTabParamList>>();
@@ -22,6 +35,8 @@ export function HomeScreen() {
 
   const [queuedCount, setQueuedCount] = useState(0);
   const [syncingQueue, setSyncingQueue] = useState(false);
+  const [retrying, setRetrying] = useState(false);
+  const [cachedSummary, setCachedSummary] = useState<CachedDashboardSummary | null>(null);
 
   async function refreshQueueCount() {
     const q = await loadOfflineQueue();
@@ -31,6 +46,30 @@ export function HomeScreen() {
   useEffect(() => {
     void refreshQueueCount();
   }, [dash.data]);
+
+  useEffect(() => {
+    void loadCachedDashboardData<CachedDashboardSummary>().then((cached) => {
+      if (cached) setCachedSummary(cached);
+    });
+  }, []);
+
+  useEffect(() => {
+    if (dash.data?.summary) {
+      setCachedSummary(dash.data.summary);
+      void cacheDashboardData(dash.data.summary);
+    }
+  }, [dash.data]);
+
+  async function retrySync() {
+    if (retrying) return;
+    setRetrying(true);
+    try {
+      await Promise.all([boot.refetch(), dash.refetch(), reports.refetch()]);
+      await refreshQueueCount();
+    } finally {
+      setRetrying(false);
+    }
+  }
 
   async function handleFlushQueue() {
     if (syncingQueue) return;
@@ -57,7 +96,7 @@ export function HomeScreen() {
     }
   }
 
-  const sum = dash.data?.summary;
+  const sum = dash.data?.summary || cachedSummary;
   const user = boot.data?.user;
   const sym = boot.data?.branding.currencySymbol || '₹';
   const totalCount = sum?.totalCount ?? 0;
@@ -102,17 +141,35 @@ export function HomeScreen() {
         />
       }
     >
-      {boot.isError || dash.isError ? (
-        <Card title="Connection Issue">
+      {boot.isError ? (
+        <Card title="Workspace unavailable">
           <Text style={styles.meta}>
-            {(boot.error as Error)?.message || (dash.error as Error)?.message || 'Unable to sync latest data.'}
+            {boot.error instanceof Error ? boot.error.message : 'Your profile could not be verified.'}
           </Text>
           <View style={{ marginTop: 10 }}>
             <PrimaryButton
-              label="Retry Sync"
+              label={retrying ? 'Retrying…' : 'Retry Sync'}
               iconName="refresh-outline"
               variant="secondary"
-              onPress={() => void Promise.all([boot.refetch(), dash.refetch(), reports.refetch()])}
+              loading={retrying}
+              onPress={() => void retrySync()}
+            />
+          </View>
+        </Card>
+      ) : dash.isError && !dash.data ? (
+        <Card title={cachedSummary ? 'Showing saved dashboard data' : 'Dashboard temporarily unavailable'}>
+          <Text style={styles.meta}>
+            {cachedSummary
+              ? 'The latest dashboard could not be reached. Counts below are cached and may be stale.'
+              : 'Authenticated successfully, but live dashboard data is unavailable. No zero values are being shown as current.'}
+          </Text>
+          <View style={{ marginTop: 10 }}>
+            <PrimaryButton
+              label={retrying ? 'Retrying…' : 'Retry Sync'}
+              iconName="refresh-outline"
+              variant="secondary"
+              loading={retrying}
+              onPress={() => void retrySync()}
             />
           </View>
         </Card>
@@ -130,19 +187,19 @@ export function HomeScreen() {
 
           <View style={styles.kpiGrid}>
             <View style={styles.kpiBox}>
-              <Text style={styles.kpiNum}>{totalCount}</Text>
+              <Text style={styles.kpiNum}>{sum ? totalCount : '—'}</Text>
               <Text style={styles.kpiLbl}>Submitted</Text>
             </View>
             <View style={styles.kpiBox}>
-              <Text style={styles.kpiNum}>{sum?.pendingCount ?? 0}</Text>
+              <Text style={styles.kpiNum}>{sum ? sum.pendingCount : '—'}</Text>
               <Text style={styles.kpiLbl}>Pending</Text>
             </View>
             <View style={styles.kpiBox}>
-              <Text style={[styles.kpiNum, { color: T.success }]}>{sum?.syncedCount ?? 0}</Text>
+              <Text style={[styles.kpiNum, { color: T.success }]}>{sum ? sum.syncedCount : '—'}</Text>
               <Text style={styles.kpiLbl}>Matched</Text>
             </View>
             <View style={styles.kpiBox}>
-              <Text style={[styles.kpiNum, { color: '#EA580C' }]}>{sum?.mismatchCount ?? 0}</Text>
+              <Text style={[styles.kpiNum, { color: '#EA580C' }]}>{sum ? sum.mismatchCount : '—'}</Text>
               <Text style={styles.kpiLbl}>Mismatch</Text>
             </View>
           </View>
@@ -200,7 +257,9 @@ export function HomeScreen() {
       </Card>
 
       <Card title="Status Distribution">
-        {totalCount === 0 ? (
+        {!sum ? (
+          <Text style={styles.meta}>Live status unavailable. Retry sync to refresh server-confirmed counts.</Text>
+        ) : totalCount === 0 ? (
           <Text style={styles.meta}>Submit your first expense to see status metrics.</Text>
         ) : (
           <View style={{ gap: 10 }}>
@@ -222,7 +281,9 @@ export function HomeScreen() {
       </Card>
 
       <Card title={`Category Breakdown (${sym}${(sum?.totalAmount ?? 0).toFixed(0)} Total)`}>
-        {categoryBars.length === 0 ? (
+        {!sum ? (
+          <Text style={styles.meta}>Live category totals unavailable.</Text>
+        ) : categoryBars.length === 0 ? (
           <Text style={styles.meta}>No categorized expenses recorded yet.</Text>
         ) : (
           <View style={{ gap: 10 }}>
@@ -245,7 +306,9 @@ export function HomeScreen() {
       </Card>
 
       <Card title="Recent Submissions">
-        {(sum?.recentRecords || []).map((r) => (
+        {!sum ? (
+          <Text style={styles.meta}>Live recent submissions unavailable.</Text>
+        ) : (sum.recentRecords || []).map((r) => (
           <Pressable
             key={r.reimbursementId}
             onPress={() => stackNav.navigate('SubmissionDetail', { id: r.reimbursementId })}
@@ -261,7 +324,7 @@ export function HomeScreen() {
             <StatusBadge status={r.status} />
           </Pressable>
         ))}
-        {!sum?.recentRecords?.length ? <Text style={styles.meta}>No submissions yet.</Text> : null}
+        {sum && !sum.recentRecords?.length ? <Text style={styles.meta}>No submissions yet.</Text> : null}
       </Card>
     </ScrollView>
   );
@@ -269,22 +332,25 @@ export function HomeScreen() {
 
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: T.warmSurface },
-  content: { padding: 16, paddingBottom: 32 },
+  content: { padding: 16, paddingBottom: 104 },
   topRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
   welcome: { fontSize: 19, fontWeight: '800', color: T.deepGreen },
   meta: { fontSize: 13, color: T.muted, marginTop: 2 },
-  kpiGrid: { flexDirection: 'row', gap: 8, marginTop: 14 },
+  kpiGrid: { flexDirection: 'row', gap: 6, marginTop: 14 },
   kpiBox: {
     flex: 1,
     backgroundColor: T.warmSurface,
     borderRadius: 12,
     borderWidth: 1,
     borderColor: T.border,
-    padding: 10,
+    paddingVertical: 10,
+    minWidth: 0,
+    paddingHorizontal: 5,
     alignItems: 'center',
+    justifyContent: 'center',
   },
   kpiNum: { fontSize: 18, fontWeight: '800', color: T.primary },
-  kpiLbl: { fontSize: 11, fontWeight: '600', color: T.muted, marginTop: 2 },
+  kpiLbl: { fontSize: 11.5, lineHeight: 15, fontWeight: '700', color: T.muted, marginTop: 3, textAlign: 'center', flexWrap: 'wrap' },
   queueText: { fontSize: 13.5, fontWeight: '600', color: T.warning },
   barHead: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 4 },
   barLabel: { fontSize: 13, fontWeight: '600', color: T.deepGreen },

@@ -133,8 +133,8 @@ function SearchableDropdownField({
       )}
 
       <Modal visible={open} animationType="slide" transparent onRequestClose={() => setOpen(false)}>
-        <View style={styles.modalBackdrop}>
-          <View style={styles.modalCard}>
+        <Pressable style={styles.modalBackdrop} onPress={() => setOpen(false)}>
+          <Pressable style={styles.modalCard} onPress={(e) => e.stopPropagation()}>
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle}>Select {label}</Text>
               <Pressable onPress={() => setOpen(false)} style={styles.smallBtn}>
@@ -150,7 +150,9 @@ function SearchableDropdownField({
             <FlatList
               data={filtered}
               keyExtractor={(item) => item.value}
-              style={{ maxHeight: 340 }}
+              keyboardShouldPersistTaps="handled"
+              nestedScrollEnabled
+              style={{ maxHeight: 360 }}
               renderItem={({ item }) => {
                 const selected = value === item.value;
                 return (
@@ -170,8 +172,8 @@ function SearchableDropdownField({
                 );
               }}
             />
-          </View>
-        </View>
+          </Pressable>
+        </Pressable>
       </Modal>
     </View>
   );

@@ -3,7 +3,7 @@ import { Alert, Image, Linking, Modal, Pressable, ScrollView, StyleSheet, Text, 
 import ImagePicker from 'react-native-image-crop-picker';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigation } from '@react-navigation/native';
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from 'react-native-vector-icons/Ionicons';
 import { mobileApi } from '../../api/client';
 import { mobileExtendedApi } from '../../api/extendedClient';
 import { Card, PrimaryButton, ProfileBadge } from '../../components/UiComponents';

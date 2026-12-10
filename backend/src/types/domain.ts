@@ -174,5 +174,9 @@ export interface OrganizationBranding {
   requireProjectAdmin?: boolean;
   spreadsheetUrl?: string;
   rootDriveFolderUrl?: string;
+  workspaceSpreadsheetId?: string;
+  workspaceSpreadsheetName?: string;
+  workspaceDriveFolderId?: string;
+  workspaceDriveFolderName?: string;
   emailDesign?: EmailDesignConfig;
 }

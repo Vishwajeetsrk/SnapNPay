@@ -49,6 +49,15 @@ export function validateProductionEnv(env: BackendEnv): void {
   if (isPlaceholderValue(env.googleClientId)) {
     errors.push('GOOGLE_CLIENT_ID must be configured in PRODUCTION.');
   }
+  if (isPlaceholderValue(env.firebaseProjectId)) {
+    errors.push('FIREBASE_PROJECT_ID must be configured in PRODUCTION.');
+  }
+  if (isPlaceholderValue(env.firebaseClientEmail)) {
+    errors.push('FIREBASE_CLIENT_EMAIL must be configured in PRODUCTION to prevent certificate-only Firebase fallback.');
+  }
+  if (isPlaceholderValue(env.firebasePrivateKey)) {
+    errors.push('FIREBASE_PRIVATE_KEY must be configured in PRODUCTION to allow revoked-account checks.');
+  }
   if (!env.allowedDomains.length || env.allowedDomains.includes('example.org')) {
     errors.push('ALLOWED_DOMAINS must specify your real organization domain(s), not example.org, in PRODUCTION.');
   }

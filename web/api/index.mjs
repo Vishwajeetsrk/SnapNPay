@@ -18,6 +18,15 @@ function validateProductionEnv(env) {
   if (isPlaceholderValue(env.googleClientId)) {
     errors.push("GOOGLE_CLIENT_ID must be configured in PRODUCTION.");
   }
+  if (isPlaceholderValue(env.firebaseProjectId)) {
+    errors.push("FIREBASE_PROJECT_ID must be configured in PRODUCTION.");
+  }
+  if (isPlaceholderValue(env.firebaseClientEmail)) {
+    errors.push("FIREBASE_CLIENT_EMAIL must be configured in PRODUCTION to prevent certificate-only Firebase fallback.");
+  }
+  if (isPlaceholderValue(env.firebasePrivateKey)) {
+    errors.push("FIREBASE_PRIVATE_KEY must be configured in PRODUCTION to allow revoked-account checks.");
+  }
   if (!env.allowedDomains.length || env.allowedDomains.includes("example.org")) {
     errors.push("ALLOWED_DOMAINS must specify your real organization domain(s), not example.org, in PRODUCTION.");
   }
@@ -981,7 +990,8 @@ var AppsScriptBridgeRepository = class extends MemoryRepository {
     const ts = Date.now();
     const nonce = crypto3.randomUUID();
     const cleanActor = actorEmail.trim().toLowerCase();
-    const canonical = `${ts}:${nonce}:${action}:${JSON.stringify(payload || {})}:${cleanActor}`;
+    const payloadString = JSON.stringify(payload || {});
+    const canonical = `${ts}:${nonce}:${action}:${payloadString}:${cleanActor}`;
     const sig = hmacSignature(canonical, this.sharedSecret);
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 35e3);
@@ -989,7 +999,7 @@ var AppsScriptBridgeRepository = class extends MemoryRepository {
       const res = await fetch(this.bridgeUrl, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action, payload, actorEmail: cleanActor, ts, nonce, sig }),
+        body: JSON.stringify({ action, payloadString, actorEmail: cleanActor, ts, nonce, sig }),
         signal: controller.signal
       });
       if (!res.ok) {
@@ -1126,6 +1136,10 @@ var AppsScriptBridgeRepository = class extends MemoryRepository {
       requireProjectAdmin: Boolean(cfg.requireProjectAdmin),
       spreadsheetUrl: String(cfg.spreadsheetUrl || "") || void 0,
       rootDriveFolderUrl: String(cfg.rootDriveFolderUrl || "") || void 0,
+      workspaceSpreadsheetId: String(cfg.workspaceSpreadsheetId || "").trim() || void 0,
+      workspaceSpreadsheetName: String(cfg.workspaceSpreadsheetName || "").trim() || void 0,
+      workspaceDriveFolderId: String(cfg.workspaceDriveFolderId || "").trim() || void 0,
+      workspaceDriveFolderName: String(cfg.workspaceDriveFolderName || "").trim() || void 0,
       emailDesign: {
         layoutStyle,
         headerColor: sanitizeHexColor(ed.headerColor, "#174422"),
@@ -1166,8 +1180,6 @@ var AppsScriptBridgeRepository = class extends MemoryRepository {
   async findUserByEmail(email) {
     const clean = email.trim().toLowerCase();
     if (!clean) return null;
-    const cached = this.userCache.get(clean);
-    if (cached && cached.expiresAt > Date.now()) return cached.user;
     const raw = await this.lookupBridgeUser(clean);
     const user = raw ? this.mapBridgeUser(raw) : null;
     this.userCache.set(clean, { user, expiresAt: Date.now() + USER_CACHE_TTL_MS });
@@ -2840,6 +2852,18 @@ function createAppServer(env, repo, googleTokenVerifier, firebaseTokenVerifier) 
       if (method === "POST" && path === "/api/admin/email-templates") {
         requireRole(user, ["ADMIN"]);
         const body = await readJsonBody(req);
+        const templateKey = String(body.templateKey || "").trim().toUpperCase();
+        if (!templateKey) throw new ValidationError("templateKey is required.");
+        if (!String(body.subjectTemplate || "").trim()) throw new ValidationError("Subject template is required.");
+        if (!String(body.bodyTemplate || "").trim()) throw new ValidationError("Body template is required.");
+        const recipientsRule = String(body.recipientsRule || "EMPLOYEE").trim().toUpperCase();
+        const allowedRecipientRules = ["EMPLOYEE", "ADMIN", "FINANCE", "MANAGER", "VIEWER", "FAILURE"];
+        const recipients = recipientsRule.split(",").map((item) => item.trim()).filter(Boolean);
+        if (!recipients.length || recipients.some((item) => !allowedRecipientRules.includes(item))) {
+          throw new ValidationError("Recipients rule contains an unsupported recipient.");
+        }
+        body.templateKey = templateKey;
+        body.recipientsRule = recipients.join(",");
         const bridgeCapable = repo;
         if (typeof bridgeCapable.saveEmailTemplate === "function") {
           const template = await bridgeCapable.saveEmailTemplate(user.email, body);

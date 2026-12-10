@@ -432,6 +432,20 @@ function doPost(e) {
           if (patch.requireProjectAdmin !== undefined) cfgUpdates.REQUIRE_PROJECT_ADMIN = patch.requireProjectAdmin ? 'TRUE' : 'FALSE';
           if (Object.keys(cfgUpdates).length) upsertKeyValueSheet_(cfgSheet, cfgUpdates, function() { return { UpdatedAt: nowIso_(), UpdatedBy: actor.email }; });
         }
+        if (typeof setConfigProperty_ === 'function') {
+          if (patch.workspaceSpreadsheetId !== undefined) {
+            setConfigProperty_(CONFIG_KEYS.SPREADSHEET_ID, String(patch.workspaceSpreadsheetId || '').trim());
+          }
+          if (patch.workspaceSpreadsheetName !== undefined) {
+            setConfigProperty_(CONFIG_KEYS.WORKSPACE_SPREADSHEET_NAME, String(patch.workspaceSpreadsheetName || '').trim());
+          }
+          if (patch.workspaceDriveFolderId !== undefined) {
+            setConfigProperty_(CONFIG_KEYS.ROOT_DRIVE_FOLDER_ID, String(patch.workspaceDriveFolderId || '').trim());
+          }
+          if (patch.workspaceDriveFolderName !== undefined) {
+            setConfigProperty_(CONFIG_KEYS.WORKSPACE_DRIVE_FOLDER_NAME, String(patch.workspaceDriveFolderName || '').trim());
+          }
+        }
         const intSheet = ss.getSheetByName(SHEETS.INTEGRATIONS);
         const ed = (patch && typeof patch.emailDesign === 'object' && patch.emailDesign) ? patch.emailDesign : patch;
         if (intSheet && ed && typeof ed === 'object') {

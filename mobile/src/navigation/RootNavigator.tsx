@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, AppState, Text, View } from 'react-native';
+import { ActivityIndicator, AppState, Pressable, Text, View } from 'react-native';
 import { NavigationContainer } from '@react-navigation/native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import Ionicons from 'react-native-vector-icons/Ionicons';
@@ -72,22 +73,24 @@ function EmployeeTabs({
   user?: MobileUser;
   onSignedOut: () => Promise<void>;
 }) {
+  const insets = useSafeAreaInsets();
   return (
     <TabNav.Navigator
       screenOptions={({ navigation }) => ({
         tabBarActiveTintColor: '#FFFFFF',
         tabBarInactiveTintColor: 'rgba(255,255,255,0.74)',
         tabBarActiveBackgroundColor: T.primary,
-        tabBarItemStyle: { borderRadius: 999, margin: 4 },
+        tabBarItemStyle: { borderRadius: 999, margin: 2, paddingVertical: 2 },
+        tabBarLabelStyle: { fontSize: 10.5, fontWeight: '700', marginBottom: 1 },
         tabBarStyle: {
           backgroundColor: T.deepGreen,
           borderTopWidth: 0,
-          marginHorizontal: 10,
-          marginBottom: 8,
+          marginHorizontal: 12,
+          marginBottom: 10,
           borderRadius: 999,
-          height: 60,
-          paddingBottom: 4,
-          paddingHorizontal: 6,
+          height: 64 + Math.max(insets.bottom, 8),
+          paddingBottom: Math.max(insets.bottom, 8),
+          paddingHorizontal: 4,
           elevation: 6,
         },
         headerStyle: { backgroundColor: T.warmSurface },
@@ -119,7 +122,7 @@ function EmployeeTabs({
           title: 'Home',
           headerTitle: () => <BrandHeaderTitle title="SnapNPay" />,
           tabBarIcon: ({ color, size, focused }) => (
-            <Ionicons name={focused ? 'home' : 'home-outline'} size={size} color={color} />
+            <Ionicons name={focused ? 'home' : 'home-outline'} size={size - 2} color={color} />
           ),
         }}
       />
@@ -127,9 +130,9 @@ function EmployeeTabs({
         name="NewExpense"
         component={NewExpenseScreen}
         options={{
-          title: 'New Expense',
+          title: 'New',
           tabBarIcon: ({ color, size, focused }) => (
-            <Ionicons name={focused ? 'add-circle' : 'add-circle-outline'} size={size} color={color} />
+            <Ionicons name={focused ? 'add-circle' : 'add-circle-outline'} size={size - 2} color={color} />
           ),
         }}
       />
@@ -139,7 +142,7 @@ function EmployeeTabs({
         options={{
           title: 'Submissions',
           tabBarIcon: ({ color, size, focused }) => (
-            <Ionicons name={focused ? 'receipt' : 'receipt-outline'} size={size} color={color} />
+            <Ionicons name={focused ? 'receipt' : 'receipt-outline'} size={size - 2} color={color} />
           ),
         }}
       />
@@ -170,7 +173,6 @@ function EmployeeTabs({
         name="Profile"
         options={{
           tabBarButton: () => null,
-          title: 'Profile',
           title: 'Profile',
           tabBarIcon: ({ color, size, focused }) => (
             <Ionicons name={focused ? 'person' : 'person-outline'} size={size} color={color} />
@@ -417,7 +419,7 @@ export function RootNavigator() {
   }
 
   const role = bootQuery.data?.user.role;
-  const isAdminOrFinance = role === 'ADMIN' || role === 'FINANCE' || role === 'MANAGER';
+  const isAdminOnly = role === 'ADMIN';
 
   return (
     <NavigationContainer>
@@ -468,14 +470,14 @@ export function RootNavigator() {
           <MainStackNav.Screen name="EmployeeTabs" options={{ headerShown: false }}>
             {() => (
               <EmployeeTabs
-                isAdminOrFinance={isAdminOrFinance}
+                isAdminOrFinance={isAdminOnly}
                 user={bootQuery.data?.user}
                 onSignedOut={handleSignOut}
               />
             )}
           </MainStackNav.Screen>
           <MainStackNav.Screen name="SubmissionDetail" component={SubmissionDetailScreen} options={{ title: 'Expense Details' }} />
-          {isAdminOrFinance ? (
+          {isAdminOnly ? (
             <>
               <MainStackNav.Screen name="AdminDashboard" component={AdminDashboardScreen} options={{ title: 'Admin Console' }} />
               <MainStackNav.Screen name="AdminUsers" component={AdminUsersScreen} options={{ title: 'Manage Users' }} />

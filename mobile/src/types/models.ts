@@ -57,6 +57,10 @@ export interface MobileBranding {
   requireProjectAdmin?: boolean;
   spreadsheetUrl?: string;
   rootDriveFolderUrl?: string;
+  workspaceSpreadsheetId?: string;
+  workspaceSpreadsheetName?: string;
+  workspaceDriveFolderId?: string;
+  workspaceDriveFolderName?: string;
   emailDesign?: MobileEmailDesign;
 }
 

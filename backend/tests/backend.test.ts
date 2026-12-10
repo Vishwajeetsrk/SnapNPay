@@ -259,6 +259,9 @@ test('Backend Env: PRODUCTION fails closed on missing or placeholder credentials
     'DB_DRIVER',
     'APPS_SCRIPT_BRIDGE_URL',
     'BRIDGE_SERVICE_ACTOR_EMAIL',
+    'FIREBASE_PROJECT_ID',
+    'FIREBASE_CLIENT_EMAIL',
+    'FIREBASE_PRIVATE_KEY',
   ] as const;
   const saved = Object.fromEntries(keys.map((k) => [k, process.env[k]]));
   t.after(() => {
@@ -284,6 +287,9 @@ test('Backend Env: PRODUCTION fails closed on missing or placeholder credentials
   process.env.ALLOWED_DOMAINS = 'godreams.org';
   process.env.APPS_SCRIPT_BRIDGE_URL = 'https://script.google.com/macros/s/AKfycbRealDeployment/exec';
   process.env.BRIDGE_SERVICE_ACTOR_EMAIL = 'admin@godreams.org';
+  process.env.FIREBASE_PROJECT_ID = 'snapnpay-production';
+  process.env.FIREBASE_CLIENT_EMAIL = 'firebase-adminsdk@snapnpay-production.iam.gserviceaccount.com';
+  process.env.FIREBASE_PRIVATE_KEY = '-----BEGIN PRIVATE KEY-----\\nTEST_PRIVATE_KEY\\n-----END PRIVATE KEY-----';
 
   const prodEnv = loadEnv();
   assert.equal(prodEnv.environment, 'PRODUCTION');

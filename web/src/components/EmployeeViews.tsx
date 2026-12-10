@@ -173,10 +173,12 @@ export function EmployeeDashboard({
   );
   const [loading, setLoading] = useState(!cachedSummary);
   const [syncingNote, setSyncingNote] = useState(false);
+  const [dashboardError, setDashboardError] = useState('');
 
   async function load() {
     if (!summary) setLoading(true);
     setSyncingNote(true);
+    setDashboardError('');
     try {
       const d = await webApi.getDashboard();
       const dashSummary = d.summary as DashboardSummary;
@@ -191,6 +193,8 @@ export function EmployeeDashboard({
         setByCategory(combined.byCategory || {});
         writeWebCache(`dash_${user.email}`, combined);
       }
+    } catch (error) {
+      setDashboardError(error instanceof Error ? error.message : 'Unable to load live dashboard metrics.');
     } finally {
       setLoading(false);
       setSyncingNote(false);
@@ -212,8 +216,8 @@ export function EmployeeDashboard({
           <div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
               <h2 className="font-display">Welcome back, {user.name.split(' ')[0]}</h2>
-              <span className="badge badge-ok">
-                <Sheet size={12} /> Connected
+              <span className={`badge ${dashboardError ? (cachedSummary ? 'badge-warn' : 'badge-err') : 'badge-ok'}`}>
+                <Sheet size={12} /> {dashboardError ? (cachedSummary ? 'Cached / Stale' : 'Backend unavailable') : 'Connected'}
               </span>
               {syncingNote && summary ? (
                 <span className="badge badge-muted">
@@ -250,29 +254,36 @@ export function EmployeeDashboard({
 
       {loading && !summary ? (
         <div className="card">Loading live dashboard metrics…</div>
+      ) : dashboardError && !summary ? (
+        <div className="card">
+          <div className="card-title">Dashboard unavailable</div>
+          <div className="muted" style={{ marginBottom: 12 }}>{dashboardError}</div>
+          <button type="button" className="btn btn-secondary" onClick={() => void load()}>
+            Retry sync
+          </button>
+        </div>
       ) : (
         <>
           <div className="grid-kpis" style={{ marginBottom: 16 }}>
             <div className="kpi-tile">
-              <div className="kpi-val">{summary?.totalCount ?? 0}</div>
+              <div className="kpi-val">{summary ? summary.totalCount : '—'}</div>
               <div className="kpi-lbl">Submitted</div>
             </div>
             <div className="kpi-tile">
-              <div className="kpi-val" style={{ color: 'var(--warning)' }}>{summary?.pendingCount ?? 0}</div>
+              <div className="kpi-val" style={{ color: 'var(--warning)' }}>{summary ? summary.pendingCount : '—'}</div>
               <div className="kpi-lbl">Pending OCR</div>
             </div>
             <div className="kpi-tile">
-              <div className="kpi-val" style={{ color: 'var(--success)' }}>{summary?.syncedCount ?? 0}</div>
+              <div className="kpi-val" style={{ color: 'var(--success)' }}>{summary ? summary.syncedCount : '—'}</div>
               <div className="kpi-lbl">Synced to Sheet</div>
             </div>
             <div className="kpi-tile">
-              <div className="kpi-val" style={{ color: '#EA580C' }}>{summary?.mismatchCount ?? 0}</div>
+              <div className="kpi-val" style={{ color: '#EA580C' }}>{summary ? summary.mismatchCount : '—'}</div>
               <div className="kpi-lbl">Needs Explanation</div>
             </div>
             <div className="kpi-tile">
               <div className="kpi-val">
-                {sym}
-                {(summary?.totalAmount ?? 0).toFixed(0)}
+                {summary ? `${sym}${summary.totalAmount.toFixed(0)}` : '—'}
               </div>
               <div className="kpi-lbl">Total Claimed</div>
             </div>

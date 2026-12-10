@@ -18,8 +18,6 @@ import {
   ShieldCheck,
   User,
 } from 'lucide-react';
-import { MagnificationDock } from './ui/magnification-dock';
-import { setWebToken } from '../api';
 import type { WebBrandingFull, WebUserFull } from '../extendedApi';
 import { GuardiansUmbrellaSvg } from './BrandMark';
 
@@ -197,6 +195,7 @@ export function CorbelNavShell({
   tab,
   onSelectTab,
   isPrivileged,
+  onSignOut,
   children,
 }: {
   user: WebUserFull;
@@ -204,9 +203,11 @@ export function CorbelNavShell({
   tab: NavTabId;
   onSelectTab: (next: NavTabId) => void;
   isPrivileged: boolean;
+  onSignOut: () => void;
   children: ReactNode;
 }) {
   const [sheetOpenNote] = useState(false);
+  const [profileOpen, setProfileOpen] = useState(false);
 
   const navItems: PillItem[] = [
     { id: 'HOME', label: 'Home', icon: <Home size={15} /> },
@@ -241,56 +242,7 @@ export function CorbelNavShell({
           <i className="cb-blob-2" />
         </div>
 
-        {/* Left vertical floating dock (Desktop >= 1024px) & Bottom floating dock (Mobile < 1024px) */}
-        <aside className="cb-dock-wrap" aria-label="Quick Dock Navigation">
-          <nav className="cb-dock">
-            {dockItems.map((d) => {
-              const active = tab === d.id;
-              return (
-                <button
-                  key={d.id}
-                  type="button"
-                  onClick={() => onSelectTab(d.id)}
-                  aria-label={d.label}
-                  aria-current={active ? 'page' : undefined}
-                  className={`cb-dock-btn ${active ? 'active' : ''}`}
-                >
-                  {d.icon}
-                  <span className="cb-dock-tooltip">{d.label}</span>
-                </button>
-              );
-            })}
-            {(user.sheetUrl || branding.spreadsheetUrl) ? (
-              <>
-                <span className="cb-dock-sep" aria-hidden="true" />
-                <a
-                  href={user.sheetUrl || branding.spreadsheetUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                  aria-label="Open Google Sheet"
-                  className="cb-dock-btn cb-dock-desktop-only"
-                >
-                  <Sheet size={17} />
-                  <span className="cb-dock-tooltip">Google Sheet ↗</span>
-                </a>
-              </>
-            ) : null}
-            {(user.driveFolderUrl || branding.rootDriveFolderUrl) && !sheetOpenNote ? (
-              <a
-                href={user.driveFolderUrl || branding.rootDriveFolderUrl}
-                target="_blank"
-                rel="noreferrer"
-                aria-label="Open Google Drive"
-                className="cb-dock-btn cb-dock-desktop-only"
-              >
-                <FolderOpen size={17} />
-                <span className="cb-dock-tooltip">Drive Folder ↗</span>
-              </a>
-            ) : null}
-          </nav>
-        </aside>
-
-        {/* Glass Topbar with Brand, Sliding Corbel Pill Nav & Clickable Top Profile Avatar */}
+        {/* Glass Topbar with Brand, Magnification Dock & Profile Dropdown */}
         <header className="topbar cb-topbar">
           <div className="topbar-inner">
             <button
@@ -308,19 +260,7 @@ export function CorbelNavShell({
               </div>
             </button>
 
-            <div className="cb-desktop-pills" style={{ display: 'flex', flex: 1, justifyContent: 'center' }}>
-              <MagnificationDock
-                items={navItems.map(item => ({
-                  icon: item.icon,
-                  label: item.label,
-                  isActive: item.id === tab,
-                  onClick: () => onSelectTab(item.id)
-                }))}
-                panelHeight={58}
-                baseItemSize={40}
-                magnification={52}
-              />
-            </div>
+            <div className="cb-desktop-pills" aria-hidden="true" />
 
             <div className="cb-top-right">
               {branding.spreadsheetUrl ? (
@@ -340,18 +280,20 @@ export function CorbelNavShell({
                   type="button"
                   className={`cb-profile-pill ${tab === 'PROFILE' ? 'active' : ''}`}
                   title="Profile Menu"
+                  aria-expanded={profileOpen}
+                  onClick={() => setProfileOpen((open) => !open)}
                 >
                   <UserAvatarBubble user={user} size={30} />
-                  <span className="cb-profile-meta" style={{ display: 'none' }}>
+                  <span className="cb-profile-meta">
                     <strong>{user.name.split(' ')[0]}</strong>
                     <small>{user.role}</small>
                   </span>
                 </button>
-                <div className="cb-profile-dropdown-menu">
-                  <button onClick={() => onSelectTab('PROFILE')} className="cb-dropdown-item">
-                    Settings (Show all profile)
+                <div className={`cb-profile-dropdown-menu ${profileOpen ? 'open' : ''}`}>
+                  <button onClick={() => { setProfileOpen(false); onSelectTab('PROFILE'); }} className="cb-dropdown-item">
+                    Profile & Account
                   </button>
-                  <button onClick={() => { setWebToken(null); window.location.reload(); }} className="cb-dropdown-item text-danger">
+                  <button onClick={() => { setProfileOpen(false); onSignOut(); }} className="cb-dropdown-item text-danger">
                     Sign out
                   </button>
                 </div>
@@ -359,6 +301,22 @@ export function CorbelNavShell({
             </div>
           </div>
         </header>
+
+        <aside className="cb-sidebar" aria-label="Primary sidebar navigation">
+          {dockItems.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              className={`cb-sidebar-btn ${tab === item.id ? 'active' : ''}`}
+              onClick={() => onSelectTab(item.id)}
+              aria-current={tab === item.id ? 'page' : undefined}
+              title={item.label}
+            >
+              <span className="cb-sidebar-icon">{item.icon}</span>
+              <span className="cb-sidebar-label">{item.label}</span>
+            </button>
+          ))}
+        </aside>
 
         <main className="page-wrap cb-main">
           <RisePageTitle title={titles[tab].title} subtitle={titles[tab].subtitle} />

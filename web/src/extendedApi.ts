@@ -31,6 +31,10 @@ export interface WebBrandingFull extends WebBranding {
   websiteUrl?: string;
   spreadsheetUrl?: string;
   rootDriveFolderUrl?: string;
+  workspaceSpreadsheetId?: string;
+  workspaceSpreadsheetName?: string;
+  workspaceDriveFolderId?: string;
+  workspaceDriveFolderName?: string;
   emailDesign?: WebEmailDesign;
 }
 

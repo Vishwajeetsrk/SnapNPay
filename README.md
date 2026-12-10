@@ -182,6 +182,75 @@ xcodebuild -workspace SnapNPay.xcworkspace -scheme SnapNPay -configuration Relea
 
 ---
 
+## Production Security Review
+
+SnapNPay uses server-side authorization and does not trust client role values.
+
+- `ADMIN` is the only role with access to the Admin Center in Web and Android navigation.
+- `FINANCE`, `MANAGER`, and `EMPLOYEE` roles receive only the screens and API operations authorized for their role.
+- `VIEWER` is read-only.
+- Protected API routes require a valid SnapNPay JWT or verified Firebase/Google identity.
+- Production startup fails closed when Firebase Admin, JWT, HMAC, domain allowlist, or required Apps Script configuration is missing.
+- Authorization-sensitive Apps Script user lookups are not reused from a stale role cache.
+- HMAC authentication remains mandatory for the Apps Script bridge.
+- Uploads are validated for size, MIME type, and binary magic bytes.
+- Google Drive files are kept private unless existing product configuration explicitly grants an alternate access model.
+- Google Sheet writes use locking and read-back verification.
+- Duplicate submissions use stable `clientRequestId` values.
+- Secrets are never returned to clients or included in mobile/web code.
+
+Before any production launch, live verification is still required for Firebase Admin revocation, Apps Script deployment/HMAC parity, Google Sheet and Drive permissions, Gemini quotas, and Vercel environment parity.
+
+---
+
+## Deep Repair Status
+
+| Area | Status |
+| :--- | :--- |
+| Mobile zero-counter fallback | Fixed |
+| Mobile/cache/connection distinction | Fixed |
+| Mobile safe-area bottom navigation | Fixed |
+| Mobile metric label wrapping | Fixed |
+| Desktop navigation centering/overlap | Fixed |
+| Desktop conventional sidebar | Fixed |
+| Profile/account control | Fixed |
+| Server-side email-template validation | Fixed |
+| Generated Vercel API bundle | Rebuilt |
+| Production Firebase credential requirement | Hardened |
+| Authorization-sensitive user role cache | Removed |
+| Admin UI visibility | Restricted to `ADMIN` |
+| Live Apps Script/Sheets/Drive/OCR validation | Blocked pending deployed credentials |
+| iOS real-device validation | Blocked without Apple build environment and device |
+
+Detailed improvement, upgrade, and PRD requirements are maintained in [`docs/PRODUCT_ROADMAP_PRD.md`](./docs/PRODUCT_ROADMAP_PRD.md).
+
+---
+
+## Deep Verification Matrix
+
+| Feature | Web | Android | iOS | Backend | Sheet/Drive |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| Login | PASS | PARTIAL | BLOCKED | PASS | N/A |
+| Google Login | PARTIAL | PARTIAL | BLOCKED | PARTIAL | N/A |
+| Profile | PASS | PASS | BLOCKED | PARTIAL | N/A |
+| Dashboard | PASS | PASS | BLOCKED | PASS | BLOCKED |
+| New Expense | PARTIAL | PARTIAL | BLOCKED | PARTIAL | BLOCKED |
+| Upload | PARTIAL | PARTIAL | BLOCKED | PASS | BLOCKED |
+| OCR | BLOCKED | BLOCKED | BLOCKED | BLOCKED | BLOCKED |
+| Autosave | PARTIAL | PARTIAL | BLOCKED | N/A | N/A |
+| Submission | PARTIAL | PARTIAL | BLOCKED | PASS | BLOCKED |
+| Alerts | PARTIAL | PARTIAL | BLOCKED | PARTIAL | N/A |
+| Admin Center | PARTIAL | PARTIAL | BLOCKED | PASS | BLOCKED |
+| User Management | PARTIAL | PARTIAL | BLOCKED | PASS | BLOCKED |
+| Organization Rules | PARTIAL | PARTIAL | BLOCKED | PASS | BLOCKED |
+| Branding | PARTIAL | PARTIAL | BLOCKED | PASS | BLOCKED |
+| Email Templates | PARTIAL | PARTIAL | BLOCKED | PASS | BLOCKED |
+| Logout | PASS | PASS | BLOCKED | PASS | N/A |
+
+**Final decision:** `NO-GO — NOT PRODUCTION READY` until live Workspace, OCR, deployment, and physical-device verification is completed.
+
+---
+
 ## Documentation Index
 
 - [`docs/ARCHITECTURE.md`](./docs/ARCHITECTURE.md) — Multi-platform system boundaries & trust model
@@ -194,6 +263,7 @@ xcodebuild -workspace SnapNPay.xcworkspace -scheme SnapNPay -configuration Relea
 - [`docs/MIGRATION_FROM_EXPO.md`](./docs/MIGRATION_FROM_EXPO.md) — Removed Expo packages vs Bare Native modules
 - [`docs/TROUBLESHOOTING.md`](./docs/TROUBLESHOOTING.md) — Android, OAuth SHA-1, & Bridge diagnostics
 - [`docs/PRODUCTION_CHECKLIST.md`](./docs/PRODUCTION_CHECKLIST.md) — Release verification sign-off checklist
+- [`docs/PRODUCT_ROADMAP_PRD.md`](./docs/PRODUCT_ROADMAP_PRD.md) — Product requirements, upgrade plan, security gates, and launch phases
 
 <div align="center">
   <img src="./assets/brand/guardians-logo.png" alt="Guardians of Dreams" width="42"><br>

@@ -13,6 +13,8 @@
 const CONFIG_KEYS = {
   SPREADSHEET_ID: 'SPREADSHEET_ID',
   ROOT_DRIVE_FOLDER_ID: 'ROOT_DRIVE_FOLDER_ID',
+  WORKSPACE_SPREADSHEET_NAME: 'WORKSPACE_SPREADSHEET_NAME',
+  WORKSPACE_DRIVE_FOLDER_NAME: 'WORKSPACE_DRIVE_FOLDER_NAME',
   ALLOWED_DOMAIN: 'ALLOWED_DOMAIN',
   ENVIRONMENT: 'ENVIRONMENT',
   TIMEZONE: 'TIMEZONE',
@@ -274,6 +276,8 @@ function getConfig_() {
   return {
     spreadsheetId: extractDriveId_(props.getProperty(CONFIG_KEYS.SPREADSHEET_ID) || ''),
     rootDriveFolderId: extractDriveId_(props.getProperty(CONFIG_KEYS.ROOT_DRIVE_FOLDER_ID) || ''),
+    workspaceSpreadsheetName: String(props.getProperty(CONFIG_KEYS.WORKSPACE_SPREADSHEET_NAME) || '').trim(),
+    workspaceDriveFolderName: String(props.getProperty(CONFIG_KEYS.WORKSPACE_DRIVE_FOLDER_NAME) || '').trim(),
     allowedDomain: allowedDomains[0] || '',
     allowedDomains: allowedDomains,
     environment: String(props.getProperty(CONFIG_KEYS.ENVIRONMENT) || DEFAULTS.ENVIRONMENT).trim().toUpperCase(),
@@ -426,6 +430,10 @@ function getPublicBootstrapConfig_(runtime) {
     legacyConfigIssues: legacyIssues,
     spreadsheetUrl: ssId ? ('https://docs.google.com/spreadsheets/d/' + encodeURIComponent(ssId) + '/edit') : '',
     rootDriveFolderUrl: rootId ? ('https://drive.google.com/drive/folders/' + encodeURIComponent(rootId)) : '',
+    workspaceSpreadsheetId: ssId,
+    workspaceDriveFolderId: rootId,
+    workspaceSpreadsheetName: String(prop.workspaceSpreadsheetName || '').trim() || (ssId ? 'Primary Google Spreadsheet' : ''),
+    workspaceDriveFolderName: String(prop.workspaceDriveFolderName || '').trim() || (rootId ? 'Primary Google Drive' : ''),
     theme: {
       primary: sanitizeColor(rt.organization.brand_primary_color, DEFAULT_THEME.primary),
       secondary: sanitizeColor(rt.organization.brand_primary_dark, DEFAULT_THEME.secondary),
