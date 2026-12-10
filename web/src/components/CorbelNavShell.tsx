@@ -226,7 +226,7 @@ export function CorbelNavShell({
 
   const titles: Record<NavTabId, { title: string; subtitle: string }> = {
     HOME: { title: 'Workspace Overview', subtitle: `${branding.organizationName} • ${user.sheetName ? `Sheet Tab: ${user.sheetName}` : 'Google Workspace Connected'}` },
-    NEW_EXPENSE: { title: 'New Expense Claim', subtitle: '13 quick steps • Autofill, compression & instant Drive + Sheet sync' },
+    NEW_EXPENSE: { title: 'New Expense Claim', subtitle: '11 quick steps • Autofill, compression & instant Drive + Sheet sync' },
     SUBMISSIONS: { title: 'My Submissions', subtitle: 'Track approvals, receipts, payment proof, comments & Sheet rows' },
     NOTIFICATIONS: { title: 'Alerts & Activity', subtitle: 'Live updates on syncs, mismatches & system health' },
     ADMIN: { title: 'Admin Control Center', subtitle: 'Manage users, Sheet tabs, Drive, emails, OCR & system health' },

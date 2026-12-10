@@ -805,7 +805,7 @@ export function NewExpenseView({
       <h3 className="card-title" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
         {activeStage.icon}
         <span>
-          Step {step} of 13 • {activeStage.title}
+          Step {step} of 11 • {activeStage.title}
         </span>
       </h3>
 
