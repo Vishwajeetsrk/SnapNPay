@@ -1150,11 +1150,9 @@ var AppsScriptBridgeRepository = class extends MemoryRepository {
   }
   getServiceActor(fallbackEmail) {
     const cleanFallback = String(fallbackEmail || "").trim().toLowerCase();
-    const resolved = this.serviceActorEmail || cleanFallback;
-    if (!resolved) {
-      throw new BridgeError(503, "SNP-BRIDGE-ACTOR", "BRIDGE_SERVICE_ACTOR_EMAIL is required.");
-    }
-    return resolved;
+    if (cleanFallback) return cleanFallback;
+    if (this.serviceActorEmail) return this.serviceActorEmail;
+    throw new BridgeError(503, "SNP-BRIDGE-ACTOR", "BRIDGE_SERVICE_ACTOR_EMAIL is required.");
   }
   async findUserByEmail(email) {
     const clean = email.trim().toLowerCase();
