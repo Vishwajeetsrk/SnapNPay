@@ -403,7 +403,16 @@ function doPost(e) {
       requireBridgeAdmin_(actor, runtime);
       const patch = payload.patch || payload;
       return withScriptLock_(function() {
-        const orgSheet = ss.getSheetByName(SHEETS.ORGANIZATION);
+        const getOrCreateKeyValueSheet_ = function(sheetName) {
+          let sh = ss.getSheetByName(sheetName);
+          if (!sh) {
+            sh = ss.insertSheet(sheetName);
+            sh.getRange(1, 1, 1, 4).setValues([['Key', 'Value', 'UpdatedAt', 'UpdatedBy']]);
+            sh.getRange(1, 1, 1, 4).setFontWeight('bold');
+          }
+          return sh;
+        };
+        const orgSheet = getOrCreateKeyValueSheet_(SHEETS.ORGANIZATION);
         if (orgSheet && patch && typeof patch === 'object') {
           const updates = {};
           if (patch.organizationName !== undefined) updates.organization_name = String(patch.organizationName).trim();
@@ -418,7 +427,7 @@ function doPost(e) {
           if (patch.secondaryColor !== undefined) updates.brand_primary_dark = String(patch.secondaryColor).trim();
           if (Object.keys(updates).length) upsertKeyValueSheet_(orgSheet, updates, function() { return { UpdatedAt: nowIso_(), UpdatedBy: actor.email }; });
         }
-        const cfgSheet = ss.getSheetByName(SHEETS.CONFIG);
+        const cfgSheet = getOrCreateKeyValueSheet_(SHEETS.CONFIG);
         if (cfgSheet && patch && typeof patch === 'object') {
           const cfgUpdates = {};
           if (patch.appName !== undefined) cfgUpdates.APP_NAME = String(patch.appName).trim();
@@ -446,7 +455,7 @@ function doPost(e) {
             setConfigProperty_(CONFIG_KEYS.WORKSPACE_DRIVE_FOLDER_NAME, String(patch.workspaceDriveFolderName || '').trim());
           }
         }
-        const intSheet = ss.getSheetByName(SHEETS.INTEGRATIONS);
+        const intSheet = getOrCreateKeyValueSheet_(SHEETS.INTEGRATIONS);
         const ed = (patch && typeof patch.emailDesign === 'object' && patch.emailDesign) ? patch.emailDesign : patch;
         if (intSheet && ed && typeof ed === 'object') {
           const intUpdates = {};
