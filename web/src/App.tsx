@@ -193,7 +193,7 @@ export function App() {
     );
   }
 
-  const isPrivileged = user.role === 'ADMIN';
+  const isPrivileged = user.role === 'ADMIN' || user.role === 'FINANCE' || user.role === 'SUPER_ADMIN' || user.role === 'MANAGER';
 
   return (
     <CorbelNavShell

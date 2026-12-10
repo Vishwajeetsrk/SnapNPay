@@ -38,6 +38,15 @@ import {
 
 const RECENT_KEY = 'snapnpay_mobile_recent_choices_v1';
 
+function formatDisplayDate(isoDate: string): string {
+  if (!isoDate || !/^\d{4}-\d{2}-\d{2}$/.test(isoDate)) return isoDate || '—';
+  const [y, m, d] = isoDate.split('-');
+  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const monthIdx = Number(m) - 1;
+  const monthStr = months[monthIdx] || m;
+  return `${d}-${monthStr}-${y}`;
+}
+
 interface RecentMobileChoices {
   expenseType?: string;
   location?: string;
@@ -648,7 +657,27 @@ export function NewExpenseScreen() {
           <View>
             <Text style={styles.label}>Expense Date (YYYY-MM-DD) *</Text>
             <TextInput value={expenseDate} onChangeText={setExpenseDate} placeholder="YYYY-MM-DD" style={styles.input} />
-            <Text style={styles.muted}>Defaults to today. Future dates require Admin configuration.</Text>
+            <View style={{ flexDirection: 'row', gap: 8, marginTop: 10 }}>
+              <Pressable
+                onPress={() => setExpenseDate(new Date().toISOString().slice(0, 10))}
+                style={[styles.chip, expenseDate === new Date().toISOString().slice(0, 10) && { backgroundColor: T.primary, borderColor: T.primary }]}
+              >
+                <Text style={[styles.chipText, expenseDate === new Date().toISOString().slice(0, 10) && { color: '#fff' }]}>Today</Text>
+              </Pressable>
+              <Pressable
+                onPress={() => {
+                  const y = new Date();
+                  y.setDate(y.getDate() - 1);
+                  setExpenseDate(y.toISOString().slice(0, 10));
+                }}
+                style={styles.chip}
+              >
+                <Text style={styles.chipText}>Yesterday</Text>
+              </Pressable>
+            </View>
+            <Text style={[styles.muted, { marginTop: 8 }]}>
+              Selected: {formatDisplayDate(expenseDate)}
+            </Text>
           </View>
         ) : null}
 
