@@ -342,7 +342,7 @@ export function CorbelNavShell({
                   title="Profile Menu"
                 >
                   <UserAvatarBubble user={user} size={30} />
-                  <span className="cb-profile-meta">
+                  <span className="cb-profile-meta" style={{ display: 'none' }}>
                     <strong>{user.name.split(' ')[0]}</strong>
                     <small>{user.role}</small>
                   </span>

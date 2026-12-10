@@ -211,9 +211,9 @@ export function EmployeeDashboard({
         <div className="toolbar-row">
           <div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-              <h2 className="font-display">Welcome back, {user.name}</h2>
+              <h2 className="font-display">Welcome back, {user.name.split(' ')[0]}</h2>
               <span className="badge badge-ok">
-                <Sheet size={12} /> Sheet &amp; Drive Connected
+                <Sheet size={12} /> Connected
               </span>
               {syncingNote && summary ? (
                 <span className="badge badge-muted">
@@ -222,7 +222,7 @@ export function EmployeeDashboard({
               ) : null}
             </div>
             <div style={{ fontSize: 13.5, color: 'var(--muted)', marginTop: 4 }}>
-              {user.email} • Role: <strong>{user.role}</strong> • Sheet Tab: <strong>{user.sheetName || 'Auto-created on first claim'}</strong>
+              Role: <strong>{user.role}</strong>
             </div>
           </div>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
@@ -236,12 +236,12 @@ export function EmployeeDashboard({
             </button>
             {user.sheetUrl || branding.spreadsheetUrl ? (
               <a className="btn btn-secondary" href={user.sheetUrl || branding.spreadsheetUrl} target="_blank" rel="noreferrer">
-                <Sheet size={15} /> Open Google Sheet
+                <Sheet size={15} /> Open Sheet
               </a>
             ) : null}
             {user.driveFolderUrl || branding.rootDriveFolderUrl ? (
               <a className="btn btn-secondary" href={user.driveFolderUrl || branding.rootDriveFolderUrl} target="_blank" rel="noreferrer">
-                <FolderOpen size={15} /> Open Drive Folder
+                <FolderOpen size={15} /> Open Drive
               </a>
             ) : null}
           </div>
@@ -1045,13 +1045,13 @@ export function NewExpenseView({
             Back
           </button>
         ) : null}
-        {step < 13 ? (
+        {step < 5 ? (
           <button type="button" className="btn btn-primary" onClick={() => setStep(step + 1)}>
             Next Step
           </button>
         ) : (
           <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void handleSubmit()}>
-            <CheckCircle2 size={16} /> {busy ? 'Uploading & Syncing…' : 'Submit Expense'}
+            <CheckCircle2 size={16} /> {busy ? 'Uploading & Syncing…' : 'Submit'}
           </button>
         )}
       </div>

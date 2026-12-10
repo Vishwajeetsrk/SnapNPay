@@ -125,11 +125,7 @@ export function HomeScreen() {
           <View style={styles.topRow}>
             <View style={{ flex: 1 }}>
               <Text style={styles.welcome}>Welcome, {user?.name || 'Team Member'}</Text>
-              <Text style={styles.meta}>
-                {user?.email || 'Loading…'} • Role: {user?.role || 'EMPLOYEE'}
-              </Text>
             </View>
-            <ProfileBadge name={user?.name} email={user?.email} avatarUrl={user?.avatarUrl} />
           </View>
 
           <View style={styles.kpiGrid}>

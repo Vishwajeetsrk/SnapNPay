@@ -822,7 +822,7 @@ export function NewExpenseScreen() {
             </View>
           ) : (
             <View style={{ flex: 1 }}>
-              <PrimaryButton label="Submit Expense" iconName="checkmark-circle-outline" onPress={handleSubmit} loading={submitting} />
+              <PrimaryButton label="Submit" iconName="checkmark-circle-outline" onPress={handleSubmit} loading={submitting} />
             </View>
           )}
         </View>
