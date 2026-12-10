@@ -49,18 +49,10 @@ interface RecentMobileChoices {
 
 const STAGES = [
   { id: 1, label: 'Date', title: 'Date of Expense', icon: 'calendar-outline' },
-  { id: 2, label: 'Type', title: 'Type of Expense', icon: 'pricetag-outline' },
-  { id: 3, label: 'Location', title: 'Location', icon: 'location-outline' },
-  { id: 4, label: 'CCI', title: 'CCI / Home Name', icon: 'business-outline' },
-  { id: 5, label: 'Transport', title: 'Mode of Transport', icon: 'car-outline' },
-  { id: 6, label: 'Project', title: 'Project / Admin', icon: 'briefcase-outline' },
-  { id: 7, label: 'Details', title: 'Expense Details', icon: 'document-text-outline' },
-  { id: 8, label: 'Amount', title: 'Claim Amount', icon: 'cash-outline' },
-  { id: 9, label: 'Receipts', title: 'Receipts (Up to 5)', icon: 'receipt-outline' },
-  { id: 10, label: 'Proof', title: 'Payment Proof (Optional)', icon: 'card-outline' },
-  { id: 11, label: 'Comments', title: 'Comments & Photo (Optional)', icon: 'chatbubble-ellipses-outline' },
-  { id: 12, label: 'Review', title: 'Review Details', icon: 'eye-outline' },
-  { id: 13, label: 'Submit', title: 'Submit & Sync', icon: 'send-outline' },
+  { id: 2, label: 'Details', title: 'Form Details', icon: 'document-text-outline' },
+  { id: 3, label: 'Amount', title: 'Claim Amount', icon: 'cash-outline' },
+  { id: 4, label: 'Proof & Comment', title: 'Proof & Comments', icon: 'chatbubble-ellipses-outline' },
+  { id: 5, label: 'Review', title: 'Review Details', icon: 'eye-outline' },
 ] as const;
 
 function SearchableDropdownField({
@@ -468,11 +460,11 @@ export function NewExpenseScreen() {
       return;
     }
     if (boot.data?.branding.requireProjectAdmin && !projectAdmin.trim()) {
-      Alert.alert('Project Required', 'Select a Project / Admin in Step 6.');
+      Alert.alert('Project Required', 'Select a Project / Admin in Step 2.');
       return;
     }
     if (boot.data?.branding.requireCciForTravel && /travel|intercity|intracity/i.test(expenseType) && !cciName.trim()) {
-      Alert.alert('CCI Required', 'Select a CCI Name for travel claims in Step 4.');
+      Alert.alert('CCI Required', 'Select a CCI Name for travel claims in Step 2.');
       return;
     }
 
@@ -643,87 +635,75 @@ export function NewExpenseScreen() {
         </View>
       </ScrollView>
 
-      <Card title={`Step ${step} of 13 • ${STAGES[step - 1].title}`}>
+      <Card title={`Step ${step} of 5 • ${STAGES[step - 1].title}`}>
         {step === 1 ? (
           <View>
             <Text style={styles.label}>Expense Date (YYYY-MM-DD) *</Text>
             <TextInput value={expenseDate} onChangeText={setExpenseDate} placeholder="YYYY-MM-DD" style={styles.input} />
+            <Text style={styles.muted}>Defaults to today. Future dates require Admin configuration.</Text>
           </View>
         ) : null}
 
         {step === 2 ? (
-          <SearchableDropdownField
-            label="Type of Expense"
-            options={listsByField['Type of expense'] || []}
-            value={expenseType}
-            recentValues={recentChoices.recentValues?.['Type of expense'] || []}
-            placeholder="Tap to choose expense type…"
-            required
-            onSelect={setExpenseType}
-          />
-        ) : null}
-
-        {step === 3 ? (
-          <SearchableDropdownField
-            label="Location"
-            options={listsByField['Location'] || []}
-            value={location}
-            recentValues={recentChoices.recentValues?.['Location'] || []}
-            placeholder="Tap to choose location…"
-            required
-            onSelect={setLocation}
-          />
-        ) : null}
-
-        {step === 4 ? (
-          <SearchableDropdownField
-            label="CCI Name"
-            options={listsByField['CCI Name'] || []}
-            value={cciName}
-            recentValues={recentChoices.recentValues?.['CCI Name'] || []}
-            placeholder="Tap to search 40+ CCI / Home names…"
-            required={Boolean(boot.data?.branding.requireCciForTravel)}
-            onSelect={setCciName}
-          />
-        ) : null}
-
-        {step === 5 ? (
-          <SearchableDropdownField
-            label="Mode of Transport"
-            options={listsByField['Mode of transport'] || []}
-            value={modeOfTransport}
-            recentValues={recentChoices.recentValues?.['Mode of transport'] || []}
-            placeholder="Tap to choose transport mode…"
-            onSelect={setModeOfTransport}
-          />
-        ) : null}
-
-        {step === 6 ? (
-          <SearchableDropdownField
-            label="Project / Admin"
-            options={listsByField['Project/Admin'] || []}
-            value={projectAdmin}
-            recentValues={recentChoices.recentValues?.['Project/Admin'] || []}
-            placeholder="Tap to choose Project / Admin…"
-            required={Boolean(boot.data?.branding.requireProjectAdmin)}
-            onSelect={setProjectAdmin}
-          />
-        ) : null}
-
-        {step === 7 ? (
-          <View>
-            <Text style={styles.label}>Expense Details *</Text>
-            <TextInput
-              value={expenseDetails}
-              onChangeText={setExpenseDetails}
-              multiline
-              placeholder="Example: Auto from Office to CCI visit"
-              style={[styles.input, { minHeight: 110, textAlignVertical: 'top' }]}
+          <View style={{ gap: 20 }}>
+            <SearchableDropdownField
+              label="Type of Expense"
+              options={listsByField['Type of expense'] || []}
+              value={expenseType}
+              recentValues={recentChoices.recentValues?.['Type of expense'] || []}
+              placeholder="Tap to choose expense type…"
+              required
+              onSelect={setExpenseType}
             />
+            <SearchableDropdownField
+              label="Location"
+              options={listsByField['Location'] || []}
+              value={location}
+              recentValues={recentChoices.recentValues?.['Location'] || []}
+              placeholder="Tap to choose location…"
+              required
+              onSelect={setLocation}
+            />
+            <SearchableDropdownField
+              label="CCI Name"
+              options={listsByField['CCI Name'] || []}
+              value={cciName}
+              recentValues={recentChoices.recentValues?.['CCI Name'] || []}
+              placeholder="Tap to search 40+ CCI / Home names…"
+              required={Boolean(boot.data?.branding.requireCciForTravel)}
+              onSelect={setCciName}
+            />
+            <SearchableDropdownField
+              label="Mode of Transport"
+              options={listsByField['Mode of transport'] || []}
+              value={modeOfTransport}
+              recentValues={recentChoices.recentValues?.['Mode of transport'] || []}
+              placeholder="Tap to choose transport mode…"
+              onSelect={setModeOfTransport}
+            />
+            <SearchableDropdownField
+              label="Project / Admin"
+              options={listsByField['Project/Admin'] || []}
+              value={projectAdmin}
+              recentValues={recentChoices.recentValues?.['Project/Admin'] || []}
+              placeholder="Tap to choose Project / Admin…"
+              required={Boolean(boot.data?.branding.requireProjectAdmin)}
+              onSelect={setProjectAdmin}
+            />
+            <View>
+              <Text style={styles.label}>Expense Details *</Text>
+              <TextInput
+                value={expenseDetails}
+                onChangeText={setExpenseDetails}
+                multiline
+                placeholder="Example: Auto from Office to CCI visit"
+                style={[styles.input, { minHeight: 110, textAlignVertical: 'top' }]}
+              />
+            </View>
           </View>
         ) : null}
 
-        {step === 8 ? (
+        {step === 3 ? (
           <View>
             <Text style={styles.label}>Claim Amount ({sym}) *</Text>
             <TextInput
@@ -733,93 +713,82 @@ export function NewExpenseScreen() {
               placeholder="0.00"
               style={styles.input}
             />
+            <Text style={styles.muted}>Maximum allowed per claim: {sym}{maxAmount.toLocaleString()}</Text>
           </View>
         ) : null}
 
-        {step === 9 ? (
-          <View style={{ gap: 10 }}>
-            <Text style={styles.label}>
-              Receipts &amp; Bills ({billFiles.length}/{maxBills} files max • JPEG, PNG, WEBP, PDF)
-            </Text>
-            <PrimaryButton label="Take Receipt Photo" iconName="camera-outline" onPress={() => addAttachment('camera', 'BILL')} />
-            <PrimaryButton
-              label="Choose Photo from Gallery"
-              iconName="image-outline"
-              variant="secondary"
-              onPress={() => addAttachment('gallery', 'BILL')}
-            />
-            <PrimaryButton
-              label="Choose PDF / File"
-              iconName="document-attach-outline"
-              variant="secondary"
-              onPress={() => addAttachment('doc', 'BILL')}
-            />
-            {billFiles.map((f) => (
-              <FileUploadRow
-                key={f.id}
-                file={f}
-                disabled={submitting}
-                onEdit={() => editFileCrop('BILL', f)}
-                onRemove={() => setBillFiles((prev) => prev.filter((x) => x.id !== f.id))}
-                onRetry={() => void uploadSingleFile(f, 'BILL')}
+        {step === 4 ? (
+          <View style={{ gap: 20 }}>
+            <View style={{ gap: 10 }}>
+              <Text style={styles.label}>
+                Receipts &amp; Bills ({billFiles.length}/{maxBills} files max) *
+              </Text>
+              <View style={{ flexDirection: 'row', gap: 8 }}>
+                <View style={{ flex: 1 }}>
+                  <PrimaryButton label="Camera" iconName="camera-outline" onPress={() => addAttachment('camera', 'BILL')} />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <PrimaryButton label="Gallery / PDF" iconName="image-outline" variant="secondary" onPress={() => addAttachment('doc', 'BILL')} />
+                </View>
+              </View>
+              {billFiles.map((f) => (
+                <FileUploadRow
+                  key={f.id}
+                  file={f}
+                  disabled={submitting}
+                  onEdit={() => editFileCrop('BILL', f)}
+                  onRemove={() => setBillFiles((prev) => prev.filter((x) => x.id !== f.id))}
+                  onRetry={() => void uploadSingleFile(f, 'BILL')}
+                />
+              ))}
+            </View>
+
+            <View style={{ gap: 10 }}>
+              <Text style={styles.label}>Payment Proof (Optional • 1 File)</Text>
+              <View style={{ flexDirection: 'row', gap: 8 }}>
+                <View style={{ flex: 1 }}>
+                  <PrimaryButton label="GPay Screenshot" iconName="image-outline" variant="secondary" onPress={() => addAttachment('gallery', 'GPAY')} />
+                </View>
+              </View>
+              {gpayFile ? (
+                <FileUploadRow
+                  file={gpayFile}
+                  disabled={submitting}
+                  onEdit={() => editFileCrop('GPAY', gpayFile)}
+                  onRemove={() => setGpayFile(null)}
+                  onRetry={() => void uploadSingleFile(gpayFile, 'GPAY')}
+                />
+              ) : null}
+            </View>
+
+            <View style={{ gap: 10 }}>
+              <Text style={styles.label}>Comments &amp; Note Photo (Optional)</Text>
+              <TextInput
+                value={comments}
+                onChangeText={setComments}
+                multiline
+                placeholder="Write any explanation or note..."
+                style={[styles.input, { minHeight: 90, textAlignVertical: 'top' }]}
               />
-            ))}
+              <View style={{ flexDirection: 'row', gap: 8 }}>
+                <View style={{ flex: 1 }}>
+                  <PrimaryButton label="Attach Note Photo" iconName="camera-outline" variant="secondary" onPress={() => addAttachment('camera', 'COMMENT')} />
+                </View>
+              </View>
+              {commentFile ? (
+                <FileUploadRow
+                  file={commentFile}
+                  disabled={submitting}
+                  onEdit={() => editFileCrop('COMMENT', commentFile)}
+                  onRemove={() => setCommentFile(null)}
+                  onRetry={() => void uploadSingleFile(commentFile, 'COMMENT')}
+                />
+              ) : null}
+            </View>
           </View>
         ) : null}
 
-        {step === 10 ? (
-          <View style={{ gap: 10 }}>
-            <Text style={styles.label}>Payment Proof (Optional • Max 1 file)</Text>
-            <PrimaryButton label="Capture Proof Photo" iconName="camera-outline" onPress={() => addAttachment('camera', 'GPAY')} />
-            <PrimaryButton
-              label="Choose Proof Screenshot"
-              iconName="image-outline"
-              variant="secondary"
-              onPress={() => addAttachment('gallery', 'GPAY')}
-            />
-            <PrimaryButton
-              label="Choose PDF Proof"
-              iconName="document-attach-outline"
-              variant="secondary"
-              onPress={() => addAttachment('doc', 'GPAY')}
-            />
-            {gpayFile ? (
-              <FileUploadRow
-                file={gpayFile}
-                disabled={submitting}
-                onEdit={() => editFileCrop('GPAY', gpayFile)}
-                onRemove={() => setGpayFile(null)}
-                onRetry={() => void uploadSingleFile(gpayFile, 'GPAY')}
-              />
-            ) : null}
-          </View>
-        ) : null}
-
-        {step === 11 ? (
-          <View style={{ gap: 10 }}>
-            <Text style={styles.label}>Comments &amp; Supporting Photo (Optional)</Text>
-            <TextInput
-              value={comments}
-              onChangeText={setComments}
-              multiline
-              placeholder="Write a comment or note saved to Excel Comments column"
-              style={[styles.input, { minHeight: 96, textAlignVertical: 'top' }]}
-            />
-            <PrimaryButton label="Capture Comment Photo" iconName="camera-outline" variant="secondary" onPress={() => addAttachment('camera', 'COMMENT')} />
-            <PrimaryButton label="Attach Comment Image / PDF" iconName="image-outline" variant="secondary" onPress={() => addAttachment('gallery', 'COMMENT')} />
-            {commentFile ? (
-              <FileUploadRow
-                file={commentFile}
-                disabled={submitting}
-                onEdit={() => editFileCrop('COMMENT', commentFile)}
-                onRemove={() => setCommentFile(null)}
-                onRetry={() => void uploadSingleFile(commentFile, 'COMMENT')}
-              />
-            ) : null}
-          </View>
-        ) : null}
-
-        {step === 12 || step === 13 ? (
+        {step === 5 ? (
           <View style={{ gap: 6 }}>
             <Text style={styles.revRow}>Date: {expenseDate}</Text>
             <Text style={styles.revRow}>Type: {expenseType || '—'}</Text>
@@ -836,7 +805,7 @@ export function NewExpenseScreen() {
               Comments: {comments || 'None'}{commentFile ? ` • Photo: ${commentFile.filename}` : ''}
             </Text>
             <Text style={[styles.muted, { marginTop: 6 }]}>
-              Missing Sheet tabs are auto-created cleanly, and both you and Admin are emailed automatically if any sync issue occurs.
+              Uploads securely to Google Drive and records in your Sheet tab. Missing Sheet tabs are auto-created cleanly.
             </Text>
           </View>
         ) : null}
@@ -847,7 +816,7 @@ export function NewExpenseScreen() {
               <PrimaryButton label="Back" variant="secondary" onPress={() => setStep(step - 1)} disabled={submitting} />
             </View>
           ) : null}
-          {step < 13 ? (
+          {step < 5 ? (
             <View style={{ flex: 1 }}>
               <PrimaryButton label="Next Step" iconName="arrow-forward-outline" onPress={() => setStep(step + 1)} />
             </View>

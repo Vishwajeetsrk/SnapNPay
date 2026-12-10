@@ -165,9 +165,12 @@ function EmployeeTabs({
           }}
         />
       ) : null}
+      {/* Hide Profile from bottom tabs since it's now accessible via the top-right header avatar */}
       <TabNav.Screen
         name="Profile"
         options={{
+          tabBarButton: () => null,
+          title: 'Profile',
           title: 'Profile',
           tabBarIcon: ({ color, size, focused }) => (
             <Ionicons name={focused ? 'person' : 'person-outline'} size={size} color={color} />
