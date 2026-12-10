@@ -734,19 +734,11 @@ export function NewExpenseView({
   }
 
   const stages: Array<{ id: number; label: string; title: string; icon: ReactNode; done: boolean }> = [
-    { id: 1, label: '1 Date', title: 'Date of Expense', icon: <Calendar size={13} />, done: Boolean(expenseDate) },
-    { id: 2, label: '2 Type', title: 'Type of Expense', icon: <Tag size={13} />, done: Boolean(expenseType) },
-    { id: 3, label: '3 Location', title: 'Location', icon: <MapPin size={13} />, done: Boolean(location) },
-    { id: 4, label: '4 CCI', title: 'CCI / Home Name', icon: <Building2 size={13} />, done: Boolean(cciName) },
-    { id: 5, label: '5 Transport', title: 'Mode of Transport', icon: <Car size={13} />, done: Boolean(modeOfTransport) },
-    { id: 6, label: '6 Project', title: 'Project / Admin', icon: <Briefcase size={13} />, done: Boolean(projectAdmin) },
-    { id: 7, label: '7 Details', title: 'Expense Details', icon: <FileText size={13} />, done: expenseDetails.trim().length >= 3 },
-    { id: 8, label: '8 Amount', title: 'Claim Amount', icon: <IndianRupee size={13} />, done: Number(enteredAmount) > 0 },
-    { id: 9, label: `9 Receipts (Up to ${maxBills})`, title: `Attach Bills (Up to ${maxBills} Files)`, icon: <Receipt size={13} />, done: bills.length > 0 },
-    { id: 10, label: '10 Payment Proof', title: 'Payment Proof (Optional • 1 File)', icon: <CreditCard size={13} />, done: Boolean(gpay) },
-    { id: 11, label: '11 Comments & Photo', title: 'Comments & Supporting Photo (Optional)', icon: <MessageSquarePlus size={13} />, done: Boolean(comments.trim() || commentPhoto) },
-    { id: 12, label: '12 Review', title: 'Review Claim Details', icon: <Eye size={13} />, done: false },
-    { id: 13, label: '13 Submit', title: 'Submit & Sync to Sheet + Drive', icon: <Send size={13} />, done: false },
+    { id: 1, label: 'Date', title: 'Date of Expense', icon: <Calendar size={13} />, done: Boolean(expenseDate) },
+    { id: 2, label: 'Details', title: 'Form Details', icon: <FileText size={13} />, done: Boolean(expenseType && location && expenseDetails.trim().length >= 3) },
+    { id: 3, label: 'Amount', title: 'Claim Amount', icon: <IndianRupee size={13} />, done: Number(enteredAmount) > 0 },
+    { id: 4, label: 'Proof & Comment', title: 'Proof & Comments', icon: <MessageSquarePlus size={13} />, done: bills.length > 0 },
+    { id: 5, label: 'Review', title: 'Review & Submit', icon: <Eye size={13} />, done: false },
   ];
 
   const activeStage = stages[step - 1];
