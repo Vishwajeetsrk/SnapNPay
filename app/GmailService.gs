@@ -430,36 +430,69 @@ function sendPasswordResetEmail_(toEmail, userName, resetUrl, runtime) {
     return { ok: false, error: 'Valid recipient email and https reset URL are required.' };
   }
   const rt = runtime || getRuntimeSettings_();
-  const appName = (rt && rt.app && rt.app.appName) ? rt.app.appName : 'SnapNPay';
-  const orgName = (rt && rt.organization && rt.organization.organization_name) ? rt.organization.organization_name : 'Guardians of Dreams';
-  const primary = (rt && rt.organization && rt.organization.primary_color) ? rt.organization.primary_color : '#347A3D';
-  const dark = (rt && rt.organization && rt.organization.secondary_color) ? rt.organization.secondary_color : '#245F30';
+  const appCfg = (rt && rt.app) || {};
+  const org = (rt && rt.organization) || {};
+  const integ = (rt && rt.integrations) || {};
+  const appName = appCfg.appName || 'SnapNPay';
+  const orgName = org.organization_name && org.organization_name !== 'Organization'
+    ? org.organization_name
+    : 'Guardians of Dreams';
+  const websiteUrl = /^https?:\/\//i.test(String(org.website_url || '').trim())
+    ? String(org.website_url).trim()
+    : 'https://godreams.org/';
+  const primary = sanitizeColor(integ.email_button_color || org.brand_primary_color, '#347A3D');
+  const darkGreen = sanitizeColor(org.brand_primary_dark, '#245F30');
+  const deepGreen = sanitizeColor(integ.email_header_color || org.brand_primary_deep, '#174422');
+  const warmBg = sanitizeColor(integ.email_surface_color || org.brand_surface_color, '#FFFCF8');
+  const orange = sanitizeColor(integ.email_accent_color || org.brand_accent_color, '#FF8A45');
+  const logoCandidate = String(integ.email_logo_url || org.organization_logo || getDefaultGuardiansLogoDataUrl_()).trim();
+  const logoResolved = resolveEmailInlineLogo_(logoCandidate, true, true);
+  const brandVisual = logoResolved.imgSrc
+    ? '<img src="' + escapeHtmlEmail_(logoResolved.imgSrc) + '" alt="' + escapeHtmlEmail_(orgName) + '" width="48" height="48" style="display:block;width:48px;height:48px;border-radius:12px;object-fit:contain;background:#FFFCF8;border:1px solid #DDE8DC;padding:4px">'
+    : '<div style="width:48px;height:48px;border-radius:12px;background:' + primary + ';color:#FFFFFF;font-family:\'Manrope\',Arial,sans-serif;font-weight:800;font-size:15px;line-height:48px;text-align:center;">GoD</div>';
+
   const safeName = escapeHtmlEmail_(userName || email.split('@')[0]);
   const subject = '[' + appName + '] Reset Your Password — ' + orgName;
   const plain =
     'Hello ' + (userName || email) + ',\n\n' +
     'Use the secure link below to set or reset your ' + appName + ' password:\n\n' +
     safeUrl + '\n\n' +
-    'If you did not request this, you can safely ignore this email.';
+    'If you did not request this, you can safely ignore this email.\n\n' +
+    orgName + ' • ' + websiteUrl;
+
   const htmlBody =
-    '<!doctype html><html><body style="margin:0;padding:24px;background:#FFFCF8;font-family:Arial,sans-serif;color:#17231A;">' +
-    '<div style="max-width:560px;margin:0 auto;background:#FFFFFF;border:1px solid #DDE8DC;border-radius:16px;overflow:hidden;">' +
-    '<div style="background:' + escapeHtmlEmail_(primary) + ';padding:20px 24px;color:#FFFFFF;border-bottom:4px solid #FF8A45;">' +
-    '<div style="font-size:20px;font-weight:700;">' + escapeHtmlEmail_(appName) + '</div>' +
-    '<div style="font-size:12.5px;opacity:0.92;margin-top:4px;">' + escapeHtmlEmail_(orgName) + ' • Password Reset</div>' +
+    '<!doctype html><html><body style="margin:0;padding:24px;background:' + escapeHtmlEmail_(warmBg) + ';font-family:\'DM Sans\',Arial,sans-serif;color:#17231A;">' +
+    '<div style="max-width:580px;margin:0 auto;background:#FFFFFF;border:1px solid #DDE8DC;border-radius:18px;overflow:hidden;box-shadow:0 8px 24px rgba(23,68,34,0.08);">' +
+    '<div style="background:linear-gradient(135deg,' + escapeHtmlEmail_(primary) + ' 0%,' + escapeHtmlEmail_(deepGreen) + ' 100%);padding:20px 24px;color:#FFFFFF;border-bottom:4px solid ' + escapeHtmlEmail_(orange) + ';">' +
+    '<table role="presentation" style="width:100%;border-collapse:collapse;"><tr>' +
+    '<td style="width:58px;vertical-align:middle;">' + brandVisual + '</td>' +
+    '<td style="vertical-align:middle;padding-left:10px;">' +
+    '<div style="font-family:\'Manrope\',Arial,sans-serif;font-size:20px;font-weight:800;letter-spacing:-0.01em;">' + escapeHtmlEmail_(appName) + '</div>' +
+    '<div style="font-size:12.5px;opacity:0.92;margin-top:3px;">' + escapeHtmlEmail_(orgName) + ' • Lived experience. Leading the future.</div>' +
+    '</td></tr></table></div>' +
+    '<div style="padding:26px 24px;">' +
+    '<div style="display:inline-block;background:#ECFDF3;color:#166534;border:1px solid #BBF7D0;border-radius:999px;padding:4px 12px;font-size:12px;font-weight:700;margin-bottom:14px;">Password Setup / Reset Request</div>' +
+    '<p style="margin:0 0 12px;font-size:15px;line-height:1.5;">Hello <strong>' + safeName + '</strong>,</p>' +
+    '<p style="margin:0 0 16px;font-size:14px;line-height:1.55;color:#2E3D32;">We received a request to set or reset your ' + escapeHtmlEmail_(appName) + ' password for:</p>' +
+    '<div style="background:#F7FAF7;border:1px solid #DDE8DC;border-radius:10px;padding:10px 14px;margin-bottom:20px;font-size:13.5px;font-weight:700;color:#174422;">' + escapeHtmlEmail_(email) + '</div>' +
+    '<p style="margin:0 0 22px;"><a href="' + escapeHtmlEmail_(safeUrl) + '" style="display:inline-block;background:' + escapeHtmlEmail_(darkGreen) + ';color:#FFFFFF;text-decoration:none;padding:13px 24px;border-radius:12px;font-weight:700;font-size:14.5px;">Set / Reset Password</a></p>' +
+    '<p style="margin:0 0 10px;font-size:12.5px;color:#426448;line-height:1.5;">If the button does not open, copy and paste this secure link into your browser:</p>' +
+    '<p style="margin:0 0 16px;font-size:11.5px;color:#5B6D5E;word-break:break-all;background:#F8FAF8;padding:10px 12px;border-radius:8px;border:1px dashed #DDE8DC;">' + escapeHtmlEmail_(safeUrl) + '</p>' +
+    '<p style="margin:0;font-size:12px;color:#5B6D5E;line-height:1.5;">If you did not request this link or usually sign in with Google, you can safely ignore this email.</p>' +
     '</div>' +
-    '<div style="padding:24px;">' +
-    '<p style="margin-top:0;">Hello <strong>' + safeName + '</strong>,</p>' +
-    '<p>Click the button below to set or reset your password for <strong>' + escapeHtmlEmail_(email) + '</strong>:</p>' +
-    '<p style="margin:22px 0;"><a href="' + escapeHtmlEmail_(safeUrl) + '" style="display:inline-block;background:' + escapeHtmlEmail_(dark) + ';color:#FFFFFF;text-decoration:none;padding:12px 22px;border-radius:10px;font-weight:700;">Set / Reset Password</a></p>' +
-    '<p style="font-size:12.5px;color:#5B6D5E;">If the button does not open, copy this link into your browser:<br><span style="word-break:break-all;">' + escapeHtmlEmail_(safeUrl) + '</span></p>' +
+    '<div style="padding:14px 24px;background:#F8FAF8;border-top:1px solid #DDE8DC;font-size:11.5px;color:#426448;">' +
+    '<strong>' + escapeHtmlEmail_(orgName) + '</strong> • <a href="' + escapeHtmlEmail_(websiteUrl) + '" style="color:' + escapeHtmlEmail_(primary) + ';text-decoration:none;">' + escapeHtmlEmail_(websiteUrl.replace(/^https?:\/\//i, '').replace(/\/+$/, '')) + '</a>' +
     '</div></div></body></html>';
 
-  MailApp.sendEmail({
+  const mailPayload = {
     to: email,
     subject: subject,
     body: plain,
     htmlBody: htmlBody
-  });
+  };
+  if (logoResolved.inlineImages) {
+    mailPayload.inlineImages = logoResolved.inlineImages;
+  }
+  MailApp.sendEmail(mailPayload);
   return { ok: true, to: email };
 }

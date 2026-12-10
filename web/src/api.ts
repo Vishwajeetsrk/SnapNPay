@@ -75,12 +75,15 @@ const TOKEN_STORAGE_KEY = 'snapnpay_web_jwt';
 
 export function resolveWebApiBaseUrl(rawUrl = import.meta.env.VITE_API_URL || ''): string {
   const clean = String(rawUrl || '').trim().replace(/\/+$/, '');
-  if (clean) return clean;
+  const origin = typeof window !== 'undefined' ? window.location.origin : '';
   const host = typeof window !== 'undefined' ? window.location.hostname : '';
+  if (clean) {
+    return origin && origin === clean ? '' : clean;
+  }
   if (host === 'localhost' || host === '127.0.0.1') {
     return 'http://localhost:4000';
   }
-  return 'https://websnapnpay.vercel.app';
+  return origin === 'https://websnapnpay.vercel.app' ? '' : 'https://websnapnpay.vercel.app';
 }
 
 export const WEB_API_BASE_URL = resolveWebApiBaseUrl();
@@ -203,6 +206,11 @@ export const webApi = {
   adminListUsers: () => request<{ items: WebUser[] }>('/api/admin/users'),
   adminSaveUser: (payload: Record<string, unknown>) =>
     request<{ user: WebUser }>('/api/admin/users', { method: 'POST', body: JSON.stringify(payload) }),
+  adminSendPasswordReset: (email: string) =>
+    request<{ email: string; clientTriggerRequired: boolean; message: string }>('/api/admin/users/send-reset', {
+      method: 'POST',
+      body: JSON.stringify({ email }),
+    }),
   adminListLists: () => request<{ items: WebDropdownOption[] }>('/api/admin/lists'),
   adminSaveDropdown: (payload: Record<string, unknown>) =>
     request<{ option: WebDropdownOption }>('/api/admin/lists', { method: 'POST', body: JSON.stringify(payload) }),

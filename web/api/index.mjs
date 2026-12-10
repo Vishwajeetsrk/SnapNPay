@@ -2561,6 +2561,37 @@ function createAppServer(env, repo, googleTokenVerifier, firebaseTokenVerifier) 
         respond(200, { ok: true, user: savedUser });
         return;
       }
+      if (method === "POST" && path === "/api/admin/users/send-reset") {
+        requireRole(user, ["ADMIN"]);
+        const body = await readJsonBody(req);
+        const targetEmail = validateEmail(body.email);
+        const targetUser = await repo.findUserByEmail(targetEmail);
+        if (!targetUser) {
+          throw new NotFoundError("User not found in SnapNPay_Users.");
+        }
+        if (!targetUser.active) {
+          throw new ValidationError("Activate the user account before sending a password reset link.");
+        }
+        const hasAdminConfig = Boolean(env.firebaseProjectId && (env.firebaseClientEmail && env.firebasePrivateKey || process.env.GOOGLE_APPLICATION_CREDENTIALS));
+        let clientTriggerRequired = !hasAdminConfig;
+        if (hasAdminConfig) {
+          const linkRes = await generateFirebasePasswordResetLink(env, targetUser.email, targetUser.name, targetUser.role);
+          const mailer = repo;
+          if (linkRes.adminConfigured && linkRes.resetUrl && typeof mailer.sendPasswordResetEmail === "function") {
+            await mailer.sendPasswordResetEmail(targetUser.email, targetUser.name, linkRes.resetUrl);
+            clientTriggerRequired = false;
+          } else {
+            clientTriggerRequired = true;
+          }
+        }
+        respond(200, {
+          ok: true,
+          email: targetUser.email,
+          clientTriggerRequired,
+          message: clientTriggerRequired ? `User verified. Dispatching Firebase reset email to ${targetUser.email}.` : `Branded Guardians of Dreams password reset email sent to ${targetUser.email}.`
+        });
+        return;
+      }
       if (method === "GET" && path === "/api/admin/lists") {
         requireRole(user, ["ADMIN", "FINANCE"]);
         respond(200, { ok: true, items: await repo.listDropdowns(true, user.email) }, "no-store");

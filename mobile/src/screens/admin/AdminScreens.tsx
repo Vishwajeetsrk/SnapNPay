@@ -6,6 +6,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { mobileApi } from '../../api/client';
 import { Card, PrimaryButton, StatusBadge } from '../../components/UiComponents';
 import { DEFAULT_MOBILE_THEME as T } from '../../constants/theme';
+import { sendFirebasePasswordReset } from '../../services/firebaseAuth';
 import type { MainStackParamList } from '../../navigation/types';
 import type { MobileUser } from '../../types/models';
 
@@ -97,6 +98,21 @@ export function AdminUsersScreen() {
     }
   }
 
+  async function sendUserReset(u: MobileUser) {
+    setBusyId(`reset-${u.userId}`);
+    try {
+      const res = await mobileApi.adminSendPasswordReset(u.email);
+      if (res.clientTriggerRequired) {
+        await sendFirebasePasswordReset(u.email);
+      }
+      Alert.alert('Reset Link Sent ✓', `Password reset instructions sent to ${u.email}.`);
+    } catch (err) {
+      Alert.alert('Reset Failed', err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
   return (
     <FlatList
       style={styles.root}
@@ -129,8 +145,15 @@ export function AdminUsersScreen() {
           </View>
           <Text style={styles.meta}>{item.email} • {item.role}</Text>
           <Text style={styles.meta}>Sheet: {item.sheetName || '—'} • Project: {item.defaultProject || '—'}</Text>
-          <View style={{ flexDirection: 'row', gap: 8, marginTop: 10 }}>
+          <View style={{ flexDirection: 'row', gap: 8, marginTop: 10, flexWrap: 'wrap' }}>
             <PrimaryButton label="Edit" variant="secondary" onPress={() => selectUser(item)} />
+            <PrimaryButton
+              label="Reset Password"
+              variant="secondary"
+              disabled={!item.active}
+              loading={busyId === `reset-${item.userId}`}
+              onPress={() => void sendUserReset(item)}
+            />
             <PrimaryButton
               label={item.active ? 'Disable' : 'Enable'}
               variant={item.active ? 'danger' : 'secondary'}

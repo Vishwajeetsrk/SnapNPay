@@ -57,7 +57,7 @@ export async function signInWebGoogle(): Promise<{ firebaseIdToken: string } | n
     return { firebaseIdToken };
   } catch (err) {
     const code = (err as { code?: string })?.code || '';
-    if (code === 'auth/popup-blocked') {
+    if (code === 'auth/popup-blocked' || code === 'auth/operation-not-supported-in-this-environment') {
       await signInWithRedirect(auth, provider);
       return null;
     }

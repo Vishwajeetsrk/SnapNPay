@@ -6,6 +6,7 @@ import {
   type WebExpenseRecord,
   type WebUser,
 } from '../api';
+import { sendWebPasswordReset } from '../firebase';
 
 function escapeHtml(text: string): string {
   return String(text || '')
@@ -167,7 +168,7 @@ export function AdminConsole({
                     <td><strong>{u.name}</strong><br /><span style={{ fontSize: 12, color: 'var(--muted)' }}>{u.email}</span></td>
                     <td>{u.role}</td>
                     <td><span className={`badge ${u.active ? 'badge-ok' : 'badge-err'}`}>{u.active ? 'ACTIVE' : 'DISABLED'}</span></td>
-                    <td>
+                    <td style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                       <button
                         className="btn btn-secondary"
                         style={{ minHeight: 34, padding: '4px 10px' }}
@@ -180,6 +181,20 @@ export function AdminConsole({
                         }}
                       >
                         Edit
+                      </button>
+                      <button
+                        className="btn btn-secondary"
+                        style={{ minHeight: 34, padding: '4px 10px' }}
+                        disabled={!u.active}
+                        onClick={async () => {
+                          const res = await webApi.adminSendPasswordReset(u.email);
+                          if (res.clientTriggerRequired) {
+                            await sendWebPasswordReset(u.email);
+                          }
+                          setMsg(`Password reset email sent to ${u.email}.`);
+                        }}
+                      >
+                        Reset Password
                       </button>
                     </td>
                   </tr>

@@ -268,4 +268,9 @@ export const mobileApi = {
       '/api/admin/duplicates/fix',
       { method: 'POST', body: JSON.stringify({}) }
     ),
+  adminSendPasswordReset: (email: string) =>
+    apiRequest<{ email: string; clientTriggerRequired: boolean; message: string }>('/api/admin/users/send-reset', {
+      method: 'POST',
+      body: JSON.stringify({ email }),
+    }),
 };
