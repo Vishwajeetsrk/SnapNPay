@@ -1,9 +1,9 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, AppState, Pressable, Text, View } from 'react-native';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, Animated, AppState, LayoutChangeEvent, Pressable, StyleSheet, Text, View } from 'react-native';
 import { NavigationContainer } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
-import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
+import { createBottomTabNavigator, type BottomTabBarProps } from '@react-navigation/bottom-tabs';
 import Ionicons from 'react-native-vector-icons/Ionicons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError, mobileApi } from '../api/client';
@@ -64,6 +64,186 @@ function BrandHeaderTitle({ title }: { title: string }) {
   );
 }
 
+function AnimatedCapsuleTabBar({ state, descriptors, navigation }: BottomTabBarProps) {
+  const insets = useSafeAreaInsets();
+  const [containerWidth, setContainerWidth] = useState(0);
+  const activeIndex = state.index;
+  const translateX = useRef(new Animated.Value(0)).current;
+
+  const visibleRoutes = state.routes.filter((route) => {
+    const { options } = descriptors[route.key];
+    if (options.tabBarButton) {
+      const btn = options.tabBarButton({} as any);
+      if (btn === null) return false;
+    }
+    return true;
+  });
+
+  const numTabs = visibleRoutes.length || 1;
+  const itemWidth = containerWidth > 0 ? (containerWidth - 12) / numTabs : 0;
+
+  useEffect(() => {
+    const activeRouteKey = state.routes[activeIndex]?.key;
+    const targetIdx = visibleRoutes.findIndex((r) => r.key === activeRouteKey);
+    const safeIdx = targetIdx >= 0 ? targetIdx : 0;
+
+    Animated.spring(translateX, {
+      toValue: safeIdx * itemWidth,
+      stiffness: 450,
+      damping: 32,
+      mass: 0.8,
+      useNativeDriver: true,
+    }).start();
+  }, [activeIndex, itemWidth, state.routes, visibleRoutes, translateX]);
+
+  const onLayout = (e: LayoutChangeEvent) => {
+    setContainerWidth(e.nativeEvent.layout.width);
+  };
+
+  const activeRouteName = state.routes[activeIndex]?.name;
+  const showFloatingAction = activeRouteName !== 'NewExpense' && activeRouteName !== 'Profile';
+
+  return (
+    <View style={[navStyles.bottomContainer, { paddingBottom: Math.max(insets.bottom, 10) }]}>
+      {showFloatingAction ? (
+        <Pressable
+          style={navStyles.floatingActionPill}
+          onPress={() => navigation.navigate('NewExpense')}
+        >
+          <Ionicons name="add" size={18} color="#FFFFFF" />
+          <Text style={navStyles.floatingActionText}>New Expense</Text>
+        </Pressable>
+      ) : null}
+
+      <View style={navStyles.capsuleNav} onLayout={onLayout}>
+        {itemWidth > 0 ? (
+          <Animated.View
+            style={[
+              navStyles.activePill,
+              {
+                width: itemWidth,
+                transform: [{ translateX }],
+              },
+            ]}
+          />
+        ) : null}
+
+        {visibleRoutes.map((route) => {
+          const isFocused = state.routes[state.index].key === route.key;
+          const { options } = descriptors[route.key];
+          const label = options.title || route.name;
+
+          const onPress = () => {
+            const event = navigation.emit({
+              type: 'tabPress',
+              target: route.key,
+              canPreventDefault: true,
+            });
+            if (!isFocused && !event.defaultPrevented) {
+              navigation.navigate(route.name);
+            }
+          };
+
+          return (
+            <Pressable
+              key={route.key}
+              onPress={onPress}
+              style={navStyles.tabItem}
+              accessibilityRole="button"
+              accessibilityState={isFocused ? { selected: true } : {}}
+              accessibilityLabel={options.tabBarAccessibilityLabel}
+            >
+              {options.tabBarIcon ? (
+                options.tabBarIcon({
+                  focused: isFocused,
+                  color: isFocused ? T.primary : '#6B7280',
+                  size: 22,
+                })
+              ) : null}
+              <Text
+                style={[
+                  navStyles.tabLabel,
+                  { color: isFocused ? T.primary : '#6B7280', fontWeight: isFocused ? '800' : '600' },
+                ]}
+                numberOfLines={1}
+              >
+                {label}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
+    </View>
+  );
+}
+
+const navStyles = StyleSheet.create({
+  bottomContainer: {
+    position: 'absolute',
+    bottom: 0,
+    left: 0,
+    right: 0,
+    alignItems: 'center',
+    paddingHorizontal: 12,
+  },
+  floatingActionPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: T.primary,
+    paddingHorizontal: 16,
+    paddingVertical: 9,
+    borderRadius: 999,
+    marginBottom: 10,
+    elevation: 6,
+    shadowColor: T.deepGreen,
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.25,
+    shadowRadius: 10,
+  },
+  floatingActionText: {
+    color: '#FFFFFF',
+    fontSize: 13,
+    fontWeight: '800',
+  },
+  capsuleNav: {
+    flexDirection: 'row',
+    width: '100%',
+    height: 60,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 999,
+    padding: 6,
+    alignItems: 'center',
+    elevation: 10,
+    shadowColor: '#174422',
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.14,
+    shadowRadius: 16,
+    borderWidth: 1,
+    borderColor: 'rgba(52, 122, 61, 0.12)',
+  },
+  activePill: {
+    position: 'absolute',
+    top: 6,
+    left: 6,
+    height: 48,
+    backgroundColor: '#E8F5E9',
+    borderRadius: 999,
+  },
+  tabItem: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    height: 48,
+    zIndex: 1,
+  },
+  tabLabel: {
+    fontSize: 10,
+    marginTop: 2,
+    textAlign: 'center',
+  },
+});
+
 function EmployeeTabs({
   isAdminOrFinance,
   user,
@@ -73,26 +253,10 @@ function EmployeeTabs({
   user?: MobileUser;
   onSignedOut: () => Promise<void>;
 }) {
-  const insets = useSafeAreaInsets();
   return (
     <TabNav.Navigator
+      tabBar={(props) => <AnimatedCapsuleTabBar {...props} />}
       screenOptions={({ navigation }) => ({
-        tabBarActiveTintColor: '#FFFFFF',
-        tabBarInactiveTintColor: 'rgba(255,255,255,0.74)',
-        tabBarActiveBackgroundColor: T.primary,
-        tabBarItemStyle: { borderRadius: 999, margin: 2, paddingVertical: 2 },
-        tabBarLabelStyle: { fontSize: 10.5, fontWeight: '700', marginBottom: 1 },
-        tabBarStyle: {
-          backgroundColor: T.deepGreen,
-          borderTopWidth: 0,
-          marginHorizontal: 12,
-          marginBottom: 10,
-          borderRadius: 999,
-          height: 64 + Math.max(insets.bottom, 8),
-          paddingBottom: Math.max(insets.bottom, 8),
-          paddingHorizontal: 4,
-          elevation: 6,
-        },
         headerStyle: { backgroundColor: T.warmSurface },
         headerTintColor: T.deepGreen,
         headerTitleStyle: { fontWeight: '700' },
