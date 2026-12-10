@@ -119,6 +119,9 @@ function verifyBridgeSignature_(body, secret) {
   const action = String(body.action || '').trim();
   const actorEmail = String(body.actorEmail || '').trim().toLowerCase();
 
+  // Use payloadString if provided, otherwise fallback to object stringification
+  const payloadString = typeof body.payloadString === 'string' ? body.payloadString : JSON.stringify(body.payload || {});
+
   if (!ts || !nonce || !sig || !action) {
     throw new Error('SNP-BRIDGE-AUTH: Missing signature fields (ts, nonce, sig, action).');
   }
@@ -129,7 +132,7 @@ function verifyBridgeSignature_(body, secret) {
     throw new Error('SNP-BRIDGE-AUTH: Bridge request expired (replay window exceeded).');
   }
 
-  const canonical = ts + ':' + nonce + ':' + action + ':' + JSON.stringify(body.payload || {}) + ':' + actorEmail;
+  const canonical = ts + ':' + nonce + ':' + action + ':' + payloadString + ':' + actorEmail;
   const computedBytes = Utilities.computeHmacSha256Signature(canonical, secret);
   const expectedHex = bytesToHexBridge_(computedBytes);
   if (!timingSafeHexEqual_(sig, expectedHex)) {
@@ -277,7 +280,8 @@ function doPost(e) {
     verifyBridgeSignature_(body, expectedSecret);
 
     const action = String(body.action || '').trim();
-    const payload = body.payload || {};
+    // Parse payloadString if present to avoid HMAC mismatch on complex objects
+    const payload = body.payloadString ? JSON.parse(body.payloadString) : (body.payload || {});
     const ss = getMainSpreadsheet_();
     const runtime = getRuntimeSettings_(ss);
 

@@ -18,6 +18,7 @@ import {
   ShieldCheck,
   User,
 } from 'lucide-react';
+import { MagnificationDock } from './ui/magnification-dock';
 import { setWebToken } from '../api';
 import type { WebBrandingFull, WebUserFull } from '../extendedApi';
 import { GuardiansUmbrellaSvg } from './BrandMark';
@@ -307,8 +308,18 @@ export function CorbelNavShell({
               </div>
             </button>
 
-            <div className="cb-desktop-pills">
-              <CorbelPillTabs items={navItems} value={tab} onSelect={onSelectTab} />
+            <div className="cb-desktop-pills" style={{ display: 'flex', flex: 1, justifyContent: 'center' }}>
+              <MagnificationDock
+                items={navItems.map(item => ({
+                  icon: item.icon,
+                  label: item.label,
+                  isActive: item.id === tab,
+                  onClick: () => onSelectTab(item.id)
+                }))}
+                panelHeight={58}
+                baseItemSize={40}
+                magnification={52}
+              />
             </div>
 
             <div className="cb-top-right">

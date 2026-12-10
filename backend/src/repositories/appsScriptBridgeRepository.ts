@@ -86,7 +86,10 @@ export class AppsScriptBridgeRepository extends MemoryRepository {
     const ts = Date.now();
     const nonce = crypto.randomUUID();
     const cleanActor = actorEmail.trim().toLowerCase();
-    const canonical = `${ts}:${nonce}:${action}:${JSON.stringify(payload || {})}:${cleanActor}`;
+
+    // Deterministic stringification to avoid HMAC mismatches
+    const payloadString = JSON.stringify(payload || {});
+    const canonical = `${ts}:${nonce}:${action}:${payloadString}:${cleanActor}`;
     const sig = hmacSignature(canonical, this.sharedSecret);
 
     const controller = new AbortController();
@@ -95,7 +98,7 @@ export class AppsScriptBridgeRepository extends MemoryRepository {
       const res = await fetch(this.bridgeUrl, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action, payload, actorEmail: cleanActor, ts, nonce, sig }),
+        body: JSON.stringify({ action, payloadString, actorEmail: cleanActor, ts, nonce, sig }),
         signal: controller.signal,
       });
       if (!res.ok) {
