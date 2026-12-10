@@ -12,6 +12,35 @@ export function isPrivateOrLocalHostname(hostname: string): boolean {
   return PRIVATE_OR_LOCAL_HOST_RE.test(clean);
 }
 
+function parseEndpointUrlParts(raw: string): { protocol: string; hostname: string; port: string } | null {
+  const m = raw.match(/^([a-zA-Z][a-zA-Z\d+.-]*):\/\/([^/?#]+)(?:[/?#].*)?$/);
+  if (!m) return null;
+  const protocol = `${m[1].toLowerCase()}:`;
+  const authority = m[2].replace(/^[^@]+@/, '');
+  let hostname = authority;
+  let port = '';
+  if (authority.startsWith('[')) {
+    const bracketEnd = authority.indexOf(']');
+    if (bracketEnd < 0) return null;
+    hostname = authority.slice(0, bracketEnd + 1);
+    const rest = authority.slice(bracketEnd + 1);
+    if (rest) {
+      if (!/^:\d+$/.test(rest)) return null;
+      port = rest.slice(1);
+    }
+  } else {
+    const colonIdx = authority.indexOf(':');
+    if (colonIdx >= 0) {
+      hostname = authority.slice(0, colonIdx);
+      const rawPort = authority.slice(colonIdx + 1);
+      if (!/^\d+$/.test(rawPort)) return null;
+      port = rawPort;
+    }
+  }
+  if (!hostname || /\s/.test(hostname)) return null;
+  return { protocol, hostname, port };
+}
+
 export function validateApiEndpointUrl(
   rawUrl: string | undefined,
   envMode: AppEnvironmentMode,
@@ -25,10 +54,8 @@ export function validateApiEndpointUrl(
     return isAndroidEmulator ? 'http://10.0.2.2:4000' : 'http://localhost:4000';
   }
 
-  let parsed: URL;
-  try {
-    parsed = new URL(trimmed);
-  } catch {
+  const parsed = parseEndpointUrlParts(trimmed);
+  if (!parsed) {
     throw new Error('SNP-CONFIG-001: API URL must be a valid URL.');
   }
 

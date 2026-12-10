@@ -15,6 +15,13 @@ import type {
 
 export const API_BASE_URL = getPublicApiUrl();
 
+function buildQueryString(params: Record<string, string | number | undefined>): string {
+  return Object.entries(params)
+    .filter(([, val]) => val !== undefined && String(val).length > 0)
+    .map(([key, val]) => `${encodeURIComponent(key)}=${encodeURIComponent(String(val))}`)
+    .join('&');
+}
+
 export class ApiError extends Error {
   readonly status: number;
   readonly errorCode: string;
@@ -127,14 +134,15 @@ export const mobileApi = {
       };
     }>('/api/dashboard'),
   listRecords: (params: { query?: string; status?: string; category?: string; page?: number; pageSize?: number }) => {
-    const qs = new URLSearchParams();
-    if (params.query) qs.set('query', params.query);
-    if (params.status) qs.set('status', params.status);
-    if (params.category) qs.set('category', params.category);
-    qs.set('page', String(params.page || 1));
-    qs.set('pageSize', String(params.pageSize || 20));
+    const qs = buildQueryString({
+      query: params.query,
+      status: params.status,
+      category: params.category,
+      page: params.page || 1,
+      pageSize: params.pageSize || 20,
+    });
     return apiRequest<{ items: MobileExpenseRecord[]; total: number; page: number; totalPages: number }>(
-      `/api/records?${qs.toString()}`
+      `/api/records?${qs}`
     );
   },
   getRecord: (id: string) => apiRequest<{ record: MobileExpenseRecord }>(`/api/records/${encodeURIComponent(id)}`),
@@ -225,8 +233,11 @@ export const mobileApi = {
       body: JSON.stringify(patch),
     }),
   adminListAudits: (page = 1, pageSize = 20, query = '') => {
-    const qs = new URLSearchParams({ page: String(page), pageSize: String(pageSize) });
-    if (query) qs.set('query', query);
+    const qs = buildQueryString({
+      page,
+      pageSize,
+      query: query || undefined,
+    });
     return apiRequest<{
       items: Array<{
         logId: string;
@@ -242,7 +253,7 @@ export const mobileApi = {
       total: number;
       page: number;
       totalPages: number;
-    }>(`/api/admin/audit?${qs.toString()}`);
+    }>(`/api/admin/audit?${qs}`);
   },
   adminRunAiCheck: (reimbursementId: string) =>
     apiRequest<{ result: Record<string, unknown> }>(

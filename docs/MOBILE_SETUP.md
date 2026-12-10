@@ -56,10 +56,15 @@ cd mobile\android
 # Or AAB: .\gradlew.bat bundleRelease
 ```
 
-### iOS Archive / IPA (macOS)
+### iOS Archive / Cloud Simulator Build (macOS or GitHub Actions)
+
+`mobile/ios/project.yml` generates `SnapNPay.xcodeproj` via **XcodeGen**, or triggers automatically on GitHub Actions (`macos-latest`) via [ci-and-ios.yml](../.github/workflows/ci-and-ios.yml):
 
 ```bash
 npm --prefix mobile run bundle:ios
-cd mobile/ios && pod install
+cd mobile/ios
+brew install xcodegen   # once on macOS
+xcodegen generate
+pod install
 xcodebuild -workspace SnapNPay.xcworkspace -scheme SnapNPay -configuration Release -archivePath build/SnapNPay.xcarchive archive
 ```

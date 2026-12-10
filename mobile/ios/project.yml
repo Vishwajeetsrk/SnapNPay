@@ -1,0 +1,53 @@
+name: SnapNPay
+options:
+  bundleIdPrefix: org.godreams
+  deploymentTarget:
+    iOS: "15.0"
+settings:
+  base:
+    IPHONEOS_DEPLOYMENT_TARGET: "15.0"
+    SWIFT_VERSION: "5.0"
+    CLANG_CXX_LANGUAGE_STANDARD: "c++20"
+    ENABLE_BITCODE: NO
+targets:
+  SnapNPay:
+    type: application
+    platform: iOS
+    deploymentTarget: "15.0"
+    sources:
+      - path: SnapNPay
+        excludes:
+          - "**/.DS_Store"
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: org.godreams.snapnpay
+        PRODUCT_NAME: SnapNPay
+        INFOPLIST_FILE: SnapNPay/Info.plist
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        MARKETING_VERSION: "2.0.1"
+        CURRENT_PROJECT_VERSION: "3"
+        OTHER_LDFLAGS:
+          - "$(inherited)"
+          - "-ObjC"
+          - "-lc++"
+    postBuildScripts:
+      - name: Bundle React Native code and images
+        shell: /bin/sh
+        script: |
+          set -e
+          if [ "$CONFIGURATION" = "Release" ]; then
+            export SNAPNPAY_ENVIRONMENT="${SNAPNPAY_ENVIRONMENT:-PRODUCTION}"
+            export SNAPNPAY_API_URL="${SNAPNPAY_API_URL:-https://websnapnpay.vercel.app}"
+          fi
+          WITH_ENVIRONMENT="$REACT_NATIVE_PATH/scripts/xcode/with-environment.sh"
+          REACT_NATIVE_XCODE="$REACT_NATIVE_PATH/scripts/react-native-xcode.sh"
+          /bin/sh -c "$WITH_ENVIRONMENT $REACT_NATIVE_XCODE"
+schemes:
+  SnapNPay:
+    build:
+      targets:
+        SnapNPay: all
+    run:
+      config: Debug
+    archive:
+      config: Release

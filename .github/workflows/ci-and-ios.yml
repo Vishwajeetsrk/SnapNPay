@@ -1,0 +1,94 @@
+name: SnapNPay CI & iOS Cloud Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  verify-all:
+    name: Verify Apps Script, Backend, Web & Mobile
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: npm run verify
+      - run: npm --prefix backend ci && npm --prefix backend run verify
+      - run: npm --prefix web ci && npm --prefix web run verify
+      - run: npm --prefix mobile ci && npm --prefix mobile run verify
+
+  ios-cloud-build:
+    name: Build iOS App on macOS (Xcode + CocoaPods)
+    runs-on: macos-latest
+    needs: [verify-all]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install Mobile Dependencies
+        run: npm --prefix mobile ci
+
+      - name: Prepare Public Production Mobile Env
+        env:
+          SNAPNPAY_GOOGLE_WEB_CLIENT_ID: ${{ vars.SNAPNPAY_GOOGLE_WEB_CLIENT_ID }}
+          SNAPNPAY_GOOGLE_IOS_CLIENT_ID: ${{ vars.SNAPNPAY_GOOGLE_IOS_CLIENT_ID }}
+        run: |
+          cat <<EOF > mobile/.env
+          SNAPNPAY_ENVIRONMENT=PRODUCTION
+          SNAPNPAY_API_URL=https://websnapnpay.vercel.app
+          SNAPNPAY_GOOGLE_WEB_CLIENT_ID=${SNAPNPAY_GOOGLE_WEB_CLIENT_ID}
+          SNAPNPAY_GOOGLE_IOS_CLIENT_ID=${SNAPNPAY_GOOGLE_IOS_CLIENT_ID}
+          EOF
+
+      - name: Restore iOS GoogleService-Info.plist (if secret configured)
+        env:
+          IOS_GOOGLE_SERVICE_PLIST_B64: ${{ secrets.IOS_GOOGLE_SERVICE_PLIST_B64 }}
+        run: |
+          if [ -n "$IOS_GOOGLE_SERVICE_PLIST_B64" ]; then
+            echo "$IOS_GOOGLE_SERVICE_PLIST_B64" | base64 --decode > mobile/ios/SnapNPay/GoogleService-Info.plist
+            echo "Restored GoogleService-Info.plist cleanly."
+          else
+            echo "Warning: IOS_GOOGLE_SERVICE_PLIST_B64 secret not set; building Simulator binary without embedded plist."
+          fi
+
+      - name: Generate Xcode Project & Install CocoaPods
+        run: |
+          brew install xcodegen
+          cd mobile/ios
+          xcodegen generate
+          pod install --repo-update
+
+      - name: Build iOS Simulator Release App (No Metro Runtime Dependency)
+        run: |
+          set -o pipefail
+          cd mobile/ios
+          xcodebuild \
+            -workspace SnapNPay.xcworkspace \
+            -scheme SnapNPay \
+            -configuration Release \
+            -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            build | xcpretty || xcodebuild \
+            -workspace SnapNPay.xcworkspace \
+            -scheme SnapNPay \
+            -configuration Release \
+            -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            build
+
+      - name: Upload Built iOS Simulator Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: SnapNPay-iOS-Simulator-App
+          path: mobile/ios/build/Build/Products/Release-iphonesimulator/SnapNPay.app
+          if-no-files-found: warn

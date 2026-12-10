@@ -154,12 +154,13 @@ $env:JAVA_HOME="C:\Users\Vishwajeet\.gradle\jdks\eclipse_adoptium-17-amd64-windo
 # Output: mobile/android/app/build/outputs/apk/release/app-release.apk
 ```
 
-### Build iOS Release Archive (macOS)
+### Build iOS Release Archive / Cloud Simulator Build (macOS or GitHub Actions)
 ```bash
 npm --prefix mobile run bundle:ios
-cd mobile/ios && pod install
+cd mobile/ios && xcodegen generate && pod install
 xcodebuild -workspace SnapNPay.xcworkspace -scheme SnapNPay -configuration Release -archivePath build/SnapNPay.xcarchive archive
 ```
+> Automated cloud builds run on macOS via [`.github/workflows/ci-and-ios.yml`](./.github/workflows/ci-and-ios.yml) (no local Mac required for Windows development).
 
 ### Deploy Standalone Web App + API (`web/`)
 - **Vercel (`dreamssync/web` -> `https://websnapnpay.vercel.app/`):** Uses `rootDirectory: "web"` to deploy **both** `web/dist` (Vite React SPA) and `/api/*` (`web/api/index.mjs`, bundled from `backend/src/app.ts` via `npm --prefix web run build:api`). Configure secrets (`JWT_SECRET`, `BRIDGE_SHARED_SECRET`, `FIREBASE_*`, `APPS_SCRIPT_BRIDGE_URL`, `GOOGLE_CLIENT_ID`, `CORS_ALLOWED_ORIGINS`) and `VITE_*` public variables in Vercel Environment Variables.
