@@ -73,7 +73,10 @@ export function App() {
         setWebToken(null);
         setHasToken(false);
       } else {
-        setBootError(err instanceof Error ? err.message : 'Unable to connect to SnapNPay API. Please retry.');
+        const cached = readWebCache<CachedBootstrap>('bootstrap');
+        if (!cached || !cached.user || !cached.branding) {
+          setBootError(err instanceof Error ? err.message : 'Unable to connect to SnapNPay API. Please retry.');
+        }
       }
     } finally {
       setLoading(false);

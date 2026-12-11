@@ -376,6 +376,8 @@ export class AppsScriptBridgeRepository extends MemoryRepository {
   private invalidateRecordCaches(): void {
     this.recordsCache.clear();
     this.auditsCache.clear();
+    this.bootstrapCache.clear();
+    this.dropdownCache.clear();
   }
 
   override async listRecords(filter: RecordFilter, actorEmail?: string): Promise<PaginatedResult<ExpenseRecord>> {
@@ -460,22 +462,37 @@ export class AppsScriptBridgeRepository extends MemoryRepository {
     );
   }
 
+  private bootstrapCache = new Map<string, { data: { user?: UserRecord; branding: OrganizationBranding; lists: DropdownOption[] }; expiresAt: number }>();
+
   async getBootstrapForUser(actorEmail: string): Promise<{ user?: UserRecord; branding: OrganizationBranding; lists: DropdownOption[] }> {
-    const boot = await this.callBridge<{
-      user?: Record<string, unknown>;
-      config?: Record<string, unknown>;
-      lists?: Record<string, unknown>[];
-    }>('bootstrap', {}, this.getServiceActor(actorEmail));
-    const branding = this.mapPublicConfigToBranding(boot?.config || {});
-    this.brandingCache = { branding, expiresAt: Date.now() + BRANDING_CACHE_TTL_MS };
-    const lists = (boot?.lists || []).map((x) => this.mapBridgeDropdown(x));
-    this.dropdownCache.set(false, { options: lists, expiresAt: Date.now() + DROPDOWN_CACHE_TTL_MS });
-    const mappedUser = boot?.user ? this.mapBridgeUser(boot.user) : undefined;
-    if (mappedUser) {
-      this.userCache.set(mappedUser.email, { user: mappedUser, expiresAt: Date.now() + USER_CACHE_TTL_MS });
-      this.rememberUser(mappedUser);
+    const cleanActor = String(actorEmail || '').trim().toLowerCase();
+    const cached = this.bootstrapCache.get(cleanActor);
+    if (cached && Date.now() < cached.expiresAt) {
+      return cached.data;
     }
-    return { user: mappedUser, branding, lists };
+
+    try {
+      const boot = await this.callBridge<{
+        user?: Record<string, unknown>;
+        config?: Record<string, unknown>;
+        lists?: Record<string, unknown>[];
+      }>('bootstrap', {}, this.getServiceActor(cleanActor));
+      const branding = this.mapPublicConfigToBranding(boot?.config || {});
+      this.brandingCache = { branding, expiresAt: Date.now() + BRANDING_CACHE_TTL_MS };
+      const lists = (boot?.lists || []).map((x) => this.mapBridgeDropdown(x));
+      this.dropdownCache.set(false, { options: lists, expiresAt: Date.now() + DROPDOWN_CACHE_TTL_MS });
+      const mappedUser = boot?.user ? this.mapBridgeUser(boot.user) : undefined;
+      if (mappedUser) {
+        this.userCache.set(mappedUser.email, { user: mappedUser, expiresAt: Date.now() + USER_CACHE_TTL_MS });
+        this.rememberUser(mappedUser);
+      }
+      const data = { user: mappedUser, branding, lists };
+      this.bootstrapCache.set(cleanActor, { data, expiresAt: Date.now() + 300000 });
+      return data;
+    } catch (err) {
+      if (cached) return cached.data;
+      throw err;
+    }
   }
 
   override async storeDocument(file: UploadedFilePayload): Promise<DocumentRecord> {
