@@ -29,8 +29,8 @@ export function PrimaryButton({
   iconName?: string;
   variant?: 'primary' | 'secondary' | 'danger';
 }) {
-  const bg = variant === 'danger' ? T.danger : variant === 'secondary' ? '#FFFFFF' : '#FDBF08';
-  const color = variant === 'secondary' ? '#142847' : variant === 'danger' ? '#FFFFFF' : '#142847';
+  const bg = variant === 'danger' ? T.danger : variant === 'secondary' ? '#FFFFFF' : T.primary;
+  const color = variant === 'secondary' ? T.primary : '#FFFFFF';
   return (
     <Pressable
       accessibilityRole="button"
