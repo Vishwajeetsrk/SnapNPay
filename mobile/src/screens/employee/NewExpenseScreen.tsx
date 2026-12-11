@@ -241,12 +241,118 @@ function FileUploadRow({
   );
 }
 
+function CalendarPickerModal({
+  visible,
+  value,
+  onSelect,
+  onClose,
+}: {
+  visible: boolean;
+  value: string;
+  onSelect: (dateStr: string) => void;
+  onClose: () => void;
+}) {
+  const [viewDate, setViewDate] = useState(() => {
+    const d = new Date(value || Date.now());
+    return isNaN(d.getTime()) ? new Date() : d;
+  });
+
+  const year = viewDate.getFullYear();
+  const month = viewDate.getMonth();
+
+  const monthNames = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+  const dayNames = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'];
+
+  const daysInMonth = new Date(year, month + 1, 0).getDate();
+  const firstDayIndex = new Date(year, month, 1).getDay();
+
+  const cells: Array<{ day: number | null; dateStr: string }> = [];
+  for (let i = 0; i < firstDayIndex; i++) {
+    cells.push({ day: null, dateStr: '' });
+  }
+  for (let d = 1; d <= daysInMonth; d++) {
+    const mm = String(month + 1).padStart(2, '0');
+    const dd = String(d).padStart(2, '0');
+    cells.push({ day: d, dateStr: `${year}-${mm}-${dd}` });
+  }
+
+  function changeMonth(delta: number) {
+    const next = new Date(viewDate);
+    next.setMonth(next.getMonth() + delta);
+    setViewDate(next);
+  }
+
+  return (
+    <Modal visible={visible} animationType="fade" transparent onRequestClose={onClose}>
+      <Pressable style={styles.modalBackdrop} onPress={onClose}>
+        <Pressable style={styles.calendarCard} onPress={(e) => e.stopPropagation()}>
+          <View style={styles.calHeader}>
+            <Pressable onPress={() => changeMonth(-1)} style={styles.calNavBtn}>
+              <Ionicons name="chevron-back-outline" size={20} color={T.primary} />
+            </Pressable>
+            <Text style={styles.calTitle}>
+              {monthNames[month]} {year}
+            </Text>
+            <Pressable onPress={() => changeMonth(1)} style={styles.calNavBtn}>
+              <Ionicons name="chevron-forward-outline" size={20} color={T.primary} />
+            </Pressable>
+          </View>
+
+          <View style={styles.calDayNameRow}>
+            {dayNames.map((d) => (
+              <Text key={d} style={styles.calDayNameText}>{d}</Text>
+            ))}
+          </View>
+
+          <View style={styles.calGrid}>
+            {cells.map((c, idx) => {
+              if (!c.day) {
+                return <View key={`blank-${idx}`} style={styles.calCell} />;
+              }
+              const active = value === c.dateStr;
+              return (
+                <Pressable
+                  key={c.dateStr}
+                  onPress={() => {
+                    onSelect(c.dateStr);
+                    onClose();
+                  }}
+                  style={[styles.calCell, active && { backgroundColor: T.primary, borderRadius: 999 }]}
+                >
+                  <Text style={[styles.calCellText, active && { color: '#fff', fontWeight: '800' }]}>{c.day}</Text>
+                </Pressable>
+              );
+            })}
+          </View>
+
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: 14 }}>
+            <Pressable
+              onPress={() => {
+                const today = new Date().toISOString().slice(0, 10);
+                onSelect(today);
+                onClose();
+              }}
+              style={styles.chip}
+            >
+              <Text style={styles.chipText}>Select Today</Text>
+            </Pressable>
+            <Pressable onPress={onClose} style={[styles.chip, { backgroundColor: T.primary, borderColor: T.primary }]}>
+              <Text style={[styles.chipText, { color: '#fff' }]}>Done</Text>
+            </Pressable>
+          </View>
+        </Pressable>
+      </Pressable>
+    </Modal>
+  );
+}
+
 export function NewExpenseScreen() {
   const qc = useQueryClient();
   const boot = useQuery({ queryKey: ['bootstrap'], queryFn: () => mobileApi.getBootstrap() });
 
   const [step, setStep] = useState<number>(1);
   const [expenseDate, setExpenseDate] = useState(new Date().toISOString().slice(0, 10));
+  const [showCal, setShowCal] = useState(false);
   const [expenseType, setExpenseType] = useState('');
   const [location, setLocation] = useState('');
   const [cciName, setCciName] = useState('');
@@ -639,7 +745,7 @@ export function NewExpenseScreen() {
         {step === 1 ? (
           <View>
             <Text style={styles.label}>Expense Date *</Text>
-            <View style={styles.dateInputRow}>
+            <Pressable onPress={() => setShowCal(true)} style={styles.dateInputRow}>
               <Ionicons name="calendar-outline" size={20} color={T.primary} style={{ marginRight: 8 }} />
               <TextInput
                 value={expenseDate}
@@ -647,7 +753,8 @@ export function NewExpenseScreen() {
                 placeholder="YYYY-MM-DD"
                 style={[styles.input, { flex: 1, borderWidth: 0, paddingHorizontal: 0 }]}
               />
-            </View>
+              <Ionicons name="calendar" size={18} color={T.primary} />
+            </Pressable>
             <View style={{ flexDirection: 'row', gap: 8, marginTop: 10 }}>
               <Pressable
                 onPress={() => setExpenseDate(new Date().toISOString().slice(0, 10))}
@@ -665,10 +772,19 @@ export function NewExpenseScreen() {
               >
                 <Text style={styles.chipText}>Yesterday</Text>
               </Pressable>
+              <Pressable onPress={() => setShowCal(true)} style={styles.chip}>
+                <Text style={styles.chipText}>Open Calendar 📅</Text>
+              </Pressable>
             </View>
             <Text style={[styles.muted, { marginTop: 8 }]}>
               Formatted Date: {formatDisplayDate(expenseDate)}
             </Text>
+            <CalendarPickerModal
+              visible={showCal}
+              value={expenseDate}
+              onSelect={setExpenseDate}
+              onClose={() => setShowCal(false)}
+            />
           </View>
         ) : null}
 
@@ -901,6 +1017,27 @@ const styles = StyleSheet.create({
   label: { fontSize: 13.5, fontWeight: '700', color: T.secondary, marginBottom: 8 },
   suggestHeading: { fontSize: 12, fontWeight: '700', color: T.muted, marginBottom: 6 },
   muted: { fontSize: 13, color: T.muted },
+  calendarCard: {
+    backgroundColor: '#fff',
+    borderRadius: 20,
+    padding: 18,
+    marginHorizontal: 16,
+    width: '90%',
+    alignSelf: 'center',
+  },
+  calHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 12,
+  },
+  calTitle: { fontSize: 16, fontWeight: '800', color: T.deepGreen },
+  calNavBtn: { padding: 6 },
+  calDayNameRow: { flexDirection: 'row', justifyContent: 'space-around', marginBottom: 8 },
+  calDayNameText: { width: 34, textAlign: 'center', fontSize: 12, fontWeight: '700', color: T.muted },
+  calGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 2, justifyContent: 'space-around' },
+  calCell: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center' },
+  calCellText: { fontSize: 14, fontWeight: '600', color: T.text },
   dropdownTrigger: {
     minHeight: 48,
     borderWidth: 1,
