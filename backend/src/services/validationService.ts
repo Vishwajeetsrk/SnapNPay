@@ -96,6 +96,11 @@ export function validateUploadedFile(
   const safeFilename = sanitizeUploadFilename(filename);
   const cleanMime = String(mimeType || '').trim().toLowerCase();
   const supported = new Set([
+    'image/jpeg',
+    'image/jpg',
+    'image/png',
+    'image/webp',
+    'application/pdf',
     ...branding.allowedMimeTypes.map((m) => m.toLowerCase()),
     'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
     'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',

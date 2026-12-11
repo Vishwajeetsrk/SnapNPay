@@ -772,8 +772,9 @@ export function NewExpenseScreen() {
               >
                 <Text style={styles.chipText}>Yesterday</Text>
               </Pressable>
-              <Pressable onPress={() => setShowCal(true)} style={styles.chip}>
-                <Text style={styles.chipText}>Open Calendar 📅</Text>
+              <Pressable onPress={() => setShowCal(true)} style={[styles.chip, { flexDirection: 'row', alignItems: 'center', gap: 5 }]}>
+                <Ionicons name="calendar-outline" size={15} color={T.deepGreen} />
+                <Text style={styles.chipText}>Open Calendar</Text>
               </Pressable>
             </View>
             <Text style={[styles.muted, { marginTop: 8 }]}>
