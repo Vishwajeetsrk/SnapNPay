@@ -167,8 +167,8 @@ export function AdminConsole({
   const [websiteUrl, setWebsiteUrl] = useState(branding.websiteUrl || 'https://godreams.org/');
   const [logoUrl, setLogoUrl] = useState(branding.logoUrl || '');
   const [currencySymbol, setCurrencySymbol] = useState(branding.currencySymbol || '₹');
-  const [primaryColor, setPrimaryColor] = useState(branding.primaryColor || '#347A3D');
-  const [secondaryColor, setSecondaryColor] = useState(branding.secondaryColor || '#245F30');
+  const [primaryColor, setPrimaryColor] = useState(branding.primaryColor || '#fdbf08');
+  const [secondaryColor, setSecondaryColor] = useState(branding.secondaryColor || '#314d7c');
   const [ocrMode, setOcrMode] = useState(branding.ocrMode || 'MANUAL');
   const [gpayPolicy, setGpayPolicy] = useState(branding.gpayPolicy || 'OPTIONAL');
   const [maxAmountInr, setMaxAmountInr] = useState(String(branding.maxAmountInr ?? 100000));
@@ -181,10 +181,10 @@ export function AdminConsole({
   // Email Design, Logo & Notification state
   const ed = branding.emailDesign;
   const [emailLayout, setEmailLayout] = useState<WebEmailDesign['layoutStyle']>(ed?.layoutStyle || 'MODERN_CARD');
-  const [emailHeaderColor, setEmailHeaderColor] = useState(ed?.headerColor || '#174422');
-  const [emailButtonColor, setEmailButtonColor] = useState(ed?.buttonColor || '#347A3D');
-  const [emailAccent, setEmailAccent] = useState(ed?.accentColor || '#FF8A45');
-  const [emailCanvas, setEmailCanvas] = useState(ed?.canvasColor || '#FFFCF8');
+  const [emailHeaderColor, setEmailHeaderColor] = useState(ed?.headerColor || '#151e2d');
+  const [emailButtonColor, setEmailButtonColor] = useState(ed?.buttonColor || '#fdbf08');
+  const [emailAccent, setEmailAccent] = useState(ed?.accentColor || '#5a7ca5');
+  const [emailCanvas, setEmailCanvas] = useState(ed?.canvasColor || '#f4f7fa');
   const [emailFooter, setEmailFooter] = useState(
     ed?.footerNote || 'Retrying failed uploads or sheet syncs from SnapNPay never creates duplicate rows or duplicate Reimbursement IDs.'
   );
@@ -218,8 +218,8 @@ export function AdminConsole({
     setWebsiteUrl(branding.websiteUrl || 'https://godreams.org/');
     setLogoUrl(branding.logoUrl || '');
     setCurrencySymbol(branding.currencySymbol || '₹');
-    setPrimaryColor(branding.primaryColor || '#347A3D');
-    setSecondaryColor(branding.secondaryColor || '#245F30');
+    setPrimaryColor(branding.primaryColor || '#fdbf08');
+    setSecondaryColor(branding.secondaryColor || '#314d7c');
     setOcrMode(branding.ocrMode || 'MANUAL');
     setGpayPolicy(branding.gpayPolicy || 'OPTIONAL');
     setMaxAmountInr(String(branding.maxAmountInr ?? 100000));
@@ -231,10 +231,10 @@ export function AdminConsole({
     if (branding.emailDesign) {
       const d = branding.emailDesign;
       setEmailLayout(d.layoutStyle || 'MODERN_CARD');
-      setEmailHeaderColor(d.headerColor || '#174422');
-      setEmailButtonColor(d.buttonColor || '#347A3D');
-      setEmailAccent(d.accentColor || '#FF8A45');
-      setEmailCanvas(d.canvasColor || '#FFFCF8');
+      setEmailHeaderColor(d.headerColor || '#151e2d');
+      setEmailButtonColor(d.buttonColor || '#fdbf08');
+      setEmailAccent(d.accentColor || '#5a7ca5');
+      setEmailCanvas(d.canvasColor || '#f4f7fa');
       if (d.footerNote) setEmailFooter(d.footerNote);
       setEmailLogoUrl(d.logoUrl || '');
       setEmailShowLogo(d.showLogo ?? true);
@@ -841,10 +841,10 @@ export function AdminConsole({
                   type="button"
                   className="btn btn-secondary"
                   onClick={() => {
-                    setEmailHeaderColor('#174422');
-                    setEmailButtonColor('#347A3D');
-                    setEmailAccent('#FF8A45');
-                    setEmailCanvas('#FFFCF8');
+                    setEmailHeaderColor('#151e2d');
+                    setEmailButtonColor('#fdbf08');
+                    setEmailAccent('#5a7ca5');
+                    setEmailCanvas('#f4f7fa');
                   }}
                 >
                   Reset Green Colors

@@ -39,17 +39,17 @@
   --color-warning: #f59e0b;
   --color-error: #f50;
 
-  /* Mapped Brand Variables */
-  --green: #213454;
-  --dark-green: #151e2d;
-  --deep-green: #151e2d;
-  --primary: #fdbf08;
+  /* Mapped Brand Variables - Deep Blue #143266 */
+  --green: #143266;
+  --dark-green: #0f254c;
+  --deep-green: #143266;
+  --primary: #143266;
   --secondary: #314d7c;
   --border: #cdd8e9;
-  --orange: #ffcf3d;
+  --orange: #fdbf08;
   --warm: #f4f7fa;
   --surface: #ffffff;
-  --text: #151e2d;
+  --text: #143266;
   --muted: #575757;
   --danger: #f50;
   --warning: #f59e0b;
@@ -67,7 +67,7 @@ body {
   background: linear-gradient(135deg, #f0f4f8 0%, #e1eaf3 100%);
   background-attachment: fixed;
   color: var(--text);
-  font-family: 'DM Sans', system-ui, -apple-system, sans-serif;
+  font-family: 'Montserrat', sans-serif;
   -webkit-font-smoothing: antialiased;
 }
 
@@ -76,7 +76,7 @@ h2,
 h3,
 h4,
 .font-display {
-  font-family: 'Manrope', system-ui, sans-serif;
+  font-family: 'Merriweather', serif;
   margin: 0;
 }
 
@@ -250,7 +250,7 @@ a {
 
 .btn-primary {
   background: var(--green);
-  color: #ffffff;
+  color: var(--deep-green);
 }
 
 .btn-primary:hover:not(:disabled) {
@@ -590,7 +590,7 @@ table.data-table th {
 }
 
 .cb-pill-item:hover {
-  background: rgba(52, 122, 61, 0.08);
+  background: rgba(72, 113, 183, 0.10);
 }
 
 .cb-pill-overlay {
@@ -602,11 +602,11 @@ table.data-table th {
   padding: 4px;
   pointer-events: none;
   background: var(--green);
-  color: #ffffff;
+  color: var(--deep-green);
 }
 
 .cb-pill-item-active {
-  color: #ffffff;
+  color: var(--deep-green);
 }
 
 .cb-top-right {
@@ -662,12 +662,12 @@ table.data-table th {
   right: 0;
   margin-top: 8px;
   min-width: 200px;
-  background: rgba(255, 255, 255, 0.75);
-  backdrop-filter: blur(24px) saturate(180%);
-  -webkit-backdrop-filter: blur(24px) saturate(180%);
-  border: 1px solid rgba(255, 255, 255, 0.8);
-  border-radius: 12px;
-  box-shadow: 0 10px 30px rgba(0,0,0,0.08);
+  background: rgba(244, 247, 250, 0.78);
+  backdrop-filter: blur(28px) saturate(180%);
+  -webkit-backdrop-filter: blur(28px) saturate(180%);
+  border: 1px solid rgba(255, 255, 255, 0.92);
+  border-radius: 16px;
+  box-shadow: 0 14px 36px rgba(33, 52, 84, 0.14), inset 0 1px 0 rgba(255,255,255,0.9);
   overflow: hidden;
   z-index: 100;
   animation: dropdownFadeIn 0.2s ease;

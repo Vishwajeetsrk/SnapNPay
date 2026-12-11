@@ -224,8 +224,8 @@ export class AppsScriptBridgeRepository extends MemoryRepository {
       supportEmail: String(org.supportEmail || ''),
       websiteUrl: String(org.websiteUrl || 'https://godreams.org/'),
       logoUrl: String(org.logo || ''),
-      primaryColor: sanitizeHexColor(org.brandPrimaryColor, '#347A3D'),
-      secondaryColor: sanitizeHexColor(org.brandPrimaryDark, '#245F30'),
+      primaryColor: sanitizeHexColor(org.brandPrimaryColor, '#fdbf08'),
+      secondaryColor: sanitizeHexColor(org.brandPrimaryDark, '#314d7c'),
       currency: String(org.currency || 'INR'),
       currencySymbol: String(org.currencySymbol || '₹'),
       maxFileMb: Number(cfg.maxFileMb || 8),
@@ -252,10 +252,10 @@ export class AppsScriptBridgeRepository extends MemoryRepository {
       workspaceDriveFolderName: String(cfg.workspaceDriveFolderName || '').trim() || undefined,
       emailDesign: {
         layoutStyle,
-        headerColor: sanitizeHexColor(ed.headerColor, '#174422'),
-        buttonColor: sanitizeHexColor(ed.buttonColor, '#347A3D'),
-        accentColor: sanitizeHexColor(ed.accentColor, '#FF8A45'),
-        canvasColor: sanitizeHexColor(ed.canvasColor, '#FFFCF8'),
+        headerColor: sanitizeHexColor(ed.headerColor, '#151e2d'),
+        buttonColor: sanitizeHexColor(ed.buttonColor, '#fdbf08'),
+        accentColor: sanitizeHexColor(ed.accentColor, '#5a7ca5'),
+        canvasColor: sanitizeHexColor(ed.canvasColor, '#f4f7fa'),
         footerNote: String(
           ed.footerNote || 'Retrying failed uploads or sheet syncs from SnapNPay never creates duplicate rows or duplicate Reimbursement IDs.'
         ),

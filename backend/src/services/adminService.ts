@@ -247,17 +247,17 @@ export class AdminService {
     if (patch.secondaryColor !== undefined) {
       const c = String(patch.secondaryColor).trim();
       if (c && !/^#[0-9a-fA-F]{6}$/.test(c)) throw new ValidationError('Secondary Color must be a 6-digit HEX color.');
-      nextPatch.secondaryColor = sanitizeHexColor(c, '#245F30');
+      nextPatch.secondaryColor = sanitizeHexColor(c, '#314d7c');
     }
     if (patch.emailDesign && typeof patch.emailDesign === 'object') {
       const ed = patch.emailDesign as Record<string, unknown>;
       const layoutRaw = String(ed.layoutStyle || 'MODERN_CARD').toUpperCase();
       nextPatch.emailDesign = {
         layoutStyle: layoutRaw === 'BANNER_HEADER' || layoutRaw === 'COMPACT_EXEC' ? layoutRaw : 'MODERN_CARD',
-        headerColor: sanitizeHexColor(ed.headerColor, '#174422'),
-        buttonColor: sanitizeHexColor(ed.buttonColor, '#347A3D'),
-        accentColor: sanitizeHexColor(ed.accentColor, '#FF8A45'),
-        canvasColor: sanitizeHexColor(ed.canvasColor, '#FFFCF8'),
+        headerColor: sanitizeHexColor(ed.headerColor, '#151e2d'),
+        buttonColor: sanitizeHexColor(ed.buttonColor, '#fdbf08'),
+        accentColor: sanitizeHexColor(ed.accentColor, '#5a7ca5'),
+        canvasColor: sanitizeHexColor(ed.canvasColor, '#f4f7fa'),
         footerNote: String(ed.footerNote || '').trim(),
         logoUrl: String(ed.logoUrl || '').trim(),
         showLogo: parseBoolInput(ed.showLogo, true),

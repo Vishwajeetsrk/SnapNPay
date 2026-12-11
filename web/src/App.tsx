@@ -39,6 +39,17 @@ export function App() {
   const [loadPct, setLoadPct] = useState(12);
   const [bootError, setBootError] = useState('');
 
+  useEffect(() => {
+    if (!branding) return;
+    const root = document.documentElement;
+    root.style.setProperty('--green', branding.primaryColor || '#fdbf08');
+    root.style.setProperty('--primary', branding.primaryColor || '#fdbf08');
+    root.style.setProperty('--secondary', branding.secondaryColor || '#314d7c');
+    root.style.setProperty('--dark-green', branding.secondaryColor || '#151e2d');
+    root.style.setProperty('--deep-green', branding.secondaryColor || '#151e2d');
+    root.style.setProperty('--border', `${branding.secondaryColor || '#314d7c'}55`);
+  }, [branding]);
+
   const loadBootstrap = useCallback(async () => {
     setLoading((prev) => prev || !readWebCache<CachedBootstrap>('bootstrap'));
     setBootError('');

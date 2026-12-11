@@ -285,8 +285,8 @@ export function AdminOrganizationScreen() {
   const [websiteUrl, setWebsiteUrl] = useState('');
   const [logoUrl, setLogoUrl] = useState('');
   const [currencySymbol, setCurrencySymbol] = useState('₹');
-  const [primaryColor, setPrimaryColor] = useState('#347A3D');
-  const [secondaryColor, setSecondaryColor] = useState('#245F30');
+  const [primaryColor, setPrimaryColor] = useState('#fdbf08');
+  const [secondaryColor, setSecondaryColor] = useState('#314d7c');
   const [maxAmountInr, setMaxAmountInr] = useState('');
   const [maxFiles, setMaxFiles] = useState('');
   const [maxFileMb, setMaxFileMb] = useState('');
@@ -307,8 +307,8 @@ export function AdminOrganizationScreen() {
     setWebsiteUrl(b.websiteUrl || 'https://godreams.org/');
     setLogoUrl(b.logoUrl || '');
     setCurrencySymbol(b.currencySymbol || '₹');
-    setPrimaryColor(b.primaryColor || '#347A3D');
-    setSecondaryColor(b.secondaryColor || '#245F30');
+    setPrimaryColor(b.primaryColor || '#fdbf08');
+    setSecondaryColor(b.secondaryColor || '#314d7c');
     setMaxAmountInr(String(b.maxAmountInr ?? 100000));
     setMaxFiles(String(b.maxFilesPerSubmission ?? 5));
     setMaxFileMb(String(b.maxFileMb ?? 8));
@@ -437,10 +437,10 @@ export function AdminEmailsScreen() {
   const ed = boot.data?.branding.emailDesign;
 
   const [layoutStyle, setLayoutStyle] = useState<'MODERN_CARD' | 'BANNER_HEADER' | 'COMPACT_EXEC'>('MODERN_CARD');
-  const [headerColor, setHeaderColor] = useState('#174422');
-  const [buttonColor, setButtonColor] = useState('#347A3D');
-  const [accentColor, setAccentColor] = useState('#FF8A45');
-  const [canvasColor, setCanvasColor] = useState('#FFFCF8');
+  const [headerColor, setHeaderColor] = useState('#151e2d');
+  const [buttonColor, setButtonColor] = useState('#fdbf08');
+  const [accentColor, setAccentColor] = useState('#5a7ca5');
+  const [canvasColor, setCanvasColor] = useState('#f4f7fa');
   const [footerNote, setFooterNote] = useState('');
   const [adminEmails, setAdminEmails] = useState('');
   const [financeEmails, setFinanceEmails] = useState('');
@@ -470,10 +470,10 @@ export function AdminEmailsScreen() {
   useEffect(() => {
     if (!ed) return;
     setLayoutStyle(ed.layoutStyle || 'MODERN_CARD');
-    setHeaderColor(ed.headerColor || '#174422');
-    setButtonColor(ed.buttonColor || '#347A3D');
-    setAccentColor(ed.accentColor || '#FF8A45');
-    setCanvasColor(ed.canvasColor || '#FFFCF8');
+    setHeaderColor(ed.headerColor || '#151e2d');
+    setButtonColor(ed.buttonColor || '#fdbf08');
+    setAccentColor(ed.accentColor || '#5a7ca5');
+    setCanvasColor(ed.canvasColor || '#f4f7fa');
     setFooterNote(ed.footerNote || '');
     setAdminEmails(ed.adminNotificationEmails || '');
     setFinanceEmails(ed.financeNotificationEmails || '');

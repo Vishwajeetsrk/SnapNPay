@@ -234,18 +234,18 @@ export function ProfileScreen({ onSignedOut }: { onSignedOut: () => Promise<void
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: '#F0F4F8' }, // Cool/serene background for glass effect
+  root: { flex: 1, backgroundColor: '#f4f7fa' },
   glassCard: {
-    backgroundColor: 'rgba(255, 255, 255, 0.65)', // Translucent frosted glass look
-    borderColor: 'rgba(255, 255, 255, 0.8)',
+    backgroundColor: 'rgba(255, 255, 255, 0.72)',
+    borderColor: 'rgba(255, 255, 255, 0.92)',
     borderWidth: 1,
-    borderRadius: 24, // softer rounded corners
+    borderRadius: 24,
     padding: 20,
-    elevation: 2,
-    shadowColor: '#174422',
-    shadowOpacity: 0.05,
+    elevation: 4,
+    shadowColor: T.secondary,
+    shadowOpacity: 0.10,
     shadowOffset: { width: 0, height: 8 },
-    shadowRadius: 16,
+    shadowRadius: 18,
   },
   sectionTitle: { fontSize: 18, fontWeight: '800', color: T.deepGreen, marginBottom: 16 },
   avatarRow: { flexDirection: 'row', alignItems: 'center', gap: 16, marginBottom: 20 },

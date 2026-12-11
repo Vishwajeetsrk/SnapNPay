@@ -11,10 +11,10 @@
     "country": "IN",
     "currency": "INR",
     "currency_symbol": "₹",
-    "brand_primary_color": "#347A3D",
-    "brand_primary_dark": "#245F30",
-    "brand_primary_deep": "#174422",
-    "brand_accent_color": "#FF8A45",
-    "brand_surface_color": "#FFFCF8"
+    "brand_primary_color": "#fdbf08",
+    "brand_primary_dark": "#314d7c",
+    "brand_primary_deep": "#151e2d",
+    "brand_accent_color": "#5a7ca5",
+    "brand_surface_color": "#f4f7fa"
   }
 }

@@ -10,7 +10,7 @@ import { ApiError, mobileApi } from '../api/client';
 import { mobileExtendedApi } from '../api/extendedClient';
 import { GuardiansUmbrellaSvg, SnapNPayLogo } from '../components/BrandMark';
 import { PrimaryButton, ProfileBadge } from '../components/UiComponents';
-import { DEFAULT_MOBILE_THEME as T } from '../constants/theme';
+import { applyMobileBranding, DEFAULT_MOBILE_THEME as T } from '../constants/theme';
 import {
   AdminAuditScreen,
   AdminDashboardScreen,
@@ -397,6 +397,13 @@ export function RootNavigator() {
     enabled: authenticated,
     retry: 1,
   });
+
+  useEffect(() => {
+    const branding = bootQuery.data?.branding;
+    if (branding) {
+      applyMobileBranding(branding.primaryColor, branding.secondaryColor);
+    }
+  }, [bootQuery.data?.branding?.primaryColor, bootQuery.data?.branding?.secondaryColor]);
 
   const handleSignOut = useCallback(async () => {
     await signOutFirebaseAndGoogle();

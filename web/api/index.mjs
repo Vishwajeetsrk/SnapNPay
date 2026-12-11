@@ -296,7 +296,7 @@ function normalizeAppName(val) {
   }
   return s;
 }
-function sanitizeHexColor(val, fallback = "#347A3D") {
+function sanitizeHexColor(val, fallback = "#fdbf08") {
   const s = String(val ?? "").trim();
   return /^#[0-9a-fA-F]{6}$/.test(s) ? s.toUpperCase() : fallback;
 }
@@ -580,8 +580,8 @@ var MemoryRepository = class {
       supportEmail: "support@godreams.org",
       websiteUrl: "https://godreams.org/",
       logoUrl: "",
-      primaryColor: "#347A3D",
-      secondaryColor: "#245F30",
+      primaryColor: "#fdbf08",
+      secondaryColor: "#314d7c",
       currency: "INR",
       currencySymbol: "\u20B9",
       maxFileMb: 8,
@@ -1098,8 +1098,8 @@ var AppsScriptBridgeRepository = class extends MemoryRepository {
       supportEmail: String(org.supportEmail || ""),
       websiteUrl: String(org.websiteUrl || "https://godreams.org/"),
       logoUrl: String(org.logo || ""),
-      primaryColor: sanitizeHexColor(org.brandPrimaryColor, "#347A3D"),
-      secondaryColor: sanitizeHexColor(org.brandPrimaryDark, "#245F30"),
+      primaryColor: sanitizeHexColor(org.brandPrimaryColor, "#fdbf08"),
+      secondaryColor: sanitizeHexColor(org.brandPrimaryDark, "#314d7c"),
       currency: String(org.currency || "INR"),
       currencySymbol: String(org.currencySymbol || "\u20B9"),
       maxFileMb: Number(cfg.maxFileMb || 8),
@@ -1121,10 +1121,10 @@ var AppsScriptBridgeRepository = class extends MemoryRepository {
       workspaceDriveFolderName: String(cfg.workspaceDriveFolderName || "").trim() || void 0,
       emailDesign: {
         layoutStyle,
-        headerColor: sanitizeHexColor(ed.headerColor, "#174422"),
-        buttonColor: sanitizeHexColor(ed.buttonColor, "#347A3D"),
-        accentColor: sanitizeHexColor(ed.accentColor, "#FF8A45"),
-        canvasColor: sanitizeHexColor(ed.canvasColor, "#FFFCF8"),
+        headerColor: sanitizeHexColor(ed.headerColor, "#151e2d"),
+        buttonColor: sanitizeHexColor(ed.buttonColor, "#fdbf08"),
+        accentColor: sanitizeHexColor(ed.accentColor, "#5a7ca5"),
+        canvasColor: sanitizeHexColor(ed.canvasColor, "#f4f7fa"),
         footerNote: String(
           ed.footerNote || "Retrying failed uploads or sheet syncs from SnapNPay never creates duplicate rows or duplicate Reimbursement IDs."
         ),
@@ -1764,17 +1764,17 @@ var AdminService = class {
     if (patch.secondaryColor !== void 0) {
       const c = String(patch.secondaryColor).trim();
       if (c && !/^#[0-9a-fA-F]{6}$/.test(c)) throw new ValidationError("Secondary Color must be a 6-digit HEX color.");
-      nextPatch.secondaryColor = sanitizeHexColor(c, "#245F30");
+      nextPatch.secondaryColor = sanitizeHexColor(c, "#314d7c");
     }
     if (patch.emailDesign && typeof patch.emailDesign === "object") {
       const ed = patch.emailDesign;
       const layoutRaw = String(ed.layoutStyle || "MODERN_CARD").toUpperCase();
       nextPatch.emailDesign = {
         layoutStyle: layoutRaw === "BANNER_HEADER" || layoutRaw === "COMPACT_EXEC" ? layoutRaw : "MODERN_CARD",
-        headerColor: sanitizeHexColor(ed.headerColor, "#174422"),
-        buttonColor: sanitizeHexColor(ed.buttonColor, "#347A3D"),
-        accentColor: sanitizeHexColor(ed.accentColor, "#FF8A45"),
-        canvasColor: sanitizeHexColor(ed.canvasColor, "#FFFCF8"),
+        headerColor: sanitizeHexColor(ed.headerColor, "#151e2d"),
+        buttonColor: sanitizeHexColor(ed.buttonColor, "#fdbf08"),
+        accentColor: sanitizeHexColor(ed.accentColor, "#5a7ca5"),
+        canvasColor: sanitizeHexColor(ed.canvasColor, "#f4f7fa"),
         footerNote: String(ed.footerNote || "").trim(),
         logoUrl: String(ed.logoUrl || "").trim(),
         showLogo: parseBoolInput(ed.showLogo, true),

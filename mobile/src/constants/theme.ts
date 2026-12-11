@@ -15,17 +15,25 @@ export interface AppTheme {
 }
 
 export const DEFAULT_MOBILE_THEME: AppTheme = {
-  primary: '#213454',
-  darkGreen: '#151e2d',
-  deepGreen: '#151e2d',
+  primary: '#143266',
+  darkGreen: '#0f254c',
+  deepGreen: '#143266',
   secondary: '#314d7c',
   border: '#cdd8e9',
   warmSurface: '#f4f7fa',
   accentOrange: '#fdbf08',
   surface: '#ffffff',
-  text: '#151e2d',
+  text: '#143266',
   muted: '#575757',
   danger: '#f50',
   warning: '#f59e0b',
   success: '#22c55e',
 };
+
+export function applyMobileBranding(primaryColor?: string, secondaryColor?: string) {
+  DEFAULT_MOBILE_THEME.primary = primaryColor || '#143266';
+  DEFAULT_MOBILE_THEME.secondary = secondaryColor || '#314d7c';
+  DEFAULT_MOBILE_THEME.accentOrange = primaryColor || '#fdbf08';
+  DEFAULT_MOBILE_THEME.border = secondaryColor ? `${secondaryColor}55` : '#cdd8e9';
+  DEFAULT_MOBILE_THEME.warmSurface = '#f4f7fa';
+}

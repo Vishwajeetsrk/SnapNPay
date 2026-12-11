@@ -25,7 +25,7 @@ export function normalizeAppName(val: unknown): string {
   return s;
 }
 
-export function sanitizeHexColor(val: unknown, fallback = '#347A3D'): string {
+export function sanitizeHexColor(val: unknown, fallback = '#fdbf08'): string {
   const s = String(val ?? '').trim();
   return /^#[0-9a-fA-F]{6}$/.test(s) ? s.toUpperCase() : fallback;
 }
