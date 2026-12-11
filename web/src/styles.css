@@ -39,20 +39,21 @@
   --color-warning: #f59e0b;
   --color-error: #f50;
 
-  /* Mapped Brand Variables - Deep Blue #143266 */
-  --green: #143266;
-  --dark-green: #0f254c;
-  --deep-green: #143266;
-  --primary: #143266;
-  --secondary: #314d7c;
+  /* Mapped Brand Variables - Guardians Gold (#FDBF08) & Deep Navy (#142847) */
+  --green: #142847;
+  --dark-green: #1c3150;
+  --deep-green: #142847;
+  --primary: #fdbf08;
+  --secondary: #1c3150;
   --border: #cdd8e9;
   --orange: #fdbf08;
   --warm: #f4f7fa;
   --surface: #ffffff;
-  --text: #143266;
+  --text: #142847;
   --muted: #575757;
   --danger: #f50;
   --warning: #f59e0b;
+  --success: #22c55e;
   --success: #22c55e;
 }
 
@@ -249,15 +250,15 @@ a {
 }
 
 .btn-primary {
-  background: var(--green);
-  color: #ffffff;
-  border-color: var(--green);
+  background: #fdbf08;
+  color: #142847;
+  border-color: #fdbf08;
   font-weight: 800;
 }
 
 .btn-primary:hover:not(:disabled) {
-  background: var(--dark-green);
-  color: #ffffff;
+  background: #e5ac00;
+  color: #142847;
 }
 
 .btn-secondary {
