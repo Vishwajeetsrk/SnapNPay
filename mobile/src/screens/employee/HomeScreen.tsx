@@ -95,6 +95,8 @@ export function HomeScreen() {
         Alert.alert('Sync Complete ✓', `Synced ${res.synced} claim(s) cleanly to Google Sheets.`);
       } else if (res.remaining > 0) {
         Alert.alert('Sync Attempted', `${res.remaining} claim(s) could not be synced yet. Check network and try again.`);
+      } else {
+        Alert.alert('Queue Empty ✓', 'All claims are already synced to Google Sheets.');
       }
     } catch (err) {
       Alert.alert('Sync Failed', err instanceof Error ? err.message : String(err));

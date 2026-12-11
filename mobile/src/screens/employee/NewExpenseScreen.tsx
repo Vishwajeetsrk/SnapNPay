@@ -638,8 +638,16 @@ export function NewExpenseScreen() {
       <Card title={`Step ${step} of 11 • ${STAGES[step - 1].title}`}>
         {step === 1 ? (
           <View>
-            <Text style={styles.label}>Expense Date (YYYY-MM-DD) *</Text>
-            <TextInput value={expenseDate} onChangeText={setExpenseDate} placeholder="YYYY-MM-DD" style={styles.input} />
+            <Text style={styles.label}>Expense Date *</Text>
+            <View style={styles.dateInputRow}>
+              <Ionicons name="calendar-outline" size={20} color={T.primary} style={{ marginRight: 8 }} />
+              <TextInput
+                value={expenseDate}
+                onChangeText={setExpenseDate}
+                placeholder="YYYY-MM-DD"
+                style={[styles.input, { flex: 1, borderWidth: 0, paddingHorizontal: 0 }]}
+              />
+            </View>
             <View style={{ flexDirection: 'row', gap: 8, marginTop: 10 }}>
               <Pressable
                 onPress={() => setExpenseDate(new Date().toISOString().slice(0, 10))}
@@ -659,7 +667,7 @@ export function NewExpenseScreen() {
               </Pressable>
             </View>
             <Text style={[styles.muted, { marginTop: 8 }]}>
-              Selected: {formatDisplayDate(expenseDate)}
+              Formatted Date: {formatDisplayDate(expenseDate)}
             </Text>
           </View>
         ) : null}
@@ -905,6 +913,16 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
   },
   dropdownText: { fontSize: 15, fontWeight: '600', color: T.text, flex: 1 },
+  dateInputRow: {
+    minHeight: 48,
+    borderWidth: 1,
+    borderColor: T.border,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    backgroundColor: '#fff',
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
   input: {
     minHeight: 48,
     borderWidth: 1,
