@@ -801,7 +801,7 @@ export function NewExpenseView({
           label="Type of expense"
           fieldName="Type of expense"
           options={(byField['Type of expense'] || []).filter(
-            (o) => o.value !== 'Intercity' && o.value !== 'Intracity'
+            (o) => !/^(intercity|intracity)$/i.test(o.value.trim())
           )}
           value={expenseType}
           recentValues={savedRecent.recentValues?.['Type of expense'] || []}

@@ -772,10 +772,6 @@ export function NewExpenseScreen() {
               >
                 <Text style={styles.chipText}>Yesterday</Text>
               </Pressable>
-              <Pressable onPress={() => setShowCal(true)} style={[styles.chip, { flexDirection: 'row', alignItems: 'center', gap: 5 }]}>
-                <Ionicons name="calendar-outline" size={15} color={T.deepGreen} />
-                <Text style={styles.chipText}>Open Calendar</Text>
-              </Pressable>
             </View>
             <Text style={[styles.muted, { marginTop: 8 }]}>
               Formatted Date: {formatDisplayDate(expenseDate)}
@@ -793,7 +789,7 @@ export function NewExpenseScreen() {
           <SearchableDropdownField
             label="Type of Expense"
             options={(listsByField['Type of expense'] || []).filter(
-              (o) => o.value !== 'Intercity' && o.value !== 'Intracity'
+              (o) => !/^(intercity|intracity)$/i.test(o.value.trim())
             )}
             value={expenseType}
             recentValues={recentChoices.recentValues?.['Type of expense'] || []}
