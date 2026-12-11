@@ -606,11 +606,16 @@ table.data-table th {
   padding: 4px;
   pointer-events: none;
   background: var(--green);
-  color: var(--deep-green);
+  color: #ffffff;
 }
 
 .cb-pill-item-active {
-  color: var(--deep-green);
+  color: #ffffff !important;
+}
+
+.cb-pill-item-active svg {
+  color: #ffffff !important;
+  stroke: #ffffff !important;
 }
 
 .cb-top-right {
