@@ -1,17 +1,59 @@
 :root {
-  --green: #347a3d;
-  --dark-green: #245f30;
-  --deep-green: #174422;
-  --secondary: #426448;
-  --border: #dde8dc;
-  --orange: #ff8a45;
-  --warm: #fffcf8;
+  /* Guardians of Dreams design.md Design System */
+  --color-primary-50: #fefbf1;
+  --color-primary-100: #fdf6e2;
+  --color-primary-200: #fbebbc;
+  --color-primary-300: #fee086;
+  --color-primary-400: #ffcf3d;
+  --color-primary-500: #fdbf08;
+  --color-primary-600: #d4a002;
+  --color-primary-700: #ac8101;
+  --color-primary-800: #846301;
+  --color-primary-900: #5e4808;
+  --color-primary-950: #3d2f05;
+
+  --color-secondary-50: #f4f7fa;
+  --color-secondary-100: #eaeef6;
+  --color-secondary-200: #cdd8e9;
+  --color-secondary-300: #a7bbdc;
+  --color-secondary-400: #7292ca;
+  --color-secondary-500: #4871b7;
+  --color-secondary-600: #3c5f9a;
+  --color-secondary-700: #314d7c;
+  --color-secondary-800: #253b5f;
+  --color-secondary-900: #213454;
+  --color-secondary-950: #151e2d;
+
+  --color-accent-500: #5a7ca5;
+  --color-accent-950: #192029;
+
+  --color-neutral-50: #ffffff;
+  --color-neutral-100: #f0f0f0;
+  --color-neutral-200: #dbdbdb;
+  --color-neutral-300: #c2c2c2;
+  --color-neutral-700: #575757;
+  --color-neutral-900: #333333;
+  --color-neutral-950: #212121;
+
+  --color-success: #22c55e;
+  --color-warning: #f59e0b;
+  --color-error: #f50;
+
+  /* Mapped Brand Variables */
+  --green: #213454;
+  --dark-green: #151e2d;
+  --deep-green: #151e2d;
+  --primary: #fdbf08;
+  --secondary: #314d7c;
+  --border: #cdd8e9;
+  --orange: #ffcf3d;
+  --warm: #f4f7fa;
   --surface: #ffffff;
-  --text: #17231a;
-  --muted: #5b6d5e;
-  --danger: #b91c1c;
-  --warning: #b45309;
-  --success: #166534;
+  --text: #151e2d;
+  --muted: #575757;
+  --danger: #f50;
+  --warning: #f59e0b;
+  --success: #22c55e;
 }
 
 * {
