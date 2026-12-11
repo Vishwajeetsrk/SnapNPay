@@ -15,19 +15,19 @@ export interface AppTheme {
 }
 
 export const DEFAULT_MOBILE_THEME: AppTheme = {
-  primary: '#143266',
-  darkGreen: '#0f254c',
-  deepGreen: '#143266',
-  secondary: '#314d7c',
-  border: '#cdd8e9',
-  warmSurface: '#f4f7fa',
-  accentOrange: '#fdbf08',
-  surface: '#ffffff',
-  text: '#143266',
+  primary: '#FDBF08',
+  darkGreen: '#142847',
+  deepGreen: '#142847',
+  secondary: '#1C3150',
+  border: '#CDD8E9',
+  warmSurface: '#F4F7FA',
+  accentOrange: '#FDBF08',
+  surface: '#FFFFFF',
+  text: '#142847',
   muted: '#575757',
-  danger: '#f50',
-  warning: '#f59e0b',
-  success: '#22c55e',
+  danger: '#FF5500',
+  warning: '#F59E0B',
+  success: '#22C55E',
 };
 
 export function applyMobileBranding(primaryColor?: string, secondaryColor?: string) {

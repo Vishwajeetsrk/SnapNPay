@@ -249,12 +249,15 @@ a {
 }
 
 .btn-primary {
-  background: var(--green);
-  color: var(--deep-green);
+  background: #fdbf08;
+  color: #142847;
+  border-color: #fdbf08;
+  font-weight: 800;
 }
 
 .btn-primary:hover:not(:disabled) {
-  background: var(--dark-green);
+  background: #e5ac00;
+  color: #142847;
 }
 
 .btn-secondary {
