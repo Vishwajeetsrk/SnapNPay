@@ -372,6 +372,9 @@ export function NewExpenseScreen() {
       if (target === 'GPAY') setGpayFile(picked);
       else if (target === 'COMMENT') setCommentFile(picked);
       else setBillFiles((prev) => [...prev, picked]);
+
+      // Trigger instant background upload to Drive so Submit is instant
+      void uploadSingleFile(picked, target);
     } catch (err) {
       Alert.alert('Attachment Error', err instanceof Error ? err.message : String(err));
     }
