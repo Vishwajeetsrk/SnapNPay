@@ -70,7 +70,10 @@ export async function captureOrPickReceiptImage(
     cropperToolbarColor: '#143266',
     cropperToolbarWidgetColor: '#FFFFFF',
     cropperActiveWidgetColor: '#FDBF08',
-    cropperToolbarTitle: 'Adjust Crop & Rotation',
+    cropperToolbarTitle: '',
+    cropperCancelText: 'Cancel',
+    cropperChooseText: 'Done',
+    hideBottomControls: false,
   };
 
   try {
@@ -107,7 +110,10 @@ export async function editReceiptImageCropRotate(file: SelectedReceiptFile): Pro
       cropperToolbarColor: '#143266',
       cropperToolbarWidgetColor: '#FFFFFF',
       cropperActiveWidgetColor: '#FDBF08',
-      cropperToolbarTitle: 'Adjust Crop & Rotation',
+      cropperToolbarTitle: '',
+      cropperCancelText: 'Cancel',
+      cropperChooseText: 'Done',
+      hideBottomControls: false,
     });
     if (!edited) return null;
     const next = mapCropResult(edited, file.kind, 'receipt-edited');
