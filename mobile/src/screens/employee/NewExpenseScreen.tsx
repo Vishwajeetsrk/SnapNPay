@@ -792,7 +792,9 @@ export function NewExpenseScreen() {
         {step === 2 ? (
           <SearchableDropdownField
             label="Type of Expense"
-            options={listsByField['Type of expense'] || []}
+            options={(listsByField['Type of expense'] || []).filter(
+              (o) => o.value !== 'Intercity' && o.value !== 'Intracity'
+            )}
             value={expenseType}
             recentValues={recentChoices.recentValues?.['Type of expense'] || []}
             placeholder="Tap to choose expense type…"

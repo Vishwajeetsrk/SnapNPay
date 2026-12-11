@@ -800,7 +800,9 @@ export function NewExpenseView({
         <SmartSelectField
           label="Type of expense"
           fieldName="Type of expense"
-          options={byField['Type of expense'] || []}
+          options={(byField['Type of expense'] || []).filter(
+            (o) => o.value !== 'Intercity' && o.value !== 'Intracity'
+          )}
           value={expenseType}
           recentValues={savedRecent.recentValues?.['Type of expense'] || []}
           placeholder="Select Expense Type…"
