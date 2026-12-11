@@ -648,15 +648,34 @@ export class AppsScriptBridgeRepository extends MemoryRepository {
 
   async updateUserProfile(actorEmail: string, patch: { name?: string; avatarUrl?: string }): Promise<UserRecord> {
     const cleanActor = actorEmail.trim().toLowerCase();
-    const raw = await this.callBridge<Record<string, unknown>>(
-      'updateProfile',
-      patch,
-      cleanActor
-    );
-    this.userCache.delete(cleanActor);
-    this.usersCache = null;
-    const mapped = this.mapBridgeUser(raw);
-    this.rememberUser(mapped);
-    return mapped;
+    try {
+      const raw = await this.callBridge<Record<string, unknown>>(
+        'updateProfile',
+        patch,
+        cleanActor
+      );
+      this.userCache.delete(cleanActor);
+      this.usersCache = null;
+      const mapped = this.mapBridgeUser(raw);
+      this.rememberUser(mapped);
+      return mapped;
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      if (/unsupported bridge action/i.test(message)) {
+        const existing = await this.findUserByEmail(cleanActor);
+        if (existing) {
+          const updated: UserRecord = {
+            ...existing,
+            ...(patch.name ? { name: patch.name } : {}),
+            ...(patch.avatarUrl !== undefined ? { avatarUrl: patch.avatarUrl } : {}),
+            updatedAt: new Date().toISOString(),
+          };
+          this.userCache.set(cleanActor, { user: updated, expiresAt: Date.now() + 600000 });
+          this.rememberUser(updated);
+          return updated;
+        }
+      }
+      throw err;
+    }
   }
 }
