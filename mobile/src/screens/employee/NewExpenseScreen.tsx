@@ -777,7 +777,7 @@ export function NewExpenseScreen() {
 
         {step === 10 ? (
           <View style={{ gap: 10 }}>
-            <Text style={styles.label}>Comments &amp; Note Photo (Optional)</Text>
+            <Text style={styles.label}>Comments &amp; Note Photo / File (Optional)</Text>
             <TextInput
               value={comments}
               onChangeText={setComments}
@@ -787,7 +787,10 @@ export function NewExpenseScreen() {
             />
             <View style={{ flexDirection: 'row', gap: 8 }}>
               <View style={{ flex: 1 }}>
-                <PrimaryButton label="Attach Note Photo" iconName="camera-outline" variant="secondary" onPress={() => addAttachment('camera', 'COMMENT')} />
+                <PrimaryButton label="Camera" iconName="camera-outline" variant="secondary" onPress={() => addAttachment('camera', 'COMMENT')} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <PrimaryButton label="Gallery / File" iconName="image-outline" variant="secondary" onPress={() => addAttachment('doc', 'COMMENT')} />
               </View>
             </View>
             {commentFile ? (
@@ -807,9 +810,9 @@ export function NewExpenseScreen() {
             <Text style={styles.revRow}>Date: {expenseDate}</Text>
             <Text style={styles.revRow}>Type: {expenseType || '—'}</Text>
             <Text style={styles.revRow}>Location: {location || '—'}</Text>
-            <Text style={styles.revRow}>CCI: {cciName || '—'}</Text>
-            <Text style={styles.revRow}>Transport: {modeOfTransport || '—'}</Text>
-            <Text style={styles.revRow}>Project: {projectAdmin || '—'}</Text>
+            <Text style={styles.revRow}>CCI: {cciName}</Text>
+            <Text style={styles.revRow}>Transport: {modeOfTransport}</Text>
+            <Text style={styles.revRow}>Project: {projectAdmin}</Text>
             <Text style={styles.revRow}>Details: {expenseDetails || '—'}</Text>
             <Text style={[styles.revRow, { color: T.primary, fontWeight: '800', fontSize: 16 }]}>
               Amount: {sym}

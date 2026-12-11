@@ -63,19 +63,14 @@ export async function captureOrPickReceiptImage(
     showCropGuidelines: true,
     enableRotationGesture: true,
     includeBase64: true,
-    compressImageQuality: 0.65,
-    compressImageMaxWidth: 1200,
-    compressImageMaxHeight: 1200,
+    compressImageQuality: 0.60,
+    compressImageMaxWidth: 1000,
+    compressImageMaxHeight: 1000,
     cropperStatusBarColor: '#143266',
     cropperToolbarColor: '#143266',
     cropperToolbarWidgetColor: '#FFFFFF',
     cropperActiveWidgetColor: '#FDBF08',
-    cropperToolbarTitle:
-      kind === 'GPAY'
-        ? 'Crop & Rotate Payment Proof'
-        : kind === 'COMMENT'
-          ? 'Crop & Rotate Comment Photo'
-          : 'Crop & Rotate Receipt',
+    cropperToolbarTitle: 'Adjust Crop & Rotation',
   };
 
   try {
@@ -105,9 +100,9 @@ export async function editReceiptImageCropRotate(file: SelectedReceiptFile): Pro
       freeStyleCropEnabled: true,
       enableRotationGesture: true,
       includeBase64: true,
-      compressImageQuality: 0.65,
-      compressImageMaxWidth: 1200,
-      compressImageMaxHeight: 1200,
+      compressImageQuality: 0.60,
+      compressImageMaxWidth: 1000,
+      compressImageMaxHeight: 1000,
       cropperStatusBarColor: '#143266',
       cropperToolbarColor: '#143266',
       cropperToolbarWidgetColor: '#FFFFFF',
