@@ -11,12 +11,12 @@
 </p>
 
 <p>
-  <a href="https://github.com/Vishwajeetsrk/SnapNPay/releases/tag/v1.0.1"><img src="https://img.shields.io/badge/Release-v2.0.0-347A3D?style=for-the-badge&logo=github" alt="Release v2.0.0"></a>
-  <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-245F30?style=for-the-badge" alt="MIT License"></a>
-  <img src="https://img.shields.io/badge/React_Native_0.76-Bare_CLI-174422?style=for-the-badge&logo=react&logoColor=white" alt="Bare React Native 0.76">
-  <img src="https://img.shields.io/badge/React_+_Vite-Independent_Web-347A3D?style=for-the-badge&logo=vite&logoColor=white" alt="Independent React Web">
-  <img src="https://img.shields.io/badge/Firebase-Auth_%26_FCM-FFCA28?style=for-the-badge&logo=firebase&logoColor=black" alt="Firebase Auth and FCM">
-  <img src="https://img.shields.io/badge/Node.js_26.x-TypeScript_API-245F30?style=for-the-badge&logo=typescript&logoColor=white" alt="Node.js 26.x API">
+  <a href="https://github.com/Vishwajeetsrk/SnapNPay/releases/tag/v2.0.4"><img src="https://img.shields.io/badge/Release-v2.0.4-143266?style=for-the-badge&logo=github" alt="Release v2.0.4"></a>
+  <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-151E2D?style=for-the-badge" alt="MIT License"></a>
+  <img src="https://img.shields.io/badge/React_Native_0.76-Bare_CLI-143266?style=for-the-badge&logo=react&logoColor=white" alt="Bare React Native 0.76">
+  <img src="https://img.shields.io/badge/React_+_Vite-Independent_Web-143266?style=for-the-badge&logo=vite&logoColor=white" alt="Independent React Web">
+  <img src="https://img.shields.io/badge/Guardians-Deep_Blue_%23143266-FDBF08?style=for-the-badge&logo=google&logoColor=black" alt="Guardians Theme #143266">
+  <img src="https://img.shields.io/badge/Node.js_26.x-TypeScript_API-151E2D?style=for-the-badge&logo=typescript&logoColor=white" alt="Node.js 26.x API">
 </p>
 
 <p>
