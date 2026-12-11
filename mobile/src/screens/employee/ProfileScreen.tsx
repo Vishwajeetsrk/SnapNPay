@@ -54,10 +54,6 @@ export function ProfileScreen({ onSignedOut }: { onSignedOut: () => Promise<void
       if (!img || Array.isArray(img) || !img.data) return;
       const mime = img.mime || 'image/jpeg';
       const dataUrl = `data:${mime};base64,${img.data}`;
-      if (dataUrl.length > 46_000) {
-        Alert.alert('Photo Too Large', 'Choose a slightly smaller image (<45 KB compressed).');
-        return;
-      }
       setAvatarUrl(dataUrl);
     } catch (err) {
       const code = (err as { code?: string })?.code;
