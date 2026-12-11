@@ -5,6 +5,8 @@
     { "field": "Type of expense", "value": "Food Allowance", "active": true, "source": "FY26-27 workbook validation" },
     { "field": "Type of expense", "value": "Intercity", "active": true, "source": "FY26-27 workbook validation" },
     { "field": "Type of expense", "value": "Intracity", "active": true, "source": "FY26-27 workbook validation" },
+    { "field": "Type of expense", "value": "Intercity Travel", "active": true, "source": "FY26-27 workbook validation" },
+    { "field": "Type of expense", "value": "Intracity Travel", "active": true, "source": "FY26-27 workbook validation" },
     { "field": "Type of expense", "value": "Worshop / Trainings", "active": true, "source": "FY26-27 workbook validation (exact workbook label)" },
     { "field": "Location", "value": "BLR", "active": true, "source": "FY26-27 workbook validation" },
     { "field": "Location", "value": "CHN", "active": true, "source": "FY26-27 workbook validation" },
