@@ -119,33 +119,13 @@ function SearchableDropdownField({
         <Ionicons name="chevron-down-outline" size={18} color={T.primary} />
       </Pressable>
 
-      {suggested.length > 0 ? (
-        <View style={{ marginTop: 10 }}>
-          <Text style={styles.suggestHeading}>Quick Picks &amp; Suggestions</Text>
-          <View style={styles.chipWrap}>
-            {suggested.map((optVal) => {
-              const obj = options.find((x) => x.value === optVal);
-              const active = value === optVal;
-              return (
-                <Pressable
-                  key={optVal}
-                  onPress={() => onSelect(optVal)}
-                  style={[styles.chip, active && { backgroundColor: T.primary, borderColor: T.primary }]}
-                >
-                  <Text style={[styles.chipText, active && { color: '#fff' }]}>{obj?.displayLabel || optVal}</Text>
-                </Pressable>
-              );
-            })}
-            {!required && value ? (
-              <Pressable onPress={() => onSelect('')} style={styles.chip}>
-                <Text style={styles.chipText}>Clear</Text>
-              </Pressable>
-            ) : null}
-          </View>
+      {!required && value ? (
+        <View style={{ flexDirection: 'row', marginTop: 8 }}>
+          <Pressable onPress={() => onSelect('')} style={styles.chip}>
+            <Text style={styles.chipText}>Clear Selection</Text>
+          </Pressable>
         </View>
-      ) : (
-        <Text style={[styles.muted, { marginTop: 8 }]}>No active options configured yet.</Text>
-      )}
+      ) : null}
 
       <Modal visible={open} animationType="slide" transparent onRequestClose={() => setOpen(false)}>
         <Pressable style={styles.modalBackdrop} onPress={() => setOpen(false)}>

@@ -415,36 +415,13 @@ function SmartSelectField({
         </select>
       </div>
 
-      {suggested.length > 0 ? (
+      {!required && value ? (
         <div style={{ marginTop: 6 }}>
-          <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--muted)', marginBottom: 6, display: 'flex', alignItems: 'center', gap: 5 }}>
-            <Sparkles size={13} color="#FF8A45" /> Quick Picks &amp; Suggestions
-          </div>
-          <div className="chip-wrap">
-            {suggested.map((optVal) => {
-              const optObj = options.find((x) => x.value === optVal);
-              const labelText = optObj?.displayLabel || optVal;
-              return (
-                <button
-                  type="button"
-                  key={optVal}
-                  className={`chip ${value === optVal ? 'active' : ''}`}
-                  onClick={() => onSelect(optVal)}
-                >
-                  {labelText}
-                </button>
-              );
-            })}
-            {!required && value ? (
-              <button type="button" className="chip" onClick={() => onSelect('')}>
-                Clear
-              </button>
-            ) : null}
-          </div>
+          <button type="button" className="chip" onClick={() => onSelect('')}>
+            Clear Selection
+          </button>
         </div>
-      ) : (
-        <span style={{ color: 'var(--muted)', fontSize: 13 }}>No active options configured for {fieldName}.</span>
-      )}
+      ) : null}
     </div>
   );
 }

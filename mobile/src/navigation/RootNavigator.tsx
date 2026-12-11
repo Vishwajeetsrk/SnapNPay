@@ -110,7 +110,7 @@ function AnimatedCapsuleTabBar({ state, descriptors, navigation }: BottomTabBarP
           style={navStyles.floatingActionPill}
           onPress={() => navigation.navigate('NewExpense')}
         >
-          <Ionicons name="add" size={18} color="#142847" />
+          <Ionicons name="add" size={18} color="#FFFFFF" />
           <Text style={navStyles.floatingActionText}>New Expense</Text>
         </Pressable>
       ) : null}
@@ -190,19 +190,19 @@ const navStyles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    backgroundColor: '#FDBF08',
+    backgroundColor: '#143266',
     paddingHorizontal: 16,
     paddingVertical: 9,
     borderRadius: 999,
     marginBottom: 10,
     elevation: 6,
-    shadowColor: '#142847',
+    shadowColor: '#143266',
     shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.25,
     shadowRadius: 10,
   },
   floatingActionText: {
-    color: '#142847',
+    color: '#FFFFFF',
     fontSize: 13,
     fontWeight: '800',
   },

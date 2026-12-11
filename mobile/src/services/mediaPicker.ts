@@ -66,6 +66,10 @@ export async function captureOrPickReceiptImage(
     compressImageQuality: 0.78,
     compressImageMaxWidth: 1600,
     compressImageMaxHeight: 1600,
+    cropperStatusBarColor: '#143266',
+    cropperToolbarColor: '#143266',
+    cropperToolbarWidgetColor: '#FFFFFF',
+    cropperActiveWidgetColor: '#FDBF08',
     cropperToolbarTitle:
       kind === 'GPAY'
         ? 'Crop & Rotate Payment Proof'
@@ -104,7 +108,11 @@ export async function editReceiptImageCropRotate(file: SelectedReceiptFile): Pro
       compressImageQuality: 0.78,
       compressImageMaxWidth: 1800,
       compressImageMaxHeight: 1800,
-      cropperToolbarTitle: 'Adjust Receipt Crop & Rotation',
+      cropperStatusBarColor: '#143266',
+      cropperToolbarColor: '#143266',
+      cropperToolbarWidgetColor: '#FFFFFF',
+      cropperActiveWidgetColor: '#FDBF08',
+      cropperToolbarTitle: 'Adjust Crop & Rotation',
     });
     if (!edited) return null;
     const next = mapCropResult(edited, file.kind, 'receipt-edited');
