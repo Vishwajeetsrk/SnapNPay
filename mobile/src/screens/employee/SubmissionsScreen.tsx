@@ -125,7 +125,7 @@ export function SubmissionsScreen() {
                   <StatusBadge status={item.status} />
                 </View>
                 <Text style={styles.meta}>
-                  {item.expenseDate} • {item.expenseType} • {item.location}
+                  {item.name || item.email} • {item.expenseDate} • {item.expenseType} • {item.location}
                   {item.targetRow ? ` • Row ${item.targetRow}` : ''}
                 </Text>
                 <Text style={styles.amount}>₹{item.enteredAmount.toFixed(2)}</Text>

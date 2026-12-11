@@ -807,9 +807,9 @@ export function NewExpenseScreen() {
             <Text style={styles.revRow}>Date: {expenseDate}</Text>
             <Text style={styles.revRow}>Type: {expenseType || '—'}</Text>
             <Text style={styles.revRow}>Location: {location || '—'}</Text>
-            {cciName ? <Text style={styles.revRow}>CCI: {cciName}</Text> : null}
-            {modeOfTransport ? <Text style={styles.revRow}>Transport: {modeOfTransport}</Text> : null}
-            {projectAdmin ? <Text style={styles.revRow}>Project: {projectAdmin}</Text> : null}
+            <Text style={styles.revRow}>CCI: {cciName || '—'}</Text>
+            <Text style={styles.revRow}>Transport: {modeOfTransport || '—'}</Text>
+            <Text style={styles.revRow}>Project: {projectAdmin || '—'}</Text>
             <Text style={styles.revRow}>Details: {expenseDetails || '—'}</Text>
             <Text style={[styles.revRow, { color: T.primary, fontWeight: '800', fontSize: 16 }]}>
               Amount: {sym}

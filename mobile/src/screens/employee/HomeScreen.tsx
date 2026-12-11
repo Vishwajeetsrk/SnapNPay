@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Linking, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, Linking, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
@@ -75,7 +75,7 @@ export function HomeScreen() {
     if (syncingQueue) return;
     setSyncingQueue(true);
     try {
-      await flushOfflineQueue(
+      const res = await flushOfflineQueue(
         async (att) => {
           const base64 = att.base64Content || (await readLocalFileSafe(att.localUri));
           const up = await mobileExtendedApi.uploadDocument({
@@ -89,8 +89,15 @@ export function HomeScreen() {
         (payload) => mobileApi.createRecord(payload)
       );
       await refreshQueueCount();
-      qc.invalidateQueries({ queryKey: ['dashboard'] });
-      qc.invalidateQueries({ queryKey: ['records'] });
+      await qc.invalidateQueries({ queryKey: ['dashboard'] });
+      await qc.invalidateQueries({ queryKey: ['records'] });
+      if (res.synced > 0) {
+        Alert.alert('Sync Complete ✓', `Synced ${res.synced} claim(s) cleanly to Google Sheets.`);
+      } else if (res.remaining > 0) {
+        Alert.alert('Sync Attempted', `${res.remaining} claim(s) could not be synced yet. Check network and try again.`);
+      }
+    } catch (err) {
+      Alert.alert('Sync Failed', err instanceof Error ? err.message : String(err));
     } finally {
       setSyncingQueue(false);
     }

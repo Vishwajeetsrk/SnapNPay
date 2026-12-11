@@ -1000,9 +1000,9 @@ export function NewExpenseView({
           <div style={{ fontSize: 14, lineHeight: 1.8, marginBottom: 12 }}>
             <div>Date: <strong>{expenseDate}</strong></div>
             <div>Category: <strong>{expenseType || '—'}</strong> • Location: <strong>{location || '—'}</strong></div>
-            {cciName ? <div>CCI: <strong>{cciName}</strong></div> : null}
-            {modeOfTransport ? <div>Transport: <strong>{modeOfTransport}</strong></div> : null}
-            {projectAdmin ? <div>Project: <strong>{projectAdmin}</strong></div> : null}
+            <div>CCI: <strong>{cciName || '—'}</strong></div>
+            <div>Transport: <strong>{modeOfTransport || '—'}</strong></div>
+            <div>Project: <strong>{projectAdmin || '—'}</strong></div>
             <div>Details: <strong>{expenseDetails || '—'}</strong></div>
             <div>
               Amount: <strong>{sym}{Number(enteredAmount || 0).toFixed(2)}</strong>
