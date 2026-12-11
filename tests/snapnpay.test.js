@@ -72,7 +72,7 @@ function setupStandardEnvironment(overrides = {}) {
   aliceSh._setFormula(3, 18, 'sum(M:M)', 800);
   aliceSh._setFormula(3, 19, 'Q3-R3', 200);
   // Pre-existing historical row in row 4 + finance reconciliation cell
-  aliceSh.getRange(4, 1, 1, 8).setValues([['2026-11-01', 'Intracity', 'BLR', 'Aarons Nest', 'App-based', 'Old trip', 'https://drive.google.com/old', 500]]);
+  aliceSh.getRange(4, 1, 1, 8).setValues([['2026-11-01', 'Intracity Travel', 'BLR', 'Aarons Nest', 'App-based', 'Old trip', 'https://drive.google.com/old', 500]]);
   aliceSh.getRange(4, 12, 1, 2).setValues([['2026-11-15', 500]]);
 
   // Create Bob tab (reduced layout without CCI/Mode, summary N:P)
@@ -94,7 +94,7 @@ function validPayload(overrides = {}) {
   return Object.assign({
     clientRequestId: 'REQ-' + Math.random().toString(36).slice(2),
     date: '2026-12-01',
-    expenseType: 'Intracity',
+    expenseType: 'Intracity Travel',
     location: 'BLR',
     cciName: 'Aarons Nest',
     modeOfTransport: 'App-based',
@@ -353,8 +353,8 @@ test('16, 17 & 20. Formula preservation, finance-column protection & workbook ed
     'Total Expense Claim', 'Total Claimed Amount', 'Difference'
   ]]);
   layoutB._setFormula(3, 17, 'sum(I:I)', 100);
-  layoutB.getRange(253, 2, 1, 2).setValues([['Intracity', 'BLR']]);
-  layoutB.getRange(291, 2, 1, 2).setValues([['Intracity', 'BLR']]);
+  layoutB.getRange(253, 2, 1, 2).setValues([['Intracity Travel', 'BLR']]);
+  layoutB.getRange(291, 2, 1, 2).setValues([['Intracity Travel', 'BLR']]);
 
   // C) LayoutC: empty tab, headers in Row 2, summary headers in O2:Q2, Row 3 blank
   const layoutC = h.mainSs.insertSheet('LayoutC');
@@ -756,7 +756,7 @@ test('28. Workbook DataValidation list sync works dynamically and enforces Admin
     'Comments', 'Project/Admin'
   ]]);
   nt.getRange(3, 1).setValue('sample');
-  nt._setDataValidation(4, 2, new h.MockDataValidation('VALUE_IN_LIST', [['Intracity', 'Intercity']]));
+  nt._setDataValidation(4, 2, new h.MockDataValidation('VALUE_IN_LIST', [['Intracity Travel', 'Intercity Travel']]));
   nt._setDataValidation(4, 3, new h.MockDataValidation('VALUE_IN_LIST', [['BLR', 'CHN']]));
   nt._setDataValidation(4, 4, new h.MockDataValidation('VALUE_IN_LIST', [['Aarons Nest']]));
   nt._setDataValidation(4, 5, new h.MockDataValidation('VALUE_IN_LIST', [['App-based', 'Local']]));
@@ -779,7 +779,7 @@ test('28. Workbook DataValidation list sync works dynamically and enforces Admin
   h.setActiveUser('alice@example.org');
   const readyBoot = h.api.getAppBootstrap();
   assert.equal(readyBoot.listsConfigured, true);
-  assert.deepEqual(Array.from(readyBoot.lists['Type of expense']), ['Intracity', 'Intercity']);
+  assert.deepEqual(Array.from(readyBoot.lists['Type of expense']), ['Intracity Travel', 'Intercity Travel']);
   assert.deepEqual(Array.from(readyBoot.lists['Project/Admin']), ['CAP', 'Fundraising']);
   assert.ok(Array.isArray(readyBoot.submissions));
 });
@@ -1180,14 +1180,14 @@ test('38. Admin can edit, enable/disable, and reorder dropdown options safely', 
 test('39. Dropdown usage tracking, historical rename guard, delete guard, import preview & export', () => {
   const h = setupStandardEnvironment();
 
-  // Alice submits an expense using Intracity
+  // Alice submits an expense using Intracity Travel
   h.setActiveUser('alice@example.org');
   const sub = h.api.submitReimbursement(validPayload({ clientRequestId: 'REQ-LST-USE-1' }));
   assert.equal(sub.ok, true);
 
   h.setActiveUser('admin@example.org');
   const listItems = h.api.getLazyAdminData('LISTS').lists;
-  const travelItem = listItems.find(x => x.field === 'Type of expense' && x.value === 'Intracity');
+  const travelItem = listItems.find(x => x.field === 'Type of expense' && x.value === 'Intracity Travel');
   assert.ok(travelItem);
   assert.ok(travelItem.usageCount >= 1);
 
@@ -1435,7 +1435,7 @@ test('47. Mobile Apps Script bridge enforces HMAC signature, replay window, RBAC
     record: {
       clientRequestId: 'MOB-BRG-001',
       expenseDate: '2026-12-03',
-      expenseType: 'Intracity',
+      expenseType: 'Intracity Travel',
       location: 'BLR',
       expenseDetails: 'Bus ticket from bridge',
       enteredAmount: 180
