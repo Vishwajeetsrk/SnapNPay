@@ -30,7 +30,7 @@ export function PrimaryButton({
   variant?: 'primary' | 'secondary' | 'danger';
 }) {
   const bg = variant === 'danger' ? T.danger : variant === 'secondary' ? '#fff' : T.primary;
-  const color = variant === 'secondary' ? T.secondary : variant === 'danger' ? '#fff' : T.deepGreen;
+  const color = variant === 'secondary' ? T.secondary : variant === 'danger' ? '#fff' : '#FDBF08';
   return (
     <Pressable
       accessibilityRole="button"

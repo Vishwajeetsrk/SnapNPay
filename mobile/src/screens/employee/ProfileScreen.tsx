@@ -118,7 +118,7 @@ export function ProfileScreen({ onSignedOut }: { onSignedOut: () => Promise<void
             {avatarUrl ? (
               <Image source={{ uri: avatarUrl }} style={styles.avatarLarge} />
             ) : (
-              <ProfileBadge size={64} name={name || user?.name} email={user?.email} />
+              <ProfileBadge size={64} name={name || user?.name} email={user?.email} compact />
             )}
             <View style={{ flex: 1 }}>
               <Text style={styles.title}>{name || user?.name || 'SnapNPay User'}</Text>
