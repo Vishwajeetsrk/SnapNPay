@@ -352,6 +352,19 @@ async function authenticateRequest(authHeader, env, repo, firebaseVerifier) {
   if (jwtClaims) {
     email = String(jwtClaims.email || "").trim().toLowerCase();
   } else {
+    let tokenAlg = "";
+    try {
+      const firstSeg = token.split(".")[0] || "";
+      if (firstSeg) {
+        const hdr = JSON.parse(Buffer.from(firstSeg, "base64url").toString("utf8"));
+        tokenAlg = String(hdr.alg || "").toUpperCase();
+      }
+    } catch {
+      tokenAlg = "";
+    }
+    if (tokenAlg === "HS256") {
+      throw new AuthError(401, "SNP-AUTH-002", "Session expired or invalid. Refreshing your sign-in\u2026");
+    }
     try {
       const fbClaims = firebaseVerifier ? await firebaseVerifier(token) : await verifyFirebaseIdToken(token, env);
       email = String(fbClaims.email || "").trim().toLowerCase();
@@ -1065,6 +1078,8 @@ var AppsScriptBridgeRepository = class extends MemoryRepository {
       errorCode: String(raw.errorCode || ""),
       errorMessage: String(raw.errorMessage || ""),
       retryCount: Number(raw.retryCount || 0),
+      emailNotificationStatus: raw.emailNotificationStatus ? String(raw.emailNotificationStatus).toUpperCase() : void 0,
+      emailNotificationDetail: raw.emailNotificationDetail ? String(raw.emailNotificationDetail) : void 0,
       createdAt: String(raw.createdAt || ""),
       updatedAt: String(raw.updatedAt || "")
     };
@@ -2037,7 +2052,11 @@ var RecordService = class {
         if (!this.isRecordOwner(existing, user) && !isPrivilegedRole(user.role)) {
           throw new AuthError(403, "SNP-AUTH-006", "Unauthorized clientRequestId.");
         }
-        return { duplicate: true, record: existing };
+        return {
+          duplicate: true,
+          record: existing,
+          emailNotificationStatus: existing.emailNotificationStatus || "SKIPPED"
+        };
       }
     }
     const activeDropdowns = await this.repo.listDropdowns(false, user.email);
@@ -2102,7 +2121,11 @@ var RecordService = class {
       });
     } catch (ignore) {
     }
-    return { duplicate: false, record: created };
+    return {
+      duplicate: false,
+      record: created,
+      emailNotificationStatus: created.emailNotificationStatus || "SKIPPED"
+    };
   }
   async listForUser(user, filter) {
     const scopedFilter = isPrivilegedRole(user.role) ? filter : { ...filter, userId: user.userId };

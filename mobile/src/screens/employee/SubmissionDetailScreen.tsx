@@ -1,21 +1,71 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Alert, Linking, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { mobileApi } from '../../api/client';
+import { mobileExtendedApi } from '../../api/extendedClient';
 import { Card, PrimaryButton, SkeletonCard, StatusBadge } from '../../components/UiComponents';
 import { DEFAULT_MOBILE_THEME as T } from '../../constants/theme';
 import type { MainStackParamList } from '../../navigation/types';
+import { flushOfflineQueue, loadOfflineQueue, type QueuedExpenseSubmission } from '../../services/offlineQueue';
+import { getTimelineStepsForLocalQueueItem } from '../../services/submissionState';
+import { readLocalFileSafe } from './syncHelpers';
 
 type Props = NativeStackScreenProps<MainStackParamList, 'SubmissionDetail'>;
 
-export function SubmissionDetailScreen({ route }: Props) {
+export function SubmissionDetailScreen({ route, navigation }: Props) {
   const { id } = route.params;
+  const isLocalDraft = id.startsWith('MOB-') || id.startsWith('WEB-');
   const qc = useQueryClient();
-  const q = useQuery({ queryKey: ['record', id], queryFn: () => mobileApi.getRecord(id), enabled: Boolean(id) });
+  const q = useQuery({
+    queryKey: ['record', id],
+    queryFn: () => mobileApi.getRecord(id),
+    enabled: Boolean(id) && !isLocalDraft,
+  });
+  const [localItem, setLocalItem] = useState<QueuedExpenseSubmission | null>(null);
   const [note, setNote] = useState('');
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const r = q.data?.record;
+
+  useEffect(() => {
+    if (!isLocalDraft) return;
+    void loadOfflineQueue().then((items) => {
+      setLocalItem(items.find((x) => x.clientRequestId === id) || null);
+    });
+  }, [id, isLocalDraft]);
+
+  async function handleRetryLocal() {
+    if (!localItem || busyAction) return;
+    setBusyAction('retry-local');
+    try {
+      const res = await flushOfflineQueue(
+        async (att) => {
+          const base64 = att.base64Content || (await readLocalFileSafe(att.localUri));
+          const up = await mobileExtendedApi.uploadDocument({
+            filename: att.filename,
+            mimeType: att.mimeType,
+            base64Content: base64,
+            kind: att.kind,
+          });
+          return { driveFileId: up.document.driveFileId, driveUrl: up.document.driveUrl };
+        },
+        (payload) => mobileApi.createRecord(payload)
+      );
+      qc.invalidateQueries({ queryKey: ['dashboard'] });
+      qc.invalidateQueries({ queryKey: ['records'] });
+      if (res.synced > 0 && res.syncedIds[0]) {
+        navigation.replace('SubmissionDetail', { id: res.syncedIds[0] });
+      } else {
+        const refreshed = await loadOfflineQueue();
+        setLocalItem(refreshed.find((x) => x.clientRequestId === id) || null);
+        Alert.alert('Saved on device', 'Could not complete sync yet. Check internet connection and retry.');
+      }
+    } catch (err) {
+      Alert.alert('Retry Failed', err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusyAction(null);
+    }
+  }
 
   async function runAction(actionKey: string, task: () => Promise<void>) {
     if (busyAction) return;
@@ -64,7 +114,44 @@ export function SubmissionDetailScreen({ route }: Props) {
 
   return (
     <ScrollView style={styles.root} contentContainerStyle={{ padding: 16 }}>
-      {q.isLoading ? (
+      {isLocalDraft ? (
+        localItem ? (
+          <Card title="Local Device Submission">
+            <StatusBadge status={localItem.syncStatus} />
+            <Text style={styles.line}>
+              Timeline: {getTimelineStepsForLocalQueueItem(localItem.syncStatus).join(' → ')}
+            </Text>
+            <Text style={styles.line}>Draft ID: {localItem.clientRequestId}</Text>
+            <Text style={styles.line}>Date: {String(localItem.payload.expenseDate || '—')}</Text>
+            <Text style={styles.line}>
+              Type: {String(localItem.payload.expenseType || '—')} • {String(localItem.payload.location || '—')}
+            </Text>
+            <Text style={styles.line}>
+              Amount: ₹{Number(localItem.payload.enteredAmount || 0).toFixed(2)}
+            </Text>
+            <Text style={styles.line}>Details: {String(localItem.payload.expenseDetails || '—')}</Text>
+            <Text style={styles.line}>Attachments Saved: {localItem.attachments.length} file(s)</Text>
+            {localItem.lastError ? (
+              <View style={styles.errBox}>
+                <Text style={styles.errText}>[SNP-SUBMIT-001] {localItem.lastError}</Text>
+              </View>
+            ) : null}
+            <View style={{ marginTop: 12 }}>
+              <PrimaryButton
+                label="Retry Now"
+                iconName="refresh-outline"
+                onPress={() => void handleRetryLocal()}
+                loading={busyAction === 'retry-local'}
+                disabled={Boolean(busyAction)}
+              />
+            </View>
+          </Card>
+        ) : (
+          <Card title="Already Synced">
+            <Text style={styles.line}>This offline draft was synced or removed from the local queue.</Text>
+          </Card>
+        )
+      ) : q.isLoading ? (
         <SkeletonCard rows={5} />
       ) : r ? (
         <Card title={r.reimbursementId}>

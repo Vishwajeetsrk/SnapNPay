@@ -39,22 +39,21 @@
   --color-warning: #f59e0b;
   --color-error: #f50;
 
-  /* Mapped Brand Variables - Guardians Gold (#FDBF08) & Deep Navy (#142847) */
-  --green: #142847;
-  --dark-green: #1c3150;
-  --deep-green: #142847;
-  --primary: #fdbf08;
-  --secondary: #1c3150;
-  --border: #cdd8e9;
-  --orange: #fdbf08;
-  --warm: #f4f7fa;
+  /* Guardians of Dreams Brand Palette + Liquid Glass Surface Tokens */
+  --green: #347A3D;
+  --dark-green: #245F30;
+  --deep-green: #174422;
+  --primary: #347A3D;
+  --secondary: #426448;
+  --border: #DDE8DC;
+  --orange: #FF8A45;
+  --warm: #FFFCF8;
   --surface: #ffffff;
-  --text: #142847;
-  --muted: #575757;
-  --danger: #f50;
-  --warning: #f59e0b;
-  --success: #22c55e;
-  --success: #22c55e;
+  --text: #174422;
+  --muted: #5D7060;
+  --danger: #DC2626;
+  --warning: #D97706;
+  --success: #16A34A;
 }
 
 * {
@@ -65,10 +64,10 @@ html,
 body {
   margin: 0;
   padding: 0;
-  background: linear-gradient(135deg, #f0f4f8 0%, #e1eaf3 100%);
+  background: radial-gradient(circle at top right, #EBF5EC 0%, #FFFCF8 48%, #F4F9F4 100%);
   background-attachment: fixed;
   color: var(--text);
-  font-family: 'Montserrat', sans-serif;
+  font-family: 'DM Sans', -apple-system, BlinkMacSystemFont, sans-serif;
   -webkit-font-smoothing: antialiased;
 }
 
@@ -77,7 +76,7 @@ h2,
 h3,
 h4,
 .font-display {
-  font-family: 'Merriweather', serif;
+  font-family: 'Manrope', 'DM Sans', sans-serif;
   margin: 0;
 }
 
@@ -250,15 +249,17 @@ a {
 }
 
 .btn-primary {
-  background: #fdbf08;
-  color: #142847;
-  border-color: #fdbf08;
+  background: var(--green);
+  color: #ffffff;
+  border-color: var(--green);
   font-weight: 800;
+  box-shadow: 0 4px 14px rgba(52, 122, 61, 0.22);
 }
 
 .btn-primary:hover:not(:disabled) {
-  background: #e5ac00;
-  color: #142847;
+  background: var(--dark-green);
+  border-color: var(--dark-green);
+  color: #ffffff;
 }
 
 .btn-secondary {

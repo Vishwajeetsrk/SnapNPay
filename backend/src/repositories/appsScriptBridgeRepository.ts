@@ -182,6 +182,10 @@ export class AppsScriptBridgeRepository extends MemoryRepository {
       errorCode: String(raw.errorCode || ''),
       errorMessage: String(raw.errorMessage || ''),
       retryCount: Number(raw.retryCount || 0),
+      emailNotificationStatus: raw.emailNotificationStatus
+        ? (String(raw.emailNotificationStatus).toUpperCase() as ExpenseRecord['emailNotificationStatus'])
+        : undefined,
+      emailNotificationDetail: raw.emailNotificationDetail ? String(raw.emailNotificationDetail) : undefined,
       createdAt: String(raw.createdAt || ''),
       updatedAt: String(raw.updatedAt || ''),
     };

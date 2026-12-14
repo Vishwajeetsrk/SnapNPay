@@ -6,7 +6,7 @@ import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { createBottomTabNavigator, type BottomTabBarProps } from '@react-navigation/bottom-tabs';
 import Ionicons from 'react-native-vector-icons/Ionicons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ApiError, mobileApi } from '../api/client';
+import { ApiError, mobileApi, registerMobileSessionHandlers } from '../api/client';
 import { mobileExtendedApi } from '../api/extendedClient';
 import { GuardiansUmbrellaSvg, SnapNPayLogo } from '../components/BrandMark';
 import { PrimaryButton, ProfileBadge } from '../components/UiComponents';
@@ -100,21 +100,8 @@ function AnimatedCapsuleTabBar({ state, descriptors, navigation }: BottomTabBarP
     setContainerWidth(e.nativeEvent.layout.width);
   };
 
-  const activeRouteName = state.routes[activeIndex]?.name;
-  const showFloatingAction = activeRouteName !== 'NewExpense' && activeRouteName !== 'Profile';
-
   return (
     <View style={[navStyles.bottomContainer, { paddingBottom: Math.max(insets.bottom, 10) }]}>
-      {showFloatingAction ? (
-        <Pressable
-          style={navStyles.floatingActionPill}
-          onPress={() => navigation.navigate('NewExpense')}
-        >
-          <Ionicons name="add" size={18} color="#142847" />
-          <Text style={navStyles.floatingActionText}>New Expense</Text>
-        </Pressable>
-      ) : null}
-
       <View style={navStyles.capsuleNav} onLayout={onLayout}>
         {itemWidth > 0 ? (
           <Animated.View
@@ -186,55 +173,36 @@ const navStyles = StyleSheet.create({
     alignItems: 'center',
     paddingHorizontal: 12,
   },
-  floatingActionPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    backgroundColor: '#FDBF08',
-    paddingHorizontal: 16,
-    paddingVertical: 9,
-    borderRadius: 999,
-    marginBottom: 10,
-    elevation: 6,
-    shadowColor: '#142847',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.25,
-    shadowRadius: 10,
-  },
-  floatingActionText: {
-    color: '#142847',
-    fontSize: 13,
-    fontWeight: '800',
-  },
   capsuleNav: {
     flexDirection: 'row',
     width: '100%',
-    height: 60,
-    backgroundColor: '#FFFFFF',
+    height: 62,
+    backgroundColor: 'rgba(255, 255, 255, 0.94)',
     borderRadius: 999,
     padding: 6,
     alignItems: 'center',
     elevation: 10,
-    shadowColor: '#143266',
+    shadowColor: '#174422',
     shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.14,
+    shadowOpacity: 0.12,
     shadowRadius: 16,
     borderWidth: 1,
-    borderColor: 'rgba(20, 50, 102, 0.12)',
+    borderColor: '#DDE8DC',
   },
   activePill: {
     position: 'absolute',
     top: 6,
     left: 6,
-    height: 48,
-    backgroundColor: '#EAEFF6',
+    height: 50,
+    backgroundColor: '#EBF5EC',
     borderRadius: 999,
   },
   tabItem: {
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    height: 48,
+    minHeight: 48,
+    height: 50,
     zIndex: 1,
   },
   tabLabel: {
@@ -410,6 +378,24 @@ export function RootNavigator() {
     await clearSessionToken();
     qc.clear();
     setAuthenticated(false);
+  }, [qc]);
+
+  useEffect(() => {
+    return registerMobileSessionHandlers({
+      onRefreshSession: async () => {
+        const fbTok = await getFreshFirebaseIdToken(true).catch(() => null);
+        if (!fbTok) return null;
+        const refreshed = await mobileApi.login({ firebaseIdToken: fbTok }).catch(() => null);
+        if (!refreshed?.token) return null;
+        await saveSessionToken(refreshed.token);
+        return refreshed.token;
+      },
+      onSessionExpired: async () => {
+        await clearSessionToken();
+        qc.clear();
+        setAuthenticated(false);
+      },
+    });
   }, [qc]);
 
   useEffect(() => {

@@ -1,7 +1,16 @@
 import NetInfo from '@react-native-community/netinfo';
 import { getLocalDb, sqliteGetCache, sqliteSetCache } from '../db/sqlite';
+import type { SubmissionLocalState, SubmissionServerState } from './submissionState';
 
-export type OfflineSyncState = 'DRAFT' | 'QUEUED' | 'UPLOADING' | 'RETRYABLE' | 'SYNCED';
+export type OfflineSyncState =
+  | 'DRAFT'
+  | 'SAVED_OFFLINE'
+  | 'QUEUED'
+  | 'UPLOADING'
+  | 'PROCESSING'
+  | 'RETRYABLE'
+  | 'FAILED'
+  | 'SYNCED';
 
 export interface LocalAttachmentDraft {
   id: string;
@@ -11,6 +20,8 @@ export interface LocalAttachmentDraft {
   fileSize: number;
   localUri: string;
   base64Content?: string;
+  driveFileId?: string;
+  driveUrl?: string;
 }
 
 export interface QueuedExpenseSubmission {
@@ -18,13 +29,25 @@ export interface QueuedExpenseSubmission {
   payload: Record<string, unknown>;
   attachments: LocalAttachmentDraft[];
   syncStatus: OfflineSyncState;
+  localState?: SubmissionLocalState;
+  serverState?: SubmissionServerState;
   retryCount: number;
+  lastErrorCode?: string;
   lastError?: string;
   createdAt: string;
   updatedAt?: string;
 }
 
 const ACTIVE_DRAFT_KEY = 'expense_active_draft';
+
+export async function isDeviceOnlineNow(): Promise<boolean> {
+  try {
+    const net = await NetInfo.fetch();
+    return Boolean(net.isConnected && net.isInternetReachable !== false);
+  } catch {
+    return true;
+  }
+}
 
 export async function loadOfflineQueue(): Promise<QueuedExpenseSubmission[]> {
   try {
@@ -49,8 +72,18 @@ export async function loadOfflineQueue(): Promise<QueuedExpenseSubmission[]> {
         clientRequestId: row.client_request_id,
         payload: JSON.parse(row.payload_json) as Record<string, unknown>,
         attachments: JSON.parse(row.attachments_json || '[]') as LocalAttachmentDraft[],
-        syncStatus: row.sync_status || 'QUEUED',
+        syncStatus: row.sync_status || 'SAVED_OFFLINE',
+        localState: 'SAVED_ON_DEVICE',
+        serverState:
+          row.sync_status === 'UPLOADING'
+            ? 'UPLOADING'
+            : row.sync_status === 'PROCESSING'
+              ? 'PROCESSING'
+              : row.sync_status === 'FAILED' || row.sync_status === 'RETRYABLE'
+                ? 'FAILED'
+                : 'NOT_SUBMITTED',
         retryCount: Number(row.retry_count || 0),
+        lastErrorCode: row.last_error ? 'SNP-SUBMIT-001' : undefined,
         lastError: row.last_error || undefined,
         createdAt: row.created_at,
         updatedAt: row.updated_at,
@@ -66,14 +99,14 @@ export async function enqueueOfflineSubmission(item: QueuedExpenseSubmission): P
   const db = await getLocalDb();
   const now = new Date().toISOString();
   await db.executeSql(
-    `INSERT OR IGNORE INTO submission_queue
+    `INSERT OR REPLACE INTO submission_queue
       (client_request_id, payload_json, attachments_json, sync_status, retry_count, last_error, created_at, updated_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?);`,
     [
       item.clientRequestId,
       JSON.stringify(item.payload),
       JSON.stringify(item.attachments || []),
-      item.syncStatus || 'QUEUED',
+      item.syncStatus || 'SAVED_OFFLINE',
       item.retryCount || 0,
       item.lastError || '',
       item.createdAt || now,
@@ -81,6 +114,37 @@ export async function enqueueOfflineSubmission(item: QueuedExpenseSubmission): P
     ]
   );
   return loadOfflineQueue();
+}
+
+export async function updateQueuedSubmissionState(
+  clientRequestId: string,
+  patch: {
+    syncStatus: OfflineSyncState;
+    payload?: Record<string, unknown>;
+    attachments?: LocalAttachmentDraft[];
+    retryCount?: number;
+    lastError?: string;
+  }
+): Promise<void> {
+  const db = await getLocalDb();
+  const cur = await loadOfflineQueue();
+  const existing = cur.find((x) => x.clientRequestId === clientRequestId);
+  if (!existing) return;
+  const now = new Date().toISOString();
+  await db.executeSql(
+    `UPDATE submission_queue
+     SET payload_json = ?, attachments_json = ?, sync_status = ?, retry_count = ?, last_error = ?, updated_at = ?
+     WHERE client_request_id = ?;`,
+    [
+      JSON.stringify(patch.payload ?? existing.payload),
+      JSON.stringify(patch.attachments ?? existing.attachments),
+      patch.syncStatus,
+      patch.retryCount ?? existing.retryCount,
+      patch.lastError ?? existing.lastError ?? '',
+      now,
+      clientRequestId,
+    ]
+  );
 }
 
 export async function removeQueuedSubmission(clientRequestId: string): Promise<void> {
@@ -92,19 +156,25 @@ let flushLock = false;
 
 export async function flushOfflineQueue(
   uploadFileFn: (att: LocalAttachmentDraft, clientRequestId: string) => Promise<{ driveFileId: string; driveUrl: string }>,
-  submitFn: (payload: Record<string, unknown>) => Promise<unknown>
-): Promise<{ synced: number; remaining: number }> {
+  submitFn: (payload: Record<string, unknown>) => Promise<{ record?: { reimbursementId?: string } } | unknown>
+): Promise<{ synced: number; remaining: number; syncedIds: string[] }> {
   if (flushLock) {
     const q = await loadOfflineQueue();
-    return { synced: 0, remaining: q.length };
+    return { synced: 0, remaining: q.length, syncedIds: [] };
+  }
+  const online = await isDeviceOnlineNow();
+  if (!online) {
+    const q = await loadOfflineQueue();
+    return { synced: 0, remaining: q.length, syncedIds: [] };
   }
   flushLock = true;
   try {
     const db = await getLocalDb();
     const cur = await loadOfflineQueue();
-    if (!cur.length) return { synced: 0, remaining: 0 };
+    if (!cur.length) return { synced: 0, remaining: 0, syncedIds: [] };
 
     let synced = 0;
+    const syncedIds: string[] = [];
     for (const item of cur) {
       try {
         await db.executeSql(`UPDATE submission_queue SET sync_status = ?, updated_at = ? WHERE client_request_id = ?;`, [
@@ -118,12 +188,22 @@ export async function flushOfflineQueue(
         const uploadedBillUrls: string[] = [];
         const uploadedGpayIds: string[] = [];
         const uploadedGpayUrls: string[] = [];
+        const uploadedCommentIds: string[] = [];
+        const uploadedCommentUrls: string[] = [];
 
         for (const att of item.attachments || []) {
-          const uploaded = await uploadFileFn(att, item.clientRequestId);
+          const uploaded =
+            att.driveFileId && att.driveUrl
+              ? { driveFileId: att.driveFileId, driveUrl: att.driveUrl }
+              : await uploadFileFn(att, item.clientRequestId);
+          att.driveFileId = uploaded.driveFileId;
+          att.driveUrl = uploaded.driveUrl;
           if (att.kind === 'GPAY') {
             uploadedGpayIds.push(uploaded.driveFileId);
             uploadedGpayUrls.push(uploaded.driveUrl);
+          } else if (att.kind === 'COMMENT') {
+            uploadedCommentIds.push(uploaded.driveFileId);
+            uploadedCommentUrls.push(uploaded.driveUrl);
           } else {
             uploadedBillIds.push(uploaded.driveFileId);
             uploadedBillUrls.push(uploaded.driveUrl);
@@ -138,21 +218,31 @@ export async function flushOfflineQueue(
           payload.gpayFileId = uploadedGpayIds.join('\n');
           payload.gpayUrl = uploadedGpayUrls.join('\n');
         }
+        if (uploadedCommentIds.length) {
+          payload.commentFileId = uploadedCommentIds[0];
+          payload.commentUrl = uploadedCommentUrls[0];
+        }
 
-        await submitFn(payload);
+        await db.executeSql(
+          `UPDATE submission_queue SET payload_json = ?, attachments_json = ?, sync_status = ?, updated_at = ? WHERE client_request_id = ?;`,
+          [JSON.stringify(payload), JSON.stringify(item.attachments || []), 'PROCESSING', new Date().toISOString(), item.clientRequestId]
+        );
+
+        const res = (await submitFn(payload)) as { record?: { reimbursementId?: string } } | undefined;
         await removeQueuedSubmission(item.clientRequestId);
         synced += 1;
+        if (res?.record?.reimbursementId) syncedIds.push(res.record.reimbursementId);
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
         await db.executeSql(
           `UPDATE submission_queue SET sync_status = ?, retry_count = ?, last_error = ?, updated_at = ? WHERE client_request_id = ?;`,
-          ['RETRYABLE', item.retryCount + 1, msg, new Date().toISOString(), item.clientRequestId]
+          ['FAILED', item.retryCount + 1, msg, new Date().toISOString(), item.clientRequestId]
         );
       }
     }
 
     const left = await loadOfflineQueue();
-    return { synced, remaining: left.length };
+    return { synced, remaining: left.length, syncedIds };
   } finally {
     flushLock = false;
   }

@@ -423,4 +423,33 @@ test('Backend Phase 2+ Hardening: Firebase ID token, VIEWER read-only, config ve
   assert.equal(rstUnknown.status, 200);
   assert.equal(rstKnown.json.clientTriggerRequired, rstUnknown.json.clientTriggerRequired);
   assert.equal(rstBad.status, 400);
+
+  // 9. Expired / wrong-secret HS256 session token returns clean SNP-AUTH-002 instead of Unsupported Firebase algorithm
+  const wrongSecretJwt = (() => {
+    const hdr = Buffer.from(JSON.stringify({ alg: 'HS256', typ: 'JWT' })).toString('base64url');
+    const pay = Buffer.from(JSON.stringify({ sub: 'u1', email: 'alice@example.org', role: 'EMPLOYEE', exp: 1999999999 })).toString('base64url');
+    return `${hdr}.${pay}.invalid_sig`;
+  })();
+  const hsRes = await apiJson(baseUrl, '/api/bootstrap', 'GET', undefined, wrongSecretJwt);
+  assert.equal(hsRes.status, 401);
+  assert.equal(hsRes.json.errorCode, 'SNP-AUTH-002');
+  assert.doesNotMatch(String(hsRes.json.message || ''), /Unsupported Firebase token algorithm/i);
+
+  // 10. Truthful emailNotificationStatus returned on createRecord (defaults to SKIPPED unless confirmed)
+  const recCreated = await apiJson(
+    baseUrl,
+    '/api/records',
+    'POST',
+    {
+      clientRequestId: 'REQ-MAIL-CHECK-1',
+      expenseDate: '2026-12-03',
+      expenseType: 'Intracity',
+      location: 'BLR',
+      expenseDetails: 'Bus travel for field visit',
+      enteredAmount: 120,
+    },
+    adminToken
+  );
+  assert.equal(recCreated.status, 201);
+  assert.equal(recCreated.json.emailNotificationStatus, 'SKIPPED');
 });

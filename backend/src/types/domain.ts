@@ -63,6 +63,8 @@ export interface ExpenseRecord {
   errorCode: string;
   errorMessage: string;
   retryCount: number;
+  emailNotificationStatus?: 'SENT' | 'FAILED' | 'SKIPPED' | 'QUEUED';
+  emailNotificationDetail?: string;
   createdAt: string;
   updatedAt: string;
 }

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
   FlatList,
@@ -11,6 +11,10 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import NetInfo from '@react-native-community/netinfo';
+import { useNavigation } from '@react-navigation/native';
+import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
+import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import Ionicons from 'react-native-vector-icons/Ionicons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { z } from 'zod';
@@ -19,6 +23,7 @@ import { mobileExtendedApi } from '../../api/extendedClient';
 import { Card, PrimaryButton } from '../../components/UiComponents';
 import { DEFAULT_MOBILE_THEME as T } from '../../constants/theme';
 import { sqliteGetCache, sqliteSetCache } from '../../db/sqlite';
+import type { EmployeeTabParamList, MainStackParamList } from '../../navigation/types';
 import {
   captureOrPickReceiptImage,
   editReceiptImageCropRotate,
@@ -31,10 +36,21 @@ import {
 import {
   clearFormDraft,
   enqueueOfflineSubmission,
+  isDeviceOnlineNow,
   loadFormDraft,
+  removeQueuedSubmission,
   saveFormDraft,
+  updateQueuedSubmissionState,
   type LocalAttachmentDraft,
 } from '../../services/offlineQueue';
+import {
+  buildFailureOutcome,
+  buildOfflineOutcome,
+  buildOnlineSuccessOutcome,
+  getSubmitButtonConfig,
+  type SubmissionOutcomeState,
+  type SubmitButtonPhase,
+} from '../../services/submissionState';
 
 const RECENT_KEY = 'snapnpay_mobile_recent_choices_v1';
 
@@ -348,6 +364,8 @@ function CalendarPickerModal({
 
 export function NewExpenseScreen() {
   const qc = useQueryClient();
+  const tabNav = useNavigation<BottomTabNavigationProp<EmployeeTabParamList>>();
+  const stackNav = useNavigation<NativeStackNavigationProp<MainStackParamList>>();
   const boot = useQuery({ queryKey: ['bootstrap'], queryFn: () => mobileApi.getBootstrap() });
 
   const [step, setStep] = useState<number>(1);
@@ -365,7 +383,17 @@ export function NewExpenseScreen() {
   const [gpayFile, setGpayFile] = useState<SelectedReceiptFile | null>(null);
   const [commentFile, setCommentFile] = useState<SelectedReceiptFile | null>(null);
   const [recentChoices, setRecentChoices] = useState<RecentMobileChoices>({});
-  const [submitting, setSubmitting] = useState(false);
+  const [isOnline, setIsOnline] = useState(true);
+  const [submitPhase, setSubmitPhase] = useState<SubmitButtonPhase>('READY');
+  const [outcome, setOutcome] = useState<SubmissionOutcomeState | null>(null);
+  const activeClientRequestIdRef = useRef<string | null>(null);
+  const submitLockRef = useRef(false);
+  const submitting =
+    submitPhase === 'VALIDATING' ||
+    submitPhase === 'SAVING' ||
+    submitPhase === 'UPLOADING' ||
+    submitPhase === 'SYNCING' ||
+    submitPhase === 'RETRYING';
 
   const maxAmount = boot.data?.branding.maxAmountInr || 100000;
   const maxBills = Math.min(MAX_BILL_FILES, boot.data?.branding.maxFilesPerSubmission || MAX_BILL_FILES);
@@ -394,6 +422,22 @@ export function NewExpenseScreen() {
       });
     return map;
   }, [boot.data?.lists]);
+
+  useEffect(() => {
+    void isDeviceOnlineNow().then((online) => {
+      setIsOnline(online);
+      setSubmitPhase((prev) => (prev === 'READY' || prev === 'OFFLINE' ? (online ? 'READY' : 'OFFLINE') : prev));
+    });
+    const unsub = NetInfo.addEventListener((state) => {
+      const online = Boolean(state.isConnected && state.isInternetReachable !== false);
+      setIsOnline(online);
+      setSubmitPhase((prev) => {
+        if (prev === 'READY' || prev === 'OFFLINE') return online ? 'READY' : 'OFFLINE';
+        return prev;
+      });
+    });
+    return () => unsub();
+  }, []);
 
   useEffect(() => {
     sqliteGetCache<RecentMobileChoices>(RECENT_KEY).then((cached) => {
@@ -479,8 +523,17 @@ export function NewExpenseScreen() {
       else if (target === 'COMMENT') setCommentFile(picked);
       else setBillFiles((prev) => [...prev, picked]);
 
-      // Trigger instant background upload to Drive so Submit is instant
-      void uploadSingleFile(picked, target);
+      const online = await isDeviceOnlineNow();
+      if (!online) {
+        updateFileStage(target, picked.id, 'PREPARING', 100, 'Saved on device — will upload when online.');
+        return;
+      }
+
+      // Trigger background upload safely with error handling so progress never hangs
+      void uploadSingleFile(picked, target).catch((uploadErr) => {
+        const msg = uploadErr instanceof Error ? uploadErr.message : 'Upload will retry on Submit.';
+        updateFileStage(target, picked.id, 'FAILED', 0, msg);
+      });
     } catch (err) {
       Alert.alert('Attachment Error', err instanceof Error ? err.message : String(err));
     }
@@ -547,45 +600,140 @@ export function NewExpenseScreen() {
     return res.document;
   }
 
-  async function handleSubmit() {
-    if (submitting) return;
+  function toAttachmentDrafts(): LocalAttachmentDraft[] {
+    return [
+      ...billFiles.map((f) => ({
+        id: f.id,
+        kind: 'BILL' as const,
+        filename: f.filename,
+        mimeType: f.mimeType,
+        fileSize: f.fileSize,
+        localUri: f.localUri,
+        base64Content: f.base64Content,
+        driveFileId: f.driveFileId,
+        driveUrl: f.driveUrl,
+      })),
+      ...(gpayFile
+        ? [
+            {
+              id: gpayFile.id,
+              kind: 'GPAY' as const,
+              filename: gpayFile.filename,
+              mimeType: gpayFile.mimeType,
+              fileSize: gpayFile.fileSize,
+              localUri: gpayFile.localUri,
+              base64Content: gpayFile.base64Content,
+              driveFileId: gpayFile.driveFileId,
+              driveUrl: gpayFile.driveUrl,
+            },
+          ]
+        : []),
+      ...(commentFile
+        ? [
+            {
+              id: commentFile.id,
+              kind: 'COMMENT' as const,
+              filename: commentFile.filename,
+              mimeType: commentFile.mimeType,
+              fileSize: commentFile.fileSize,
+              localUri: commentFile.localUri,
+              base64Content: commentFile.base64Content,
+              driveFileId: commentFile.driveFileId,
+              driveUrl: commentFile.driveUrl,
+            },
+          ]
+        : []),
+    ];
+  }
+
+  function resetDraftForm() {
+    activeClientRequestIdRef.current = null;
+    setStep(1);
+    setEnteredAmount('');
+    setExpenseDetails('');
+    setComments('');
+    setBillFiles([]);
+    setGpayFile(null);
+    setCommentFile(null);
+    setOutcome(null);
+    setSubmitPhase(isOnline ? 'READY' : 'OFFLINE');
+  }
+
+  async function handleSubmit(isRetry = false) {
+    if (submitLockRef.current || submitting) return;
     if (boot.data?.user.role === 'VIEWER') {
       Alert.alert('Read-Only Account', 'Viewer accounts cannot submit expenses.');
       return;
     }
 
-    const parsed = expenseSchema.safeParse({
-      expenseDate,
-      enteredAmount: Number(enteredAmount),
-      expenseType,
-      location,
-      expenseDetails,
-    });
-    if (!parsed.success) {
-      Alert.alert('Complete Required Fields', parsed.error.issues.map((i) => i.message).join('\n'));
-      return;
-    }
-    if (boot.data?.branding.requireProjectAdmin && !projectAdmin.trim()) {
-      Alert.alert('Project Required', 'Select a Project / Admin in Step 2.');
-      return;
-    }
-    if (boot.data?.branding.requireCciForTravel && /travel|intercity|intracity/i.test(expenseType) && !cciName.trim()) {
-      Alert.alert('CCI Required', 'Select a CCI Name for travel claims in Step 2.');
-      return;
-    }
+    submitLockRef.current = true;
+    setSubmitPhase(isRetry ? 'RETRYING' : 'VALIDATING');
 
-    const reqId = `MOB-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-    const payload: Record<string, unknown> = {
-      clientRequestId: reqId,
-      ...parsed.data,
-      cciName,
-      modeOfTransport,
-      projectAdmin,
-      comments,
-    };
-
-    setSubmitting(true);
     try {
+      const parsed = expenseSchema.safeParse({
+        expenseDate,
+        enteredAmount: Number(enteredAmount),
+        expenseType,
+        location,
+        expenseDetails,
+      });
+      if (!parsed.success) {
+        setSubmitPhase(isOnline ? 'READY' : 'OFFLINE');
+        Alert.alert('Complete Required Fields', parsed.error.issues.map((i) => i.message).join('\n'));
+        return;
+      }
+      if (boot.data?.branding.requireProjectAdmin && !projectAdmin.trim()) {
+        setSubmitPhase(isOnline ? 'READY' : 'OFFLINE');
+        Alert.alert('Project Required', 'Select a Project / Admin in Step 6.');
+        return;
+      }
+      if (boot.data?.branding.requireCciForTravel && /travel|intercity|intracity/i.test(expenseType) && !cciName.trim()) {
+        setSubmitPhase(isOnline ? 'READY' : 'OFFLINE');
+        Alert.alert('CCI Required', 'Select a CCI Name for travel claims in Step 4.');
+        return;
+      }
+      if (boot.data?.branding.gpayPolicy === 'ALWAYS_REQUIRED' && !gpayFile) {
+        setSubmitPhase(isOnline ? 'READY' : 'OFFLINE');
+        Alert.alert('Payment Proof Required', 'Attach a payment proof screenshot in Step 9 before submitting.');
+        return;
+      }
+
+      const reqId = activeClientRequestIdRef.current || `MOB-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      activeClientRequestIdRef.current = reqId;
+      const payload: Record<string, unknown> = {
+        clientRequestId: reqId,
+        ...parsed.data,
+        cciName,
+        modeOfTransport,
+        projectAdmin,
+        comments,
+      };
+      const attachments = toAttachmentDrafts();
+
+      setSubmitPhase('SAVING');
+      const onlineNow = await isDeviceOnlineNow();
+      setIsOnline(onlineNow);
+
+      // Persist durable local record BEFORE server submission or offline save
+      await enqueueOfflineSubmission({
+        clientRequestId: reqId,
+        payload,
+        attachments,
+        syncStatus: onlineNow ? 'UPLOADING' : 'SAVED_OFFLINE',
+        retryCount: isRetry ? 1 : 0,
+        lastError: '',
+        createdAt: new Date().toISOString(),
+      });
+
+      if (!onlineNow) {
+        await clearFormDraft();
+        qc.invalidateQueries({ queryKey: ['records'] });
+        setSubmitPhase('OFFLINE');
+        setOutcome(buildOfflineOutcome(reqId));
+        return;
+      }
+
+      if (!isRetry) setSubmitPhase('UPLOADING');
       const uploadedBills = await Promise.all(
         billFiles.map((file) =>
           file.driveFileId && file.driveUrl
@@ -615,7 +763,22 @@ export function NewExpenseScreen() {
         payload.commentUrl = cdoc.driveUrl;
       }
 
+      await updateQueuedSubmissionState(reqId, {
+        syncStatus: 'PROCESSING',
+        payload,
+        attachments: toAttachmentDrafts(),
+      });
+
+      if (!isRetry) setSubmitPhase('SYNCING');
       const res = await mobileApi.createRecord(payload);
+
+      if (!res?.record?.reimbursementId) {
+        throw new Error('Server did not return a confirmed reimbursement reference ID.');
+      }
+
+      // Remove durable queue item ONLY after Drive + Sheet server verification succeeded
+      await removeQueuedSubmission(reqId);
+      await clearFormDraft();
 
       const prev = recentChoices.recentValues || {};
       const pushRecent = (key: string, val: string) =>
@@ -637,72 +800,32 @@ export function NewExpenseScreen() {
       setRecentChoices(nextRecent);
       void sqliteSetCache(RECENT_KEY, nextRecent);
 
-      await clearFormDraft();
-      setStep(1);
-      setEnteredAmount('');
-      setExpenseDetails('');
-      setComments('');
-      setBillFiles([]);
-      setGpayFile(null);
-      setCommentFile(null);
       qc.invalidateQueries({ queryKey: ['dashboard'] });
       qc.invalidateQueries({ queryKey: ['records'] });
-      Alert.alert('Submitted ✓', `Reimbursement ${res.record.reimbursementId} synced cleanly.`);
+
+      setSubmitPhase('SUCCESS');
+      setOutcome(
+        buildOnlineSuccessOutcome({
+          reimbursementId: res.record.reimbursementId,
+          serverStatus: res.record.status || 'SYNCED',
+          targetRow: res.record.targetRow,
+          emailNotificationStatus: res.emailNotificationStatus || res.record.emailNotificationStatus,
+        })
+      );
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
-      const attachments: LocalAttachmentDraft[] = [
-        ...billFiles.map((f) => ({
-          id: f.id,
-          kind: 'BILL' as const,
-          filename: f.filename,
-          mimeType: f.mimeType,
-          fileSize: f.fileSize,
-          localUri: f.localUri,
-          base64Content: f.base64Content,
-        })),
-        ...(gpayFile
-          ? [
-              {
-                id: gpayFile.id,
-                kind: 'GPAY' as const,
-                filename: gpayFile.filename,
-                mimeType: gpayFile.mimeType,
-                fileSize: gpayFile.fileSize,
-                localUri: gpayFile.localUri,
-                base64Content: gpayFile.base64Content,
-              },
-            ]
-          : []),
-        ...(commentFile
-          ? [
-              {
-                id: commentFile.id,
-                kind: 'COMMENT' as const,
-                filename: commentFile.filename,
-                mimeType: commentFile.mimeType,
-                fileSize: commentFile.fileSize,
-                localUri: commentFile.localUri,
-                base64Content: commentFile.base64Content,
-              },
-            ]
-          : []),
-      ];
-      await enqueueOfflineSubmission({
-        clientRequestId: reqId,
-        payload,
-        attachments,
-        syncStatus: 'QUEUED',
-        retryCount: 0,
+      const reqId = activeClientRequestIdRef.current || `MOB-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      activeClientRequestIdRef.current = reqId;
+      await updateQueuedSubmissionState(reqId, {
+        syncStatus: 'FAILED',
         lastError: msg,
-        createdAt: new Date().toISOString(),
+        attachments: toAttachmentDrafts(),
       });
-      await clearFormDraft();
-      Alert.alert(
-        'Saved Locally',
-        `Saved safely on this device (${reqId}). On workspace errors, both you and Admin receive an email alert, and you can retry safely anytime.`
-      );
+      qc.invalidateQueries({ queryKey: ['records'] });
+      setSubmitPhase('FAILED');
+      setOutcome(buildFailureOutcome(reqId, msg));
     } finally {
-      setSubmitting(false);
+      submitLockRef.current = false;
     }
   }
 
@@ -892,9 +1015,39 @@ export function NewExpenseScreen() {
                 disabled={submitting}
                 onEdit={() => editFileCrop('BILL', f)}
                 onRemove={() => setBillFiles((prev) => prev.filter((x) => x.id !== f.id))}
-                onRetry={() => void uploadSingleFile(f, 'BILL')}
+                onRetry={() =>
+                  void uploadSingleFile(f, 'BILL').catch((e) =>
+                    updateFileStage('BILL', f.id, 'FAILED', 0, e instanceof Error ? e.message : 'Retry failed')
+                  )
+                }
               />
             ))}
+            <View style={{ marginTop: 8, paddingTop: 10, borderTopWidth: 1, borderTopColor: T.border, gap: 8 }}>
+              <Text style={styles.label}>
+                Payment Proof Screenshot {boot.data?.branding.gpayPolicy === 'ALWAYS_REQUIRED' ? '*' : '(Optional)'}
+              </Text>
+              <View style={{ flexDirection: 'row', gap: 8 }}>
+                <View style={{ flex: 1 }}>
+                  <PrimaryButton label="Camera" iconName="camera-outline" variant="secondary" onPress={() => addAttachment('camera', 'GPAY')} />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <PrimaryButton label="Gallery / File" iconName="card-outline" variant="secondary" onPress={() => addAttachment('doc', 'GPAY')} />
+                </View>
+              </View>
+              {gpayFile ? (
+                <FileUploadRow
+                  file={gpayFile}
+                  disabled={submitting}
+                  onEdit={() => editFileCrop('GPAY', gpayFile)}
+                  onRemove={() => setGpayFile(null)}
+                  onRetry={() =>
+                    void uploadSingleFile(gpayFile, 'GPAY').catch((e) =>
+                      updateFileStage('GPAY', gpayFile.id, 'FAILED', 0, e instanceof Error ? e.message : 'Retry failed')
+                    )
+                  }
+                />
+              ) : null}
+            </View>
           </View>
         ) : null}
 
@@ -922,59 +1075,238 @@ export function NewExpenseScreen() {
                 disabled={submitting}
                 onEdit={() => editFileCrop('COMMENT', commentFile)}
                 onRemove={() => setCommentFile(null)}
-                onRetry={() => void uploadSingleFile(commentFile, 'COMMENT')}
+                onRetry={() =>
+                  void uploadSingleFile(commentFile, 'COMMENT').catch((e) =>
+                    updateFileStage('COMMENT', commentFile.id, 'FAILED', 0, e instanceof Error ? e.message : 'Retry failed')
+                  )
+                }
               />
             ) : null}
           </View>
         ) : null}
 
         {step === 11 ? (
-          <View style={{ gap: 6 }}>
-            <Text style={styles.revRow}>Date: {expenseDate}</Text>
-            <Text style={styles.revRow}>Type: {expenseType || '—'}</Text>
-            <Text style={styles.revRow}>Location: {location || '—'}</Text>
-            <Text style={styles.revRow}>CCI: {cciName}</Text>
-            <Text style={styles.revRow}>Transport: {modeOfTransport}</Text>
-            <Text style={styles.revRow}>Project: {projectAdmin}</Text>
-            <Text style={styles.revRow}>Details: {expenseDetails || '—'}</Text>
-            <Text style={[styles.revRow, { color: T.primary, fontWeight: '800', fontSize: 16 }]}>
-              Amount: {sym}
-              {Number.isFinite(Number(enteredAmount)) ? Number(enteredAmount).toFixed(2) : '0.00'}
-            </Text>
-            <Text style={styles.revRow}>Receipts: {billFiles.length} file(s)</Text>
-            <Text style={styles.revRow}>
-              Comments: {comments || 'None'}{commentFile ? ` • Photo: ${commentFile.filename}` : ''}
-            </Text>
-            <Text style={[styles.muted, { marginTop: 6 }]}>
-              Uploads securely to Google Drive and records in your Sheet tab. Missing Sheet tabs are auto-created cleanly.
-            </Text>
+          <View style={{ gap: 10 }}>
+            <View style={[styles.statusBanner, isOnline ? styles.statusBannerOnline : styles.statusBannerOffline]}>
+              <Ionicons
+                name={isOnline ? 'cloud-done-outline' : 'cloud-offline-outline'}
+                size={16}
+                color={isOnline ? '#166534' : '#92400E'}
+              />
+              <Text style={[styles.statusBannerText, { color: isOnline ? '#166534' : '#92400E' }]}>
+                {isOnline
+                  ? 'Connected • Ready to upload and submit'
+                  : 'Offline • Will save on device and wait for connection'}
+              </Text>
+            </View>
+
+            <View style={styles.revSection}>
+              <Text style={styles.revSectionTitle}>Expense</Text>
+              <Text style={styles.revRow}>Date: {formatDisplayDate(expenseDate)}</Text>
+              <Text style={styles.revRow}>Category: {expenseType || '—'} • {location || '—'}</Text>
+              {cciName ? <Text style={styles.revRow}>CCI Name: {cciName}</Text> : null}
+              {modeOfTransport ? <Text style={styles.revRow}>Transport: {modeOfTransport}</Text> : null}
+              {projectAdmin ? <Text style={styles.revRow}>Project: {projectAdmin}</Text> : null}
+              <Text style={styles.revRow}>Details: {expenseDetails || '—'}</Text>
+              <Text style={[styles.revRow, { color: T.primary, fontWeight: '800', fontSize: 16, marginTop: 4 }]}>
+                Amount: {sym}
+                {Number.isFinite(Number(enteredAmount)) ? Number(enteredAmount).toFixed(2) : '0.00'}
+              </Text>
+            </View>
+
+            <View style={styles.revSection}>
+              <Text style={styles.revSectionTitle}>Receipts</Text>
+              <Text style={styles.revRow}>
+                {billFiles.length
+                  ? `${billFiles.length} receipt file(s) attached`
+                  : 'No receipt attached'}
+              </Text>
+            </View>
+
+            <View style={styles.revSection}>
+              <Text style={styles.revSectionTitle}>Payment Proof</Text>
+              <Text style={styles.revRow}>{gpayFile ? gpayFile.filename : 'None'}</Text>
+            </View>
+
+            <View style={styles.revSection}>
+              <Text style={styles.revSectionTitle}>Comments</Text>
+              <Text style={styles.revRow}>
+                {comments || 'None'}
+                {commentFile ? ` • Note file: ${commentFile.filename}` : ''}
+              </Text>
+            </View>
           </View>
         ) : null}
 
-        <View style={styles.navRow}>
-          {step > 1 ? (
-            <View style={{ flex: 1 }}>
-              <PrimaryButton label="Back" variant="secondary" onPress={() => setStep(step - 1)} disabled={submitting} />
-            </View>
-          ) : null}
-          {step < 11 ? (
-            <View style={{ flex: 1 }}>
-              <PrimaryButton label="Next Step" iconName="arrow-forward-outline" onPress={() => setStep(step + 1)} />
-            </View>
-          ) : (
-            <View style={{ flex: 1 }}>
-              <PrimaryButton label="Submit" iconName="checkmark-circle-outline" onPress={handleSubmit} loading={submitting} />
-            </View>
-          )}
-        </View>
+        {!outcome ? (
+          <View style={styles.navRow}>
+            {step > 1 ? (
+              <View style={{ flex: 1 }}>
+                <PrimaryButton label="Back" variant="secondary" onPress={() => setStep(step - 1)} disabled={submitting} />
+              </View>
+            ) : null}
+            {step < 11 ? (
+              <View style={{ flex: 1 }}>
+                <PrimaryButton label="Next Step" iconName="arrow-forward-outline" onPress={() => setStep(step + 1)} />
+              </View>
+            ) : (
+              <View style={{ flex: 1 }}>
+                {(() => {
+                  const btn = getSubmitButtonConfig(submitPhase);
+                  return (
+                    <PrimaryButton
+                      label={btn.label}
+                      iconName={isOnline ? 'checkmark-circle-outline' : 'save-outline'}
+                      onPress={() => void handleSubmit(submitPhase === 'FAILED')}
+                      loading={submitting}
+                      disabled={btn.disabled}
+                    />
+                  );
+                })()}
+              </View>
+            )}
+          </View>
+        ) : null}
       </Card>
+
+      {outcome?.kind === 'ONLINE_SUCCESS' ? (
+        <Card>
+          <View style={styles.outcomeCenter}>
+            <View style={[styles.outcomeIcon, { backgroundColor: '#DCFCE7' }]}>
+              <Ionicons name="checkmark-circle" size={32} color="#166534" />
+            </View>
+            <Text style={styles.outcomeTitle}>Expense Submitted</Text>
+            <Text style={styles.outcomeBody}>Your expense has been submitted successfully.</Text>
+            <View style={styles.outcomeMetaBox}>
+              <Text style={styles.outcomeMetaLine}>Reference: {outcome.reimbursementId}</Text>
+              <Text style={styles.outcomeMetaLine}>
+                Status: {outcome.serverStatus === 'SYNCED' ? 'Submitted / Processing' : outcome.serverStatus}
+                {outcome.targetRow ? ` • Row ${outcome.targetRow}` : ''}
+              </Text>
+              {outcome.emailMessage ? (
+                <Text style={styles.outcomeMetaSub}>{outcome.emailMessage}</Text>
+              ) : null}
+            </View>
+            <View style={styles.outcomeActions}>
+              <View style={{ flex: 1 }}>
+                <PrimaryButton
+                  label="View Submission"
+                  variant="secondary"
+                  iconName="receipt-outline"
+                  onPress={() => {
+                    const id = outcome.reimbursementId;
+                    resetDraftForm();
+                    stackNav.navigate('SubmissionDetail', { id });
+                  }}
+                />
+              </View>
+              <View style={{ flex: 1 }}>
+                <PrimaryButton
+                  label="Done"
+                  iconName="home-outline"
+                  onPress={() => {
+                    resetDraftForm();
+                    tabNav.navigate('Home');
+                  }}
+                />
+              </View>
+            </View>
+          </View>
+        </Card>
+      ) : null}
+
+      {outcome?.kind === 'SAVED_OFFLINE' ? (
+        <Card>
+          <View style={styles.outcomeCenter}>
+            <View style={[styles.outcomeIcon, { backgroundColor: '#FEF3C7' }]}>
+              <Ionicons name="cloud-offline" size={28} color="#92400E" />
+            </View>
+            <Text style={styles.outcomeTitle}>{outcome.title}</Text>
+            <Text style={styles.outcomeBody}>{outcome.message}</Text>
+            <View style={styles.outcomeMetaBox}>
+              <Text style={styles.outcomeMetaLine}>Status: {outcome.statusLabel}</Text>
+              <Text style={styles.outcomeSecondaryId}>Draft ID: {outcome.clientRequestId}</Text>
+            </View>
+            <View style={styles.outcomeActions}>
+              <View style={{ flex: 1 }}>
+                <PrimaryButton
+                  label="View Submission"
+                  variant="secondary"
+                  iconName="receipt-outline"
+                  onPress={() => {
+                    const id = outcome.clientRequestId;
+                    resetDraftForm();
+                    stackNav.navigate('SubmissionDetail', { id });
+                  }}
+                />
+              </View>
+              <View style={{ flex: 1 }}>
+                <PrimaryButton
+                  label="Keep Working"
+                  iconName="add-circle-outline"
+                  onPress={() => resetDraftForm()}
+                />
+              </View>
+            </View>
+          </View>
+        </Card>
+      ) : null}
+
+      {outcome?.kind === 'SUBMISSION_FAILED' ? (
+        <Card>
+          <View style={{ gap: 8 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+              <Ionicons name="alert-circle" size={22} color={T.danger} />
+              <Text style={[styles.outcomeTitle, { textAlign: 'left', marginTop: 0 }]}>{outcome.title}</Text>
+            </View>
+            <Text style={styles.outcomeDetail}>
+              <Text style={{ fontWeight: '700' }}>What happened: </Text>
+              {outcome.whatHappened} ({outcome.detail})
+            </Text>
+            <Text style={styles.outcomeDetail}>
+              <Text style={{ fontWeight: '700' }}>Impact: </Text>
+              {outcome.impact}
+            </Text>
+            <Text style={styles.outcomeDetail}>
+              <Text style={{ fontWeight: '700' }}>What you can do: </Text>
+              {outcome.whatYouCanDo}
+            </Text>
+            <Text style={styles.outcomeSecondaryId}>
+              Error code: {outcome.errorCode} • Ref: {outcome.clientRequestId}
+            </Text>
+            <View style={styles.outcomeActions}>
+              <View style={{ flex: 1 }}>
+                <PrimaryButton
+                  label="Retry Now"
+                  iconName="refresh-outline"
+                  onPress={() => {
+                    setOutcome(null);
+                    void handleSubmit(true);
+                  }}
+                />
+              </View>
+              <View style={{ flex: 1 }}>
+                <PrimaryButton
+                  label="Keep Saved"
+                  variant="secondary"
+                  iconName="bookmark-outline"
+                  onPress={() => {
+                    resetDraftForm();
+                    tabNav.navigate('Submissions');
+                  }}
+                />
+              </View>
+            </View>
+          </View>
+        </Card>
+      ) : null}
     </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: T.warmSurface },
-  content: { padding: 16, paddingBottom: 36 },
+  content: { padding: 16, paddingBottom: 110 },
   topUtilityRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 },
   autosavePill: {
     flexDirection: 'row',
@@ -1130,4 +1462,42 @@ const styles = StyleSheet.create({
   smallBtnText: { fontSize: 12, fontWeight: '700', color: T.primary },
   revRow: { fontSize: 14, color: T.text, paddingVertical: 2 },
   navRow: { flexDirection: 'row', gap: 10, marginTop: 18 },
+  statusBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    borderRadius: 10,
+    borderWidth: 1,
+  },
+  statusBannerOnline: { backgroundColor: '#ECFDF3', borderColor: '#BBF7D0' },
+  statusBannerOffline: { backgroundColor: '#FFFBEB', borderColor: '#FDE68A' },
+  statusBannerText: { fontSize: 12.5, fontWeight: '700', flex: 1 },
+  revSection: {
+    backgroundColor: T.warmSurface,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: T.border,
+    padding: 12,
+  },
+  revSectionTitle: { fontSize: 12, fontWeight: '800', color: T.secondary, textTransform: 'uppercase', marginBottom: 4 },
+  outcomeCenter: { alignItems: 'center', gap: 10, paddingVertical: 6 },
+  outcomeIcon: { width: 56, height: 56, borderRadius: 28, alignItems: 'center', justifyContent: 'center' },
+  outcomeTitle: { fontSize: 18, fontWeight: '800', color: T.deepGreen, textAlign: 'center', marginTop: 4 },
+  outcomeBody: { fontSize: 14, color: T.text, textAlign: 'center', lineHeight: 20 },
+  outcomeMetaBox: {
+    width: '100%',
+    backgroundColor: T.warmSurface,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: T.border,
+    padding: 12,
+    gap: 4,
+  },
+  outcomeMetaLine: { fontSize: 13.5, fontWeight: '700', color: T.deepGreen },
+  outcomeMetaSub: { fontSize: 12.5, color: T.secondary, marginTop: 2 },
+  outcomeSecondaryId: { fontSize: 11.5, color: T.muted },
+  outcomeDetail: { fontSize: 13.5, color: T.text, lineHeight: 19 },
+  outcomeActions: { flexDirection: 'row', gap: 10, width: '100%', marginTop: 8 },
 });

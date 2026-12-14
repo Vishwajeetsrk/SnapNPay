@@ -426,6 +426,32 @@ function SmartSelectField({
   );
 }
 
+type WebSubmitOutcome =
+  | {
+      kind: 'ONLINE_SUCCESS';
+      reimbursementId: string;
+      status: string;
+      targetRow?: number | null;
+      emailMessage: string;
+    }
+  | {
+      kind: 'SAVED_OFFLINE';
+      clientRequestId: string;
+    }
+  | {
+      kind: 'SUBMISSION_FAILED';
+      clientRequestId: string;
+      detail: string;
+    };
+
+function formatWebEmailStatus(status?: string): string {
+  const s = String(status || '').toUpperCase();
+  if (s === 'SENT') return 'An email notification was sent.';
+  if (s === 'FAILED') return 'Email notification could not be sent. Your local submission is still safe.';
+  if (s === 'QUEUED') return 'Email notification will be sent when the system is available.';
+  return '';
+}
+
 export function NewExpenseView({
   user,
   branding,
@@ -453,10 +479,32 @@ export function NewExpenseView({
   const [bills, setBills] = useState<UploadFileEntry[]>([]);
   const [gpay, setGpay] = useState<UploadFileEntry | null>(null);
   const [commentPhoto, setCommentPhoto] = useState<UploadFileEntry | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [msg, setMsg] = useState('');
+  const [submitPhase, setSubmitPhase] = useState<'READY' | 'VALIDATING' | 'SAVING' | 'UPLOADING' | 'SYNCING' | 'OFFLINE' | 'FAILED'>('READY');
+  const [isOnline, setIsOnline] = useState(typeof navigator === 'undefined' ? true : navigator.onLine);
+  const [activeClientReqId, setActiveClientReqId] = useState<string | null>(null);
+  const [outcome, setOutcome] = useState<WebSubmitOutcome | null>(null);
+  const [infoMsg, setInfoMsg] = useState('');
   const [err, setErr] = useState('');
   const [draftSavedAt, setDraftSavedAt] = useState<string>('');
+  const busy =
+    submitPhase === 'VALIDATING' ||
+    submitPhase === 'SAVING' ||
+    submitPhase === 'UPLOADING' ||
+    submitPhase === 'SYNCING';
+
+  useEffect(() => {
+    const updateNet = () => {
+      const online = typeof navigator === 'undefined' ? true : navigator.onLine;
+      setIsOnline(online);
+      setSubmitPhase((prev) => (prev === 'READY' || prev === 'OFFLINE' ? (online ? 'READY' : 'OFFLINE') : prev));
+    };
+    window.addEventListener('online', updateNet);
+    window.addEventListener('offline', updateNet);
+    return () => {
+      window.removeEventListener('online', updateNet);
+      window.removeEventListener('offline', updateNet);
+    };
+  }, []);
 
   const byField = useMemo(() => {
     const map: Record<string, WebDropdownOption[]> = {};
@@ -587,7 +635,7 @@ export function NewExpenseView({
     if (savedRecent.cciName) setCciName(savedRecent.cciName);
     if (savedRecent.modeOfTransport) setModeOfTransport(savedRecent.modeOfTransport);
     if (savedRecent.projectAdmin) setProjectAdmin(savedRecent.projectAdmin);
-    setMsg('Filled your last used category, location, CCI, transport, and project defaults.');
+    setInfoMsg('Filled your last used category, location, CCI, transport, and project defaults.');
   }
 
   function clearDraft() {
@@ -606,17 +654,93 @@ export function NewExpenseView({
     setCommentPhoto(null);
     setStep(1);
     setErr('');
-    setMsg('Draft cleared.');
+    setOutcome(null);
+    setInfoMsg('Draft cleared.');
+  }
+
+  function saveWebQueueItem(reqId: string, payload: Record<string, unknown>, syncStatus: string, lastError = '') {
+    try {
+      const existing = JSON.parse(window.localStorage.getItem(WEB_QUEUE_KEY) || '[]') as Array<Record<string, unknown>>;
+      const filtered = existing.filter((x) => x.clientRequestId !== reqId);
+      filtered.unshift({
+        clientRequestId: reqId,
+        payload,
+        syncStatus,
+        lastError,
+        createdAt: new Date().toISOString(),
+        bills: bills.map((b) => ({
+          id: b.id,
+          kind: b.kind,
+          filename: b.filename,
+          mimeType: b.mimeType,
+          size: b.size,
+          base64Content: b.driveFileId ? '' : b.base64Content,
+          driveFileId: b.driveFileId,
+          driveUrl: b.driveUrl,
+        })),
+        gpay: gpay
+          ? {
+              id: gpay.id,
+              kind: gpay.kind,
+              filename: gpay.filename,
+              mimeType: gpay.mimeType,
+              size: gpay.size,
+              base64Content: gpay.driveFileId ? '' : gpay.base64Content,
+              driveFileId: gpay.driveFileId,
+              driveUrl: gpay.driveUrl,
+            }
+          : null,
+        commentPhoto: commentPhoto
+          ? {
+              id: commentPhoto.id,
+              kind: commentPhoto.kind,
+              filename: commentPhoto.filename,
+              mimeType: commentPhoto.mimeType,
+              size: commentPhoto.size,
+              base64Content: commentPhoto.driveFileId ? '' : commentPhoto.base64Content,
+              driveFileId: commentPhoto.driveFileId,
+              driveUrl: commentPhoto.driveUrl,
+            }
+          : null,
+      });
+      window.localStorage.setItem(WEB_QUEUE_KEY, JSON.stringify(filtered));
+    } catch {
+      // Ignore quota issue
+    }
+  }
+
+  function removeWebQueueItem(reqId: string) {
+    try {
+      const existing = JSON.parse(window.localStorage.getItem(WEB_QUEUE_KEY) || '[]') as Array<Record<string, unknown>>;
+      window.localStorage.setItem(WEB_QUEUE_KEY, JSON.stringify(existing.filter((x) => x.clientRequestId !== reqId)));
+    } catch {
+      // Ignore
+    }
+  }
+
+  function resetWebForm() {
+    setActiveClientReqId(null);
+    setBills([]);
+    setGpay(null);
+    setCommentPhoto(null);
+    setExpenseDetails('');
+    setEnteredAmount('');
+    setComments('');
+    setStep(1);
+    setOutcome(null);
+    setErr('');
+    setSubmitPhase(typeof navigator !== 'undefined' && !navigator.onLine ? 'OFFLINE' : 'READY');
   }
 
   async function handleSubmit() {
     if (busy) return;
     setErr('');
-    setMsg('');
+    setOutcome(null);
     if (user.role === 'VIEWER') {
       setErr('Viewer accounts have read-only access.');
       return;
     }
+    setSubmitPhase('VALIDATING');
     const parsed = expenseSchema.safeParse({
       expenseDate,
       expenseType,
@@ -625,19 +749,28 @@ export function NewExpenseView({
       enteredAmount: Number(enteredAmount),
     });
     if (!parsed.success) {
+      setSubmitPhase(isOnline ? 'READY' : 'OFFLINE');
       setErr(parsed.error.issues.map((i) => i.message).join(' • '));
       return;
     }
     if (branding.requireProjectAdmin && !projectAdmin.trim()) {
+      setSubmitPhase(isOnline ? 'READY' : 'OFFLINE');
       setErr('Project / Admin selection is required by organization rules (Step 6).');
       return;
     }
     if (branding.requireCciForTravel && /travel|intercity|intracity/i.test(expenseType) && !cciName.trim()) {
+      setSubmitPhase(isOnline ? 'READY' : 'OFFLINE');
       setErr('CCI Name is required for travel expenses by organization rules (Step 4).');
       return;
     }
+    if (branding.gpayPolicy === 'ALWAYS_REQUIRED' && !gpay) {
+      setSubmitPhase(isOnline ? 'READY' : 'OFFLINE');
+      setErr('Payment proof screenshot is required by organization policy.');
+      return;
+    }
 
-    const reqId = `WEB-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    const reqId = activeClientReqId || `WEB-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    setActiveClientReqId(reqId);
     const payload: Record<string, unknown> = {
       clientRequestId: reqId,
       ...parsed.data,
@@ -646,8 +779,22 @@ export function NewExpenseView({
       projectAdmin,
       comments,
     };
-    setBusy(true);
+
+    const onlineNow = typeof navigator === 'undefined' ? true : navigator.onLine;
+    setIsOnline(onlineNow);
+    setSubmitPhase('SAVING');
+
+    if (!onlineNow) {
+      saveWebQueueItem(reqId, payload, 'SAVED_OFFLINE', '');
+      window.localStorage.removeItem(WEB_DRAFT_KEY);
+      setSubmitPhase('OFFLINE');
+      setOutcome({ kind: 'SAVED_OFFLINE', clientRequestId: reqId });
+      return;
+    }
+
+    saveWebQueueItem(reqId, payload, 'UPLOADING', '');
     try {
+      setSubmitPhase('UPLOADING');
       const uploadedBills = await Promise.all(
         bills.map((b) =>
           b.driveFileId && b.driveUrl
@@ -670,9 +817,13 @@ export function NewExpenseView({
         payload.commentUrl = cdoc.driveUrl;
       }
 
+      saveWebQueueItem(reqId, payload, 'PROCESSING', '');
+      setSubmitPhase('SYNCING');
       const res = await webApi.createRecord(payload);
 
-      // Save recent selections for instant future autofill
+      removeWebQueueItem(reqId);
+      window.localStorage.removeItem(WEB_DRAFT_KEY);
+
       const prevRecs = savedRecent.recentValues || {};
       const pushRecent = (key: string, val: string) => {
         if (!val) return prevRecs[key] || [];
@@ -693,31 +844,19 @@ export function NewExpenseView({
         },
       });
 
-      window.localStorage.removeItem(WEB_DRAFT_KEY);
-      setMsg(`Submitted ${res.record.reimbursementId} (${res.record.status}).`);
-      setBills([]);
-      setGpay(null);
-      setCommentPhoto(null);
-      setExpenseDetails('');
-      setEnteredAmount('');
-      setComments('');
-      setStep(1);
-      onSubmitted();
+      setSubmitPhase('READY');
+      setOutcome({
+        kind: 'ONLINE_SUCCESS',
+        reimbursementId: res.record.reimbursementId,
+        status: res.record.status || 'SYNCED',
+        targetRow: res.record.targetRow,
+        emailMessage: formatWebEmailStatus(res.emailNotificationStatus),
+      });
     } catch (submitErr) {
-      try {
-        const q = JSON.parse(window.localStorage.getItem(WEB_QUEUE_KEY) || '[]') as Array<Record<string, unknown>>;
-        q.push({ clientRequestId: reqId, payload });
-        window.localStorage.setItem(WEB_QUEUE_KEY, JSON.stringify(q));
-      } catch {
-        // Ignore offline queue error
-      }
-      setErr(
-        submitErr instanceof Error
-          ? `${submitErr.message} (Saved locally with ID ${reqId}. Both you and Admin receive alerts on workspace sync errors.)`
-          : 'Network error — saved locally for retry.'
-      );
-    } finally {
-      setBusy(false);
+      const detail = submitErr instanceof Error ? submitErr.message : 'Workspace sync could not finish.';
+      saveWebQueueItem(reqId, payload, 'FAILED', detail);
+      setSubmitPhase('FAILED');
+      setOutcome({ kind: 'SUBMISSION_FAILED', clientRequestId: reqId, detail });
     }
   }
 
@@ -998,25 +1137,32 @@ export function NewExpenseView({
       ) : null}
 
       {step === 11 ? (
-        <div>
-          <div style={{ fontSize: 14, lineHeight: 1.8, marginBottom: 12 }}>
-            <div>Date: <strong>{expenseDate}</strong></div>
-            <div>Category: <strong>{expenseType || '—'}</strong> • Location: <strong>{location || '—'}</strong></div>
-            <div>CCI: <strong>{cciName || '—'}</strong></div>
-            <div>Transport: <strong>{modeOfTransport || '—'}</strong></div>
-            <div>Project: <strong>{projectAdmin || '—'}</strong></div>
-            <div>Details: <strong>{expenseDetails || '—'}</strong></div>
-            <div>
-              Amount: <strong>{sym}{Number(enteredAmount || 0).toFixed(2)}</strong>
-            </div>
-            <div>Receipts: <strong>{bills.length} file(s)</strong> • Payment Proof: <strong>{gpay ? gpay.filename : 'None'}</strong></div>
-            <div>
-              Comments: <strong>{comments || 'None'}</strong>
-              {commentPhoto ? ` • Photo: ${commentPhoto.filename}` : ''}
-            </div>
+        <div style={{ display: 'grid', gap: 10 }}>
+          <div className={isOnline ? 'badge badge-ok' : 'badge badge-warn'} style={{ padding: '8px 12px', borderRadius: 10, width: 'fit-content' }}>
+            {isOnline ? <CheckCircle2 size={14} /> : <Clock size={14} />}
+            {isOnline ? 'Online • Ready to submit to Google Workspace' : 'Offline • Will save on this device until connected'}
           </div>
-          <div className="info-callout">
-            Uploads securely to Google Drive and records in your Sheet tab (<strong>{user.sheetName || 'Auto-created'}</strong>). Any Sheet or sync failure automatically emails both you and the Admin.
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 10 }}>
+            <div style={{ border: '1px solid var(--border)', borderRadius: 12, padding: 12, background: 'var(--warm)' }}>
+              <div style={{ fontSize: 11.5, fontWeight: 800, color: 'var(--secondary)', marginBottom: 4 }}>EXPENSE</div>
+              <div style={{ fontSize: 13.5, lineHeight: 1.7 }}>
+                <div>Date: <strong>{expenseDate}</strong></div>
+                <div>Category: <strong>{expenseType || '—'}</strong> • {location || '—'}</div>
+                {cciName ? <div>CCI: <strong>{cciName}</strong></div> : null}
+                {modeOfTransport ? <div>Transport: <strong>{modeOfTransport}</strong></div> : null}
+                {projectAdmin ? <div>Project: <strong>{projectAdmin}</strong></div> : null}
+                <div>Details: <strong>{expenseDetails || '—'}</strong></div>
+                <div style={{ color: 'var(--green)', fontWeight: 800, fontSize: 15 }}>Amount: {sym}{Number(enteredAmount || 0).toFixed(2)}</div>
+              </div>
+            </div>
+            <div style={{ border: '1px solid var(--border)', borderRadius: 12, padding: 12, background: 'var(--warm)' }}>
+              <div style={{ fontSize: 11.5, fontWeight: 800, color: 'var(--secondary)', marginBottom: 4 }}>ATTACHMENTS & COMMENTS</div>
+              <div style={{ fontSize: 13.5, lineHeight: 1.7 }}>
+                <div>Receipts: <strong>{bills.length} file(s)</strong></div>
+                <div>Payment Proof: <strong>{gpay ? gpay.filename : 'None'}</strong></div>
+                <div>Comments: <strong>{comments || 'None'}</strong>{commentPhoto ? ` • Photo: ${commentPhoto.filename}` : ''}</div>
+              </div>
+            </div>
           </div>
         </div>
       ) : null}
@@ -1026,28 +1172,107 @@ export function NewExpenseView({
           <AlertCircle size={14} /> {err}
         </div>
       ) : null}
-      {msg ? (
+      {infoMsg ? (
         <div className="badge badge-ok" style={{ marginTop: 12, padding: '8px 12px', borderRadius: 10 }}>
-          <CheckCircle2 size={14} /> {msg}
+          <CheckCircle2 size={14} /> {infoMsg}
         </div>
       ) : null}
 
-      <div style={{ display: 'flex', gap: 10, marginTop: 18, flexWrap: 'wrap' }}>
-        {step > 1 ? (
-          <button type="button" className="btn btn-secondary" onClick={() => setStep(step - 1)} disabled={busy}>
-            Back
-          </button>
-        ) : null}
-        {step < 11 ? (
-          <button type="button" className="btn btn-primary" onClick={() => setStep(step + 1)}>
-            Next Step
-          </button>
-        ) : (
-          <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void handleSubmit()}>
-            <CheckCircle2 size={16} /> {busy ? 'Uploading & Syncing…' : 'Submit'}
-          </button>
-        )}
-      </div>
+      {outcome?.kind === 'ONLINE_SUCCESS' ? (
+        <div className="card" style={{ marginTop: 14, borderColor: '#BBF7D0', background: '#F0FDF4' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, fontWeight: 800, color: '#166534', fontSize: 16 }}>
+            <CheckCircle2 size={20} /> Expense Submitted
+          </div>
+          <p style={{ margin: '6px 0', fontSize: 13.5 }}>Your expense has been submitted successfully.</p>
+          <div style={{ fontSize: 13, lineHeight: 1.7 }}>
+            <div>Reference: <strong>{outcome.reimbursementId}</strong></div>
+            <div>Status: <strong>{outcome.status === 'SYNCED' ? 'Submitted / Processing' : outcome.status}</strong>{outcome.targetRow ? ` • Row ${outcome.targetRow}` : ''}</div>
+            {outcome.emailMessage ? <div style={{ color: 'var(--secondary)' }}>{outcome.emailMessage}</div> : null}
+          </div>
+          <div style={{ display: 'flex', gap: 8, marginTop: 12, flexWrap: 'wrap' }}>
+            <button type="button" className="btn btn-secondary" onClick={() => { resetWebForm(); onSubmitted(); }}>
+              View Submission
+            </button>
+            <button type="button" className="btn btn-primary" onClick={() => resetWebForm()}>
+              Done
+            </button>
+          </div>
+        </div>
+      ) : null}
+
+      {outcome?.kind === 'SAVED_OFFLINE' ? (
+        <div className="card" style={{ marginTop: 14, borderColor: '#FDE68A', background: '#FFFBEB' }}>
+          <div style={{ fontWeight: 800, color: '#92400E', fontSize: 15 }}>Saved Offline</div>
+          <p style={{ margin: '6px 0', fontSize: 13.5, lineHeight: 1.6 }}>
+            Your expense is safely saved on this device. It has not been submitted to the finance system yet.
+            SnapNPay will submit it automatically when your internet connection is available.
+          </p>
+          <div style={{ fontSize: 12.5, color: '#92400E', fontWeight: 700 }}>Status: Waiting for connection</div>
+          <div style={{ fontSize: 11.5, color: 'var(--muted)', marginTop: 2 }}>Draft ID: {outcome.clientRequestId}</div>
+          <div style={{ display: 'flex', gap: 8, marginTop: 12, flexWrap: 'wrap' }}>
+            <button type="button" className="btn btn-secondary" onClick={() => { resetWebForm(); onSubmitted(); }}>
+              View Submission
+            </button>
+            <button type="button" className="btn btn-primary" onClick={() => resetWebForm()}>
+              Keep Working
+            </button>
+          </div>
+        </div>
+      ) : null}
+
+      {outcome?.kind === 'SUBMISSION_FAILED' ? (
+        <div className="card" style={{ marginTop: 14, borderColor: '#FECACA', background: '#FEF2F2' }}>
+          <div style={{ fontWeight: 800, color: '#991B1B', fontSize: 15 }}>Saved on this device</div>
+          <div style={{ fontSize: 13.5, lineHeight: 1.65, marginTop: 6 }}>
+            <div><strong>What happened:</strong> SnapNPay could not finish submitting your expense ({outcome.detail}).</div>
+            <div><strong>Impact:</strong> Your expense is still safe on this device.</div>
+            <div><strong>What you can do:</strong> Retry now or continue. We will not create a duplicate submission.</div>
+          </div>
+          <div style={{ fontSize: 11.5, color: 'var(--muted)', marginTop: 4 }}>
+            Error code: SNP-SUBMIT-001 • Ref: {outcome.clientRequestId}
+          </div>
+          <div style={{ display: 'flex', gap: 8, marginTop: 12, flexWrap: 'wrap' }}>
+            <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void handleSubmit()}>
+              Retry Now
+            </button>
+            <button type="button" className="btn btn-secondary" onClick={() => { resetWebForm(); onSubmitted(); }}>
+              Keep Saved
+            </button>
+          </div>
+        </div>
+      ) : null}
+
+      {!outcome ? (
+        <div style={{ display: 'flex', gap: 10, marginTop: 18, flexWrap: 'wrap' }}>
+          {step > 1 ? (
+            <button type="button" className="btn btn-secondary" onClick={() => setStep(step - 1)} disabled={busy}>
+              Back
+            </button>
+          ) : null}
+          {step < 11 ? (
+            <button type="button" className="btn btn-primary" onClick={() => setStep(step + 1)}>
+              Next Step
+            </button>
+          ) : (
+            <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void handleSubmit()}>
+              <CheckCircle2 size={16} />{' '}
+              {submitPhase === 'VALIDATING'
+                ? 'Checking...'
+                : submitPhase === 'SAVING'
+                  ? 'Saving...'
+                  : submitPhase === 'UPLOADING'
+                    ? 'Uploading...'
+                    : submitPhase === 'SYNCING'
+                      ? 'Submitting...'
+                      : submitPhase === 'FAILED'
+                        ? 'Retry Submission'
+                        : isOnline
+                          ? 'Submit Expense'
+                          : 'Save Offline'}
+            </button>
+          )}
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -1057,12 +1282,68 @@ export function SubmissionsView() {
   const [query, setQuery] = useState('');
   const [status, setStatus] = useState('');
   const [items, setItems] = useState<WebExpenseRecordFull[]>(cached || []);
+  const [localQueue, setLocalQueue] = useState<Array<Record<string, unknown>>>(() => {
+    try {
+      return JSON.parse(window.localStorage.getItem(WEB_QUEUE_KEY) || '[]') as Array<Record<string, unknown>>;
+    } catch {
+      return [];
+    }
+  });
+  const [retryingId, setRetryingId] = useState<string | null>(null);
   const [justifyingId, setJustifyingId] = useState<string | null>(null);
   const [note, setNote] = useState('');
   const [loading, setLoading] = useState(!cached);
   const [err, setErr] = useState('');
 
+  function reloadLocalQueue() {
+    try {
+      setLocalQueue(JSON.parse(window.localStorage.getItem(WEB_QUEUE_KEY) || '[]') as Array<Record<string, unknown>>);
+    } catch {
+      setLocalQueue([]);
+    }
+  }
+
+  async function retryLocalWebItem(qItem: Record<string, unknown>) {
+    const reqId = String(qItem.clientRequestId || '');
+    if (!reqId || retryingId) return;
+    setRetryingId(reqId);
+    setErr('');
+    try {
+      const basePayload: Record<string, unknown> = {
+        ...((qItem.payload as Record<string, unknown>) || {}),
+        clientRequestId: reqId,
+      };
+      const qBills = Array.isArray(qItem.bills) ? (qItem.bills as Array<Record<string, unknown>>) : [];
+      if (qBills.length && !basePayload.driveUrl) {
+        const upBills = await Promise.all(
+          qBills.map(async (b) => {
+            if (b.driveFileId && b.driveUrl) return { driveFileId: String(b.driveFileId), driveUrl: String(b.driveUrl) };
+            const res = await webApi.uploadDocument({
+              filename: String(b.filename || 'receipt.jpg'),
+              mimeType: String(b.mimeType || 'image/jpeg'),
+              base64Content: String(b.base64Content || ''),
+              kind: 'BILL',
+            });
+            return res.document;
+          })
+        );
+        basePayload.driveFileId = upBills.map((x) => x.driveFileId).join('\n');
+        basePayload.driveUrl = upBills.map((x) => x.driveUrl).join('\n');
+      }
+      await webApi.createRecord(basePayload);
+      const nextQ = localQueue.filter((x) => x.clientRequestId !== reqId);
+      window.localStorage.setItem(WEB_QUEUE_KEY, JSON.stringify(nextQ));
+      reloadLocalQueue();
+      await load();
+    } catch (e) {
+      setErr(e instanceof Error ? `[SNP-SUBMIT-001] ${e.message}` : 'Could not complete sync yet.');
+    } finally {
+      setRetryingId(null);
+    }
+  }
+
   async function load() {
+    reloadLocalQueue();
     if (!items.length) setLoading(true);
     setErr('');
     try {
@@ -1109,9 +1390,49 @@ export function SubmissionsView() {
         {err ? <div className="badge badge-err" style={{ marginTop: 10 }}>{err}</div> : null}
       </div>
 
+      {localQueue.map((qItem) => {
+        const reqId = String(qItem.clientRequestId || '');
+        const p = (qItem.payload as Record<string, unknown>) || {};
+        const qStatus = String(qItem.syncStatus || 'SAVED_OFFLINE').toUpperCase();
+        return (
+          <div key={reqId} className="card" style={{ borderColor: qStatus === 'FAILED' ? '#FECACA' : '#FDE68A' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+              <div>
+                <strong style={{ fontSize: 15, color: 'var(--deep-green)' }}>
+                  {qStatus === 'FAILED' ? 'Saved on this device' : 'Saved Offline'}
+                </strong>
+                <div style={{ fontSize: 13, color: 'var(--muted)' }}>
+                  {String(p.expenseDate || '')} • {String(p.expenseType || 'Expense')} • {String(p.location || '')}
+                </div>
+                <div style={{ fontSize: 11.5, color: 'var(--muted)' }}>Draft ID: {reqId}</div>
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                <strong style={{ fontSize: 16, color: 'var(--green)' }}>₹{Number(p.enteredAmount || 0).toFixed(2)}</strong>
+                <span className={qStatus === 'FAILED' ? 'badge badge-err' : 'badge badge-warn'}>
+                  {qStatus === 'FAILED' ? 'Retry Needed' : 'Waiting for connection'}
+                </span>
+              </div>
+            </div>
+            {qItem.lastError ? (
+              <div className="badge badge-err" style={{ marginTop: 8 }}>[SNP-SUBMIT-001] {String(qItem.lastError)}</div>
+            ) : null}
+            <div style={{ marginTop: 10 }}>
+              <button
+                type="button"
+                className="btn btn-primary"
+                disabled={retryingId === reqId}
+                onClick={() => void retryLocalWebItem(qItem)}
+              >
+                {retryingId === reqId ? 'Retrying...' : 'Retry Now'}
+              </button>
+            </div>
+          </div>
+        );
+      })}
+
       {loading ? (
         <div className="card">Loading expense claims…</div>
-      ) : items.length === 0 ? (
+      ) : items.length === 0 && !localQueue.length ? (
         <div className="card">No expense claims match this filter yet.</div>
       ) : (
         items.map((r) => (

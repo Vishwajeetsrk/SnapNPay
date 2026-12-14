@@ -857,9 +857,11 @@ function bridgeCreateRecordForUser_(user, raw, runtime, ss) {
         OCRConfidence: amountResult.confidence === null || amountResult.confidence === undefined ? '' : amountResult.confidence
       }, ss);
       appendAudit_(activeId, user.email, 'MOBILE_BRIDGE_MISMATCH', 'PROCESSING', 'NEEDS_JUSTIFICATION', 'Mismatch requires justification.', ss);
+      let mailStatus = 'SKIPPED';
+      let mailDetail = '';
       if (typeof sendTemplatedNotification_ === 'function') {
         const symbol = runtime.organization.currency_symbol || '₹';
-        sendTemplatedNotification_('MISMATCH_NEEDS_JUSTIFICATION', user, {
+        const mailRes = sendTemplatedNotification_('MISMATCH_NEEDS_JUSTIFICATION', user, {
           reimbursementId: activeId,
           status: 'NEEDS_JUSTIFICATION',
           amount: formatMoney_(valid.amount, symbol),
@@ -873,8 +875,19 @@ function bridgeCreateRecordForUser_(user, raw, runtime, ss) {
           portalUrl: 'https://websnapnpay.vercel.app/',
           details: 'Receipt amount does not match entered amount. Employee explanation is required.'
         }, runtime, ss);
+        if (mailRes && mailRes.ok && !mailRes.skipped) mailStatus = 'SENT';
+        else if (mailRes && mailRes.skipped) {
+          mailStatus = 'SKIPPED';
+          mailDetail = String(mailRes.reason || '');
+        } else {
+          mailStatus = 'FAILED';
+          mailDetail = String((mailRes && (mailRes.error || mailRes.reason)) || '');
+        }
       }
-      return normalizeBridgeRecord_(findRegistryById_(activeId, ss), ss, runtime);
+      return Object.assign({}, normalizeBridgeRecord_(findRegistryById_(activeId, ss), ss, runtime), {
+        emailNotificationStatus: mailStatus,
+        emailNotificationDetail: mailDetail
+      });
     }
 
     let targetRow;
@@ -921,9 +934,11 @@ function bridgeCreateRecordForUser_(user, raw, runtime, ss) {
       ErrorMessage: ''
     }, ss);
     appendAudit_(activeId, user.email, 'MOBILE_BRIDGE_SYNCED', 'PROCESSING', 'SYNCED', 'Row=' + targetRow, ss);
+    let mailStatus = 'SKIPPED';
+    let mailDetail = '';
     if (typeof sendTemplatedNotification_ === 'function') {
       const symbol = runtime.organization.currency_symbol || '₹';
-      sendTemplatedNotification_('SUBMISSION_SYNCED', user, {
+      const mailRes = sendTemplatedNotification_('SUBMISSION_SYNCED', user, {
         reimbursementId: activeId,
         status: 'SYNCED',
         amount: formatMoney_(valid.amount, symbol),
@@ -938,6 +953,14 @@ function bridgeCreateRecordForUser_(user, raw, runtime, ss) {
         portalUrl: 'https://websnapnpay.vercel.app/',
         details: 'Synced via SnapNPay.'
       }, runtime, ss);
+      if (mailRes && mailRes.ok && !mailRes.skipped) mailStatus = 'SENT';
+      else if (mailRes && mailRes.skipped) {
+        mailStatus = 'SKIPPED';
+        mailDetail = String(mailRes.reason || '');
+      } else {
+        mailStatus = 'FAILED';
+        mailDetail = String((mailRes && (mailRes.error || mailRes.reason)) || '');
+      }
     }
     const sheetUrl = user.sheetName && typeof buildEmployeeSheetRowUrl_ === 'function'
       ? buildEmployeeSheetRowUrl_(ss, user.sheetName, targetRow)
@@ -948,7 +971,9 @@ function bridgeCreateRecordForUser_(user, raw, runtime, ss) {
     const finalRec = normalizeBridgeRecord_(findRegistryById_(activeId, ss), ss, runtime);
     return Object.assign({}, finalRec, {
       sheetUrl: sheetUrl,
-      driveFolderUrl: driveFolderUrl
+      driveFolderUrl: driveFolderUrl,
+      emailNotificationStatus: mailStatus,
+      emailNotificationDetail: mailDetail
     });
   });
 }

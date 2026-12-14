@@ -47,7 +47,7 @@ export class RecordService {
   async submitExpense(
     user: UserRecord,
     rawInput: Record<string, unknown>
-  ): Promise<{ duplicate: boolean; record: ExpenseRecord }> {
+  ): Promise<{ duplicate: boolean; record: ExpenseRecord; emailNotificationStatus: 'SENT' | 'FAILED' | 'SKIPPED' | 'QUEUED' }> {
     this.assertCanWrite(user);
     const bridgeRepo = this.repo as unknown as BridgeCapableRepository;
     const reqId = String(rawInput.clientRequestId || '').trim();
@@ -57,7 +57,11 @@ export class RecordService {
         if (!this.isRecordOwner(existing, user) && !isPrivilegedRole(user.role)) {
           throw new AuthError(403, 'SNP-AUTH-006', 'Unauthorized clientRequestId.');
         }
-        return { duplicate: true, record: existing };
+        return {
+          duplicate: true,
+          record: existing,
+          emailNotificationStatus: existing.emailNotificationStatus || 'SKIPPED',
+        };
       }
     }
 
@@ -128,7 +132,11 @@ export class RecordService {
       });
     } catch (ignore) {}
 
-    return { duplicate: false, record: created };
+    return {
+      duplicate: false,
+      record: created,
+      emailNotificationStatus: created.emailNotificationStatus || 'SKIPPED',
+    };
   }
 
   async listForUser(user: UserRecord, filter: RecordFilter) {

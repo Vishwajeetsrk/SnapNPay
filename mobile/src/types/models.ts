@@ -89,6 +89,8 @@ export interface MobileExpenseRecord {
   driveFolderUrl?: string;
   errorCode?: string;
   errorMessage?: string;
+  emailNotificationStatus?: 'SENT' | 'FAILED' | 'SKIPPED' | 'QUEUED';
+  emailNotificationDetail?: string;
   duplicateRowConflict?: boolean;
   duplicateIds?: string[];
   createdAt: string;

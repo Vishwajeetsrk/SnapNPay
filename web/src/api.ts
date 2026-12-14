@@ -183,7 +183,11 @@ export const webApi = {
       body: JSON.stringify(payload),
     }),
   createRecord: (payload: Record<string, unknown>) =>
-    request<{ duplicate: boolean; record: WebExpenseRecord }>('/api/records', {
+    request<{
+      duplicate: boolean;
+      record: WebExpenseRecord;
+      emailNotificationStatus?: 'SENT' | 'FAILED' | 'SKIPPED' | 'QUEUED';
+    }>('/api/records', {
       method: 'POST',
       body: JSON.stringify(payload),
     }),

@@ -15,25 +15,27 @@ export interface AppTheme {
 }
 
 export const DEFAULT_MOBILE_THEME: AppTheme = {
-  primary: '#FDBF08',
-  darkGreen: '#142847',
-  deepGreen: '#142847',
-  secondary: '#1C3150',
-  border: '#CDD8E9',
-  warmSurface: '#F4F7FA',
-  accentOrange: '#FDBF08',
+  primary: '#347A3D',
+  darkGreen: '#245F30',
+  deepGreen: '#174422',
+  secondary: '#426448',
+  border: '#DDE8DC',
+  warmSurface: '#FFFCF8',
+  accentOrange: '#FF8A45',
   surface: '#FFFFFF',
-  text: '#142847',
-  muted: '#575757',
-  danger: '#FF5500',
-  warning: '#F59E0B',
-  success: '#22C55E',
+  text: '#174422',
+  muted: '#5D7060',
+  danger: '#DC2626',
+  warning: '#D97706',
+  success: '#16A34A',
 };
 
 export function applyMobileBranding(primaryColor?: string, secondaryColor?: string) {
-  DEFAULT_MOBILE_THEME.primary = primaryColor || '#143266';
-  DEFAULT_MOBILE_THEME.secondary = secondaryColor || '#314d7c';
-  DEFAULT_MOBILE_THEME.accentOrange = primaryColor || '#fdbf08';
-  DEFAULT_MOBILE_THEME.border = secondaryColor ? `${secondaryColor}55` : '#cdd8e9';
-  DEFAULT_MOBILE_THEME.warmSurface = '#f4f7fa';
+  DEFAULT_MOBILE_THEME.primary = primaryColor || '#347A3D';
+  DEFAULT_MOBILE_THEME.darkGreen = '#245F30';
+  DEFAULT_MOBILE_THEME.deepGreen = '#174422';
+  DEFAULT_MOBILE_THEME.secondary = secondaryColor || '#426448';
+  DEFAULT_MOBILE_THEME.accentOrange = '#FF8A45';
+  DEFAULT_MOBILE_THEME.border = '#DDE8DC';
+  DEFAULT_MOBILE_THEME.warmSurface = '#FFFCF8';
 }

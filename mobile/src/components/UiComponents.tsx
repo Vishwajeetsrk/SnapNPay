@@ -29,8 +29,8 @@ export function PrimaryButton({
   iconName?: string;
   variant?: 'primary' | 'secondary' | 'danger';
 }) {
-  const bg = variant === 'danger' ? T.danger : variant === 'secondary' ? '#FFFFFF' : '#FDBF08';
-  const color = variant === 'secondary' ? '#142847' : variant === 'danger' ? '#FFFFFF' : '#142847';
+  const bg = variant === 'danger' ? T.danger : variant === 'secondary' ? 'rgba(255,255,255,0.92)' : T.primary;
+  const color = variant === 'secondary' ? T.deepGreen : '#FFFFFF';
   return (
     <Pressable
       accessibilityRole="button"
@@ -58,21 +58,35 @@ export function PrimaryButton({
 export function StatusBadge({ status }: { status: string }) {
   const s = (status || 'PENDING').toUpperCase();
   const isOk = s === 'SYNCED' || s === 'MATCH' || s === 'UPLOADED' || s === 'PASS';
-  const isWarn = s === 'NEEDS_JUSTIFICATION' || s === 'MISMATCH' || s === 'WARNING';
-  const isErr = s.includes('FAIL') || s === 'CRITICAL';
+  const isWarn =
+    s === 'NEEDS_JUSTIFICATION' ||
+    s === 'MISMATCH' ||
+    s === 'WARNING' ||
+    s === 'SAVED_OFFLINE' ||
+    s === 'QUEUED' ||
+    s === 'QUEUED_OFFLINE';
+  const isErr = s.includes('FAIL') || s === 'CRITICAL' || s === 'RETRYABLE';
+  const label =
+    s === 'SAVED_OFFLINE' || s === 'QUEUED' || s === 'QUEUED_OFFLINE'
+      ? 'Saved Offline'
+      : s === 'FAILED_RETRYABLE' || s === 'RETRYABLE'
+        ? 'Retry Needed'
+        : s;
   const bg = isOk ? '#DCFCE7' : isWarn ? '#FEF3C7' : isErr ? '#FEE2E2' : '#F3F4F6';
   const fg = isOk ? '#166534' : isWarn ? '#92400E' : isErr ? '#991B1B' : '#374151';
   const icon = isOk
     ? 'checkmark-circle'
     : isWarn
-      ? 'alert-circle'
+      ? s === 'SAVED_OFFLINE' || s === 'QUEUED' || s === 'QUEUED_OFFLINE'
+        ? 'cloud-offline'
+        : 'alert-circle'
       : isErr
         ? 'close-circle'
         : 'time';
   return (
     <View style={[styles.badge, { backgroundColor: bg }]}>
       <Ionicons name={icon} size={12} color={fg} />
-      <Text style={[styles.badgeText, { color: fg }]}>{s}</Text>
+      <Text style={[styles.badgeText, { color: fg }]}>{label}</Text>
     </View>
   );
 }
@@ -239,17 +253,17 @@ export function SkeletonCard({ rows = 3 }: { rows?: number }) {
 
 const styles = StyleSheet.create({
   card: {
-    backgroundColor: T.surface,
-    borderRadius: 16,
+    backgroundColor: 'rgba(255, 255, 255, 0.90)',
+    borderRadius: 20,
     borderWidth: 1,
-    borderColor: T.border,
+    borderColor: '#DDE8DC',
     padding: 16,
     marginBottom: 14,
     shadowColor: '#174422',
-    shadowOpacity: 0.04,
-    shadowOffset: { width: 0, height: 2 },
-    shadowRadius: 8,
-    elevation: 1,
+    shadowOpacity: 0.06,
+    shadowOffset: { width: 0, height: 4 },
+    shadowRadius: 12,
+    elevation: 2,
   },
   cardTitle: { fontSize: 16, fontWeight: '700', color: T.deepGreen, marginBottom: 10 },
   btn: {

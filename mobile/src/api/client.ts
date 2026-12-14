@@ -15,6 +15,32 @@ import type {
 
 export const API_BASE_URL = getPublicApiUrl();
 
+let refreshHandler: (() => Promise<string | null>) | null = null;
+let sessionExpiredHandler: (() => Promise<void> | void) | null = null;
+let inflightRefresh: Promise<string | null> | null = null;
+
+export function registerMobileSessionHandlers(opts: {
+  onRefreshSession: () => Promise<string | null>;
+  onSessionExpired: () => Promise<void> | void;
+}): () => void {
+  refreshHandler = opts.onRefreshSession;
+  sessionExpiredHandler = opts.onSessionExpired;
+  return () => {
+    refreshHandler = null;
+    sessionExpiredHandler = null;
+  };
+}
+
+async function runSingleFlightRefresh(): Promise<string | null> {
+  if (!refreshHandler) return null;
+  if (!inflightRefresh) {
+    inflightRefresh = refreshHandler().finally(() => {
+      inflightRefresh = null;
+    });
+  }
+  return inflightRefresh;
+}
+
 function buildQueryString(params: Record<string, string | number | undefined>): string {
   return Object.entries(params)
     .filter(([, val]) => val !== undefined && String(val).length > 0)
@@ -38,7 +64,8 @@ export class ApiError extends Error {
 async function apiRequest<T>(
   path: string,
   init: RequestInit = {},
-  timeoutMs = 15000
+  timeoutMs = 15000,
+  retriedAfterRefresh = false
 ): Promise<T> {
   const token = await getSessionToken();
   const headers: Record<string, string> = {
@@ -76,6 +103,16 @@ async function apiRequest<T>(
     throw new ApiError(0, netMsg.errorCode, netMsg.message);
   }
   clearTimeout(timer);
+
+  if (res.status === 401 && !retriedAfterRefresh && !path.startsWith('/api/auth/')) {
+    const freshToken = await runSingleFlightRefresh().catch(() => null);
+    if (freshToken) {
+      return apiRequest<T>(path, init, timeoutMs, true);
+    }
+    if (sessionExpiredHandler) {
+      await Promise.resolve(sessionExpiredHandler());
+    }
+  }
 
   const reqIdHeader = res.headers.get('x-request-id') || undefined;
   let json: ({ ok?: boolean; errorCode?: string; message?: string; requestId?: string } & T) | null = null;
@@ -147,7 +184,11 @@ export const mobileApi = {
   },
   getRecord: (id: string) => apiRequest<{ record: MobileExpenseRecord }>(`/api/records/${encodeURIComponent(id)}`),
   createRecord: (payload: Record<string, unknown>) =>
-    apiRequest<{ duplicate: boolean; record: MobileExpenseRecord }>('/api/records', {
+    apiRequest<{
+      duplicate: boolean;
+      record: MobileExpenseRecord;
+      emailNotificationStatus?: 'SENT' | 'FAILED' | 'SKIPPED' | 'QUEUED';
+    }>('/api/records', {
       method: 'POST',
       body: JSON.stringify(payload),
     }),

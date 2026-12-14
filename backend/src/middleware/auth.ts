@@ -31,6 +31,19 @@ export async function authenticateRequest(
   if (jwtClaims) {
     email = String(jwtClaims.email || '').trim().toLowerCase();
   } else {
+    let tokenAlg = '';
+    try {
+      const firstSeg = token.split('.')[0] || '';
+      if (firstSeg) {
+        const hdr = JSON.parse(Buffer.from(firstSeg, 'base64url').toString('utf8')) as { alg?: string };
+        tokenAlg = String(hdr.alg || '').toUpperCase();
+      }
+    } catch {
+      tokenAlg = '';
+    }
+    if (tokenAlg === 'HS256') {
+      throw new AuthError(401, 'SNP-AUTH-002', 'Session expired or invalid. Refreshing your sign-in…');
+    }
     try {
       const fbClaims = firebaseVerifier
         ? await firebaseVerifier(token)
