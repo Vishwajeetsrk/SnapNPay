@@ -113,12 +113,12 @@ async function prepareUploadFile(
   file: File
 ): Promise<{ filename: string; mimeType: string; size: number; base64Content: string }> {
   const mime = file.type || 'application/octet-stream';
-  if (!mime.startsWith('image/') || mime === 'image/svg+xml' || file.size <= 650 * 1024) {
+  if (!mime.startsWith('image/') || mime === 'image/svg+xml') {
     const b64 = await readRawBase64(file);
     return { filename: file.name, mimeType: mime, size: file.size, base64Content: b64 };
   }
 
-  // Fast client-side resize/compress for large mobile/camera photos (>650 KB)
+  // Fast client-side resize/compress for camera & gallery photos (max 900px @ 55% JPEG)
   try {
     const dataUrl = await new Promise<string>((resolve, reject) => {
       const reader = new FileReader();
@@ -132,7 +132,7 @@ async function prepareUploadFile(
       el.onerror = () => reject(new Error('Image decode error'));
       el.src = dataUrl;
     });
-    const maxEdge = 1600;
+    const maxEdge = 900;
     const scale = Math.min(1, maxEdge / Math.max(img.width, img.height));
     const width = Math.max(1, Math.round(img.width * scale));
     const height = Math.max(1, Math.round(img.height * scale));
@@ -142,7 +142,7 @@ async function prepareUploadFile(
     const ctx = canvas.getContext('2d');
     if (ctx) {
       ctx.drawImage(img, 0, 0, width, height);
-      const outDataUrl = canvas.toDataURL('image/jpeg', 0.82);
+      const outDataUrl = canvas.toDataURL('image/jpeg', 0.55);
       const outB64 = outDataUrl.split(',')[1] || '';
       const outBytes = Math.round((outB64.length * 3) / 4);
       if (outB64 && outBytes < file.size) {
