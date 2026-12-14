@@ -156,6 +156,43 @@ export async function pickReceiptDocumentFile(
       destination: 'cachesDirectory',
     });
     const localUri = copied.status === 'success' ? copied.localUri : picked.uri;
+
+    if (mimeType.startsWith('image/')) {
+      try {
+        const compressed = await ImagePicker.openCropper({
+          path: localUri,
+          mediaType: 'photo',
+          cropping: true,
+          freeStyleCropEnabled: true,
+          showCropGuidelines: true,
+          enableRotationGesture: true,
+          includeBase64: true,
+          compressImageQuality: 0.50,
+          compressImageMaxWidth: 800,
+          compressImageMaxHeight: 800,
+          cropperStatusBarColor: '#000000',
+          cropperToolbarColor: '#000000',
+          cropperToolbarWidgetColor: '#FFFFFF',
+          cropperActiveWidgetColor: '#FDBF08',
+          cropperToolbarTitle: '',
+          cropperCancelText: 'Cancel',
+          cropperChooseText: 'Done',
+          hideBottomControls: false,
+        });
+        if (compressed) {
+          const prefix = kind === 'GPAY' ? 'payment-proof' : kind === 'COMMENT' ? 'comment-photo' : 'receipt';
+          const mapped = mapCropResult(compressed, kind, prefix);
+          if (!mapped.base64Content && mapped.localUri) {
+            mapped.base64Content = await RNFS.readFile(mapped.localUri.replace(/^file:\/\//, ''), 'base64');
+          }
+          return mapped;
+        }
+      } catch (cropErr) {
+        const code = (cropErr as { code?: string })?.code;
+        if (code === 'E_PICKER_CANCELLED') return null;
+      }
+    }
+
     const cleanPath = localUri.replace(/^file:\/\//, '');
     const base64Content = await RNFS.readFile(cleanPath, 'base64');
 
