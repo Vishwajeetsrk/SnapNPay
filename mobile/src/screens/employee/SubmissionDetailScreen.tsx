@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Alert, Linking, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Alert, Image, Linking, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { mobileApi } from '../../api/client';
@@ -161,6 +161,34 @@ export function SubmissionDetailScreen({ route, navigation }: Props) {
           <Text style={styles.line}>Amount: ₹{r.enteredAmount.toFixed(2)} ({r.amountCheck})</Text>
           <Text style={styles.line}>Details: {r.expenseDetails}</Text>
           <Text style={styles.line}>Sheet Row: {r.targetRow ?? 'Pending'}</Text>
+          {(() => {
+            const urls = [r.driveUrl, r.gpayUrl, (r as { commentUrl?: string }).commentUrl]
+              .flatMap((u) => String(u || '').split('\n'))
+              .map((u) => u.trim())
+              .filter(Boolean);
+            const thumbs = urls
+              .map((u) => {
+                const m = u.match(/[?&]id=([a-zA-Z0-9_-]+)|\/d\/([a-zA-Z0-9_-]+)/);
+                return m ? { url: u, id: m[1] || m[2] } : null;
+              })
+              .filter((x): x is { url: string; id: string } => Boolean(x))
+              .slice(0, 4);
+            if (!thumbs.length) return null;
+            return (
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginTop: 10 }}>
+                <View style={{ flexDirection: 'row', gap: 8 }}>
+                  {thumbs.map((t, idx) => (
+                    <TouchableOpacity key={`${t.id}-${idx}`} onPress={() => Linking.openURL(t.url)}>
+                      <Image
+                        source={{ uri: `https://drive.google.com/thumbnail?id=${encodeURIComponent(t.id)}&sz=w320` }}
+                        style={{ width: 88, height: 88, borderRadius: 10, borderWidth: 1, borderColor: T.border, backgroundColor: '#fff' }}
+                      />
+                    </TouchableOpacity>
+                  ))}
+                </View>
+              </ScrollView>
+            );
+          })()}
           {r.errorMessage ? (
             <View style={styles.errBox}>
               <Text style={styles.errText}>

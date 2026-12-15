@@ -488,7 +488,7 @@ export function createAppServer(
           throw new AuthError(403, 'SNP-AUTH-005', 'Viewer accounts have read-only access.');
         }
         const body = await readJsonBody(req);
-        const branding = await repo.getBranding();
+        const branding = await repo.getBranding(user.email);
         const filename = String(body.filename || 'receipt.bin');
         const mimeType = String(body.mimeType || 'application/octet-stream');
         const base64Content = String(body.base64Content || '');
@@ -499,6 +499,7 @@ export function createAppServer(
         const validated = validateUploadedFile(filename, mimeType, base64Content, branding);
         const doc = await repo.storeDocument({
           userId: user.userId,
+          actorEmail: user.email,
           recordId,
           kind,
           originalFilename: validated.safeFilename,

@@ -7,6 +7,7 @@ import {
   Calendar,
   Camera,
   Car,
+  Check,
   CheckCircle2,
   Clock,
   CreditCard,
@@ -132,7 +133,7 @@ async function prepareUploadFile(
       el.onerror = () => reject(new Error('Image decode error'));
       el.src = dataUrl;
     });
-    const maxEdge = 900;
+    const maxEdge = 1000;
     const scale = Math.min(1, maxEdge / Math.max(img.width, img.height));
     const width = Math.max(1, Math.round(img.width * scale));
     const height = Math.max(1, Math.round(img.height * scale));
@@ -142,7 +143,7 @@ async function prepareUploadFile(
     const ctx = canvas.getContext('2d');
     if (ctx) {
       ctx.drawImage(img, 0, 0, width, height);
-      const outDataUrl = canvas.toDataURL('image/jpeg', 0.55);
+      const outDataUrl = canvas.toDataURL('image/jpeg', 0.62);
       const outB64 = outDataUrl.split(',')[1] || '';
       const outBytes = Math.round((outB64.length * 3) / 4);
       if (outB64 && outBytes < file.size) {
@@ -389,7 +390,26 @@ function SmartSelectField({
         <label>
           {label} {required ? '*' : '(Optional)'}
         </label>
-        {options.length > 8 ? (
+        {suggested.length > 0 ? (
+          <div style={{ marginBottom: 10 }}>
+            <div style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--muted)', marginBottom: 6 }}>
+              Quick Suggestions
+            </div>
+            <div className="chip-wrap">
+              {suggested.map((optVal) => (
+                <button
+                  key={`sug-${optVal}`}
+                  type="button"
+                  className={`chip ${value === optVal ? 'active' : ''}`}
+                  onClick={() => onSelect(optVal)}
+                >
+                  {optVal}
+                </button>
+              ))}
+            </div>
+          </div>
+        ) : null}
+        {options.length >= 6 ? (
           <div style={{ position: 'relative', marginBottom: 8 }}>
             <Search size={15} style={{ position: 'absolute', left: 12, top: 14, color: 'var(--muted)' }} />
             <input
@@ -401,18 +421,33 @@ function SmartSelectField({
             />
           </div>
         ) : null}
-        <select
-          className="select"
-          value={value}
-          onChange={(e) => onSelect(e.target.value)}
-        >
-          <option value="">{placeholder}</option>
-          {filtered.map((o) => (
-            <option key={o.id} value={o.value}>
-              {o.displayLabel || o.value}
-            </option>
-          ))}
-        </select>
+        <div className="picker-list" role="listbox" aria-label={fieldName}>
+          {filtered.length === 0 ? (
+            <div style={{ fontSize: 13, color: 'var(--muted)', padding: '10px 4px' }}>
+              No options match "{filter.trim()}".
+            </div>
+          ) : (
+            filtered.map((o) => {
+              const selected = value === o.value;
+              return (
+                <button
+                  key={o.id}
+                  type="button"
+                  role="option"
+                  aria-selected={selected}
+                  className={`picker-option ${selected ? 'active' : ''}`}
+                  onClick={() => {
+                    onSelect(o.value);
+                    setFilter('');
+                  }}
+                >
+                  <span>{o.displayLabel || o.value}</span>
+                  {selected ? <Check size={16} color="var(--green)" /> : null}
+                </button>
+              );
+            })
+          )}
+        </div>
       </div>
 
       {!required && value ? (
@@ -801,26 +836,36 @@ export function NewExpenseView({
     saveWebQueueItem(reqId, payload, 'UPLOADING', '');
     try {
       setSubmitPhase('UPLOADING');
-      const uploadedBills = await Promise.all(
-        bills.map((b) =>
-          b.driveFileId && b.driveUrl
-            ? Promise.resolve({ driveFileId: b.driveFileId, driveUrl: b.driveUrl })
-            : uploadEntry(b)
-        )
-      );
+      const [uploadedBills, uploadedGpay, uploadedComment] = await Promise.all([
+        Promise.all(
+          bills.map((b) =>
+            b.driveFileId && b.driveUrl
+              ? Promise.resolve({ driveFileId: b.driveFileId, driveUrl: b.driveUrl })
+              : uploadEntry(b)
+          )
+        ),
+        gpay
+          ? gpay.driveFileId && gpay.driveUrl
+            ? Promise.resolve({ driveFileId: gpay.driveFileId, driveUrl: gpay.driveUrl })
+            : uploadEntry(gpay)
+          : Promise.resolve(null),
+        commentPhoto
+          ? commentPhoto.driveFileId && commentPhoto.driveUrl
+            ? Promise.resolve({ driveFileId: commentPhoto.driveFileId, driveUrl: commentPhoto.driveUrl })
+            : uploadEntry(commentPhoto)
+          : Promise.resolve(null),
+      ]);
       if (uploadedBills.length) {
         payload.driveFileId = uploadedBills.map((d) => d.driveFileId).join('\n');
         payload.driveUrl = uploadedBills.map((d) => d.driveUrl).join('\n');
       }
-      if (gpay) {
-        const gdoc = gpay.driveFileId && gpay.driveUrl ? gpay : await uploadEntry(gpay);
-        payload.gpayFileId = gdoc.driveFileId;
-        payload.gpayUrl = gdoc.driveUrl;
+      if (uploadedGpay) {
+        payload.gpayFileId = uploadedGpay.driveFileId;
+        payload.gpayUrl = uploadedGpay.driveUrl;
       }
-      if (commentPhoto) {
-        const cdoc = commentPhoto.driveFileId && commentPhoto.driveUrl ? commentPhoto : await uploadEntry(commentPhoto);
-        payload.commentFileId = cdoc.driveFileId;
-        payload.commentUrl = cdoc.driveUrl;
+      if (uploadedComment) {
+        payload.commentFileId = uploadedComment.driveFileId;
+        payload.commentUrl = uploadedComment.driveUrl;
       }
 
       saveWebQueueItem(reqId, payload, 'PROCESSING', '');
@@ -859,7 +904,10 @@ export function NewExpenseView({
         emailMessage: formatWebEmailStatus(res.emailNotificationStatus),
       });
     } catch (submitErr) {
-      const detail = submitErr instanceof Error ? submitErr.message : 'Workspace sync could not finish.';
+      const rawDetail = submitErr instanceof Error ? submitErr.message : 'Workspace sync could not finish.';
+      const detail = /signal is aborted|aborted without reason/i.test(rawDetail)
+        ? 'Request timed out waiting for Google Workspace sync. Your draft is saved — tap Retry Now.'
+        : rawDetail;
       saveWebQueueItem(reqId, payload, 'FAILED', detail);
       setSubmitPhase('FAILED');
       setOutcome({ kind: 'SUBMISSION_FAILED', clientRequestId: reqId, detail });
@@ -1165,7 +1213,7 @@ export function NewExpenseView({
               <div style={{ fontSize: 11.5, fontWeight: 800, color: 'var(--secondary)', marginBottom: 4 }}>ATTACHMENTS & COMMENTS</div>
               <div style={{ fontSize: 13.5, lineHeight: 1.7 }}>
                 <div>Receipts: <strong>{bills.length} file(s)</strong></div>
-                <div>Payment Proof: <strong>{gpay ? gpay.filename : 'None'}</strong></div>
+                {gpay ? <div>Payment Proof: <strong>{gpay.filename}</strong></div> : null}
                 <div>Comments: <strong>{comments || 'None'}</strong>{commentPhoto ? ` • Photo: ${commentPhoto.filename}` : ''}</div>
               </div>
             </div>
@@ -1320,21 +1368,38 @@ export function SubmissionsView() {
         clientRequestId: reqId,
       };
       const qBills = Array.isArray(qItem.bills) ? (qItem.bills as Array<Record<string, unknown>>) : [];
-      if (qBills.length && !basePayload.driveUrl) {
-        const upBills = await Promise.all(
-          qBills.map(async (b) => {
-            if (b.driveFileId && b.driveUrl) return { driveFileId: String(b.driveFileId), driveUrl: String(b.driveUrl) };
-            const res = await webApi.uploadDocument({
-              filename: String(b.filename || 'receipt.jpg'),
-              mimeType: String(b.mimeType || 'image/jpeg'),
-              base64Content: String(b.base64Content || ''),
-              kind: 'BILL',
-            });
-            return res.document;
-          })
-        );
+      const qGpay = (qItem.gpay as Record<string, unknown> | null) || null;
+      const qComment = (qItem.commentPhoto as Record<string, unknown> | null) || null;
+      const uploadQueuedDoc = async (doc: Record<string, unknown>, kind: 'BILL' | 'GPAY' | 'COMMENT') => {
+        if (doc.driveFileId && doc.driveUrl) {
+          return { driveFileId: String(doc.driveFileId), driveUrl: String(doc.driveUrl) };
+        }
+        const res = await extendedWebApi.uploadDocument({
+          filename: String(doc.filename || 'attachment.jpg'),
+          mimeType: String(doc.mimeType || 'image/jpeg'),
+          base64Content: String(doc.base64Content || ''),
+          kind,
+        });
+        return res.document;
+      };
+      const [upBills, upGpay, upComment] = await Promise.all([
+        qBills.length && !basePayload.driveUrl
+          ? Promise.all(qBills.map((b) => uploadQueuedDoc(b, 'BILL')))
+          : Promise.resolve(null),
+        qGpay && !basePayload.gpayUrl ? uploadQueuedDoc(qGpay, 'GPAY') : Promise.resolve(null),
+        qComment && !basePayload.commentUrl ? uploadQueuedDoc(qComment, 'COMMENT') : Promise.resolve(null),
+      ]);
+      if (upBills?.length) {
         basePayload.driveFileId = upBills.map((x) => x.driveFileId).join('\n');
         basePayload.driveUrl = upBills.map((x) => x.driveUrl).join('\n');
+      }
+      if (upGpay) {
+        basePayload.gpayFileId = upGpay.driveFileId;
+        basePayload.gpayUrl = upGpay.driveUrl;
+      }
+      if (upComment) {
+        basePayload.commentFileId = upComment.driveFileId;
+        basePayload.commentUrl = upComment.driveUrl;
       }
       await webApi.createRecord(basePayload);
       const nextQ = localQueue.filter((x) => x.clientRequestId !== reqId);
@@ -1456,6 +1521,34 @@ export function SubmissionsView() {
               </div>
             </div>
             <p style={{ fontSize: 13.5, margin: '8px 0' }}>{r.expenseDetails}</p>
+            {r.driveUrl || r.commentUrl || r.gpayUrl ? (
+              <div className="thumb-strip">
+                {[r.driveUrl, r.gpayUrl, r.commentUrl]
+                  .flatMap((u) => String(u || '').split('\n'))
+                  .map((u) => u.trim())
+                  .filter(Boolean)
+                  .slice(0, 4)
+                  .map((url, idx) => {
+                    const m = url.match(/[?&]id=([a-zA-Z0-9_-]+)|\/d\/([a-zA-Z0-9_-]+)/);
+                    const fileId = m?.[1] || m?.[2] || '';
+                    if (!fileId) return null;
+                    return (
+                      <a key={`${fileId}-${idx}`} className="thumb-card" href={url} target="_blank" rel="noreferrer">
+                        <img
+                          className="thumb-img"
+                          src={`https://drive.google.com/thumbnail?id=${encodeURIComponent(fileId)}&sz=w320`}
+                          alt={`Attachment ${idx + 1}`}
+                          loading="lazy"
+                          onError={(e) => {
+                            const card = e.currentTarget.closest('.thumb-card') as HTMLElement | null;
+                            if (card) card.style.display = 'none';
+                          }}
+                        />
+                      </a>
+                    );
+                  })}
+              </div>
+            ) : null}
             {r.comments ? (
               <div style={{ fontSize: 12.5, color: 'var(--muted)', marginBottom: 6 }}>
                 <strong>Comment:</strong> {r.comments}

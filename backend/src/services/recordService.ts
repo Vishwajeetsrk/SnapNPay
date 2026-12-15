@@ -51,7 +51,7 @@ export class RecordService {
     this.assertCanWrite(user);
     const bridgeRepo = this.repo as unknown as BridgeCapableRepository;
     const reqId = String(rawInput.clientRequestId || '').trim();
-    if (reqId) {
+    if (reqId && this.repo.driverName !== 'apps_script') {
       const existing = await bridgeRepo.findRecordByClientRequestId(reqId, user.email);
       if (existing) {
         if (!this.isRecordOwner(existing, user) && !isPrivilegedRole(user.role)) {
@@ -65,7 +65,10 @@ export class RecordService {
       }
     }
 
-    const activeDropdowns = await this.repo.listDropdowns(false, user.email);
+    const [activeDropdowns, branding] = await Promise.all([
+      this.repo.listDropdowns(false, user.email),
+      this.repo.getBranding(user.email),
+    ]);
     const activeMap = new Map<string, Set<string>>();
     for (const opt of activeDropdowns) {
       const k = opt.field.toLowerCase();
@@ -73,7 +76,6 @@ export class RecordService {
       activeMap.get(k)!.add(opt.value.toLowerCase());
     }
 
-    const branding = await this.repo.getBranding(user.email);
     const valid = validateExpensePayload(rawInput, activeMap, branding);
 
     const gpayUrl = String(rawInput.gpayUrl || '').trim();
@@ -118,22 +120,25 @@ export class RecordService {
       updatedAt: now,
     };
 
-    const created = await this.repo.createRecord(record);
-    try {
-      await this.repo.createNotification({
-        notificationId: newUuid(),
-        userId: user.userId,
-        recordId: created.reimbursementId,
-        title: `Expense ${created.reimbursementId} Saved`,
-        message: `${created.expenseType} (${branding.currencySymbol}${created.enteredAmount}) recorded.`,
-        type: created.status === 'NEEDS_JUSTIFICATION' ? 'MISMATCH' : 'SYNCED',
-        read: false,
-        createdAt: now,
-      });
-    } catch (ignore) {}
+    const created = (await this.repo.createRecord(record)) as ExpenseRecord & { duplicate?: boolean };
+    const isDup = Boolean(created.duplicate);
+    if (!isDup) {
+      try {
+        await this.repo.createNotification({
+          notificationId: newUuid(),
+          userId: user.userId,
+          recordId: created.reimbursementId,
+          title: `Expense ${created.reimbursementId} Saved`,
+          message: `${created.expenseType} (${branding.currencySymbol}${created.enteredAmount}) recorded.`,
+          type: created.status === 'NEEDS_JUSTIFICATION' ? 'MISMATCH' : 'SYNCED',
+          read: false,
+          createdAt: now,
+        });
+      } catch (ignore) {}
+    }
 
     return {
-      duplicate: false,
+      duplicate: isDup,
       record: created,
       emailNotificationStatus: created.emailNotificationStatus || 'SKIPPED',
     };

@@ -93,7 +93,10 @@ export class AppsScriptBridgeRepository extends MemoryRepository {
     const sig = hmacSignature(canonical, this.sharedSecret);
 
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 45_000);
+    const timer = setTimeout(
+      () => controller.abort(new Error('Google Workspace sync timed out after 45s. Please retry safely.')),
+      45_000
+    );
     try {
       const res = await fetch(this.bridgeUrl, {
         method: 'POST',
@@ -113,7 +116,18 @@ export class AppsScriptBridgeRepository extends MemoryRepository {
       if (err instanceof BridgeError || err instanceof AuthError || err instanceof ValidationError) {
         throw err;
       }
-      throw new BridgeError(503, 'SNP-BRIDGE-NET', err instanceof Error ? err.message : 'Apps Script bridge unreachable.');
+      const rawMsg = err instanceof Error ? err.message : '';
+      const isAbort =
+        (err instanceof Error && err.name === 'AbortError') ||
+        /aborted|timeout/i.test(rawMsg);
+      if (isAbort) {
+        throw new BridgeError(
+          504,
+          'SNP-BRIDGE-TIMEOUT',
+          'Google Workspace sync took longer than expected (45s). Check Submissions or tap Retry safely.'
+        );
+      }
+      throw new BridgeError(503, 'SNP-BRIDGE-NET', rawMsg || 'Apps Script bridge unreachable.');
     } finally {
       clearTimeout(timer);
     }
@@ -406,10 +420,14 @@ export class AppsScriptBridgeRepository extends MemoryRepository {
     return mapped;
   }
 
-  override async createRecord(record: ExpenseRecord): Promise<ExpenseRecord> {
+  override async createRecord(record: ExpenseRecord): Promise<ExpenseRecord & { duplicate?: boolean }> {
     const raw = await this.callBridge<Record<string, unknown>>('createRecord', { record }, record.email);
     this.invalidateRecordCaches();
-    return this.mapBridgeRecord({ ...record, ...raw });
+    const mapped = this.mapBridgeRecord({ ...record, ...raw }) as ExpenseRecord & { duplicate?: boolean };
+    if (typeof raw.duplicate === 'boolean') {
+      mapped.duplicate = raw.duplicate;
+    }
+    return mapped;
   }
 
   override async updateRecord(reimbursementId: string, patch: Partial<ExpenseRecord>, actorEmail?: string): Promise<ExpenseRecord | null> {
@@ -500,12 +518,16 @@ export class AppsScriptBridgeRepository extends MemoryRepository {
   }
 
   override async storeDocument(file: UploadedFilePayload): Promise<DocumentRecord> {
-    const owner = file.userId.includes('@') ? await this.findUserByEmail(file.userId) : await this.findUserById(file.userId);
+    let actor = file.actorEmail?.trim().toLowerCase() || '';
+    if (!actor) {
+      const owner = file.userId.includes('@') ? await this.findUserByEmail(file.userId) : await this.findUserById(file.userId);
+      actor = owner?.email || this.getServiceActor();
+    }
     const cleanB64 = String(file.base64Content || '').replace(/^data:[^;]+;base64,/i, '');
     const remote = await this.callBridge<Partial<DocumentRecord>>(
       'storeDocument',
       { file: { ...file, base64Content: cleanB64 } },
-      owner?.email || this.getServiceActor()
+      actor
     );
     if (!remote.driveFileId || !remote.driveUrl || String(remote.driveFileId).startsWith('DRV_')) {
       throw new BridgeError(502, 'SNP-DRIVE-VERIFY-001', 'Apps Script bridge did not return a verified Drive file ID and URL.');

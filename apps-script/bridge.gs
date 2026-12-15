@@ -900,7 +900,7 @@ function bridgeCreateRecordForUser_(user, raw, runtime, ss) {
     const reg = registerSubmissionIfNew_(baseRecord, ss);
     const activeId = reg.duplicate ? reg.record.reimbursementId : reimbursementId;
     if (reg.duplicate && reg.record && reg.record.status === 'SYNCED') {
-      return normalizeBridgeRecord_(reg.record, ss, runtime);
+      return Object.assign({}, normalizeBridgeRecord_(reg.record, ss, runtime), { duplicate: true });
     }
 
     const amountResult = (runtime.app.ocrMode && runtime.app.ocrMode !== 'MANUAL' && runtime.app.ocrMode !== 'OFF' && billIds.length)
@@ -1036,6 +1036,7 @@ function bridgeCreateRecordForUser_(user, raw, runtime, ss) {
       : '';
     const finalRec = normalizeBridgeRecord_(findRegistryById_(activeId, ss), ss, runtime);
     return Object.assign({}, finalRec, {
+      duplicate: Boolean(reg.duplicate),
       sheetUrl: sheetUrl,
       driveFolderUrl: driveFolderUrl,
       emailNotificationStatus: mailStatus,

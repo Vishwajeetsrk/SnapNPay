@@ -108,6 +108,13 @@ function CorbelPillTabs({
       const h = box.offsetHeight;
       const l0 = el.offsetLeft;
       const r0 = w - (el.offsetLeft + el.offsetWidth);
+      const navScroller = box.parentElement;
+      if (navScroller && navScroller.scrollWidth > navScroller.clientWidth) {
+        const targetScrollLeft = Math.max(0, l0 - navScroller.clientWidth / 2 + el.offsetWidth / 2);
+        if (typeof navScroller.scrollTo === 'function') {
+          navScroller.scrollTo({ left: targetScrollLeft, behavior: animated && !reduce ? 'smooth' : 'auto' });
+        }
+      }
       t.set(el.offsetTop);
       b.set(h - (el.offsetTop + el.offsetHeight));
       const p = prev.current;

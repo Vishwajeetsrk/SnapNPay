@@ -125,13 +125,20 @@ async function request<T>(path: string, init: RequestInit = {}, timeoutMs = 50_0
   if (token) headers.Authorization = `Bearer ${token}`;
 
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const timer = setTimeout(
+    () => controller.abort(new Error('Request timed out waiting for Google Workspace sync (50s). Please tap Retry safely.')),
+    timeoutMs
+  );
   let res: Response;
   try {
     res = await fetch(`${WEB_API_BASE_URL}${path}`, { ...init, headers, signal: controller.signal });
   } catch (err) {
-    if (err instanceof Error && err.name === 'AbortError') {
-      throw new WebApiError(504, 'SNP-WEB-TIMEOUT', 'Request timed out waiting for Google Workspace sync. Please retry safely.');
+    const rawMsg = err instanceof Error ? err.message : '';
+    const isAbort =
+      (err instanceof Error && err.name === 'AbortError') ||
+      /aborted|timeout/i.test(rawMsg);
+    if (isAbort) {
+      throw new WebApiError(504, 'SNP-WEB-TIMEOUT', 'Request timed out waiting for Google Workspace sync. Please tap Retry safely.');
     }
     throw err;
   } finally {

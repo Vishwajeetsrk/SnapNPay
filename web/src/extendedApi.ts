@@ -64,7 +64,10 @@ export function resolveApiBase(): string {
 async function apiJson<T>(path: string, init: RequestInit = {}, retryCount = 1): Promise<T> {
   const token = getWebToken();
   const controller = new AbortController();
-  const timer = window.setTimeout(() => controller.abort(), 40_000);
+  const timer = window.setTimeout(
+    () => controller.abort(new Error('Request timed out after 55s while uploading to Google Drive.')),
+    55_000
+  );
   try {
     const res = await fetch(`${resolveApiBase()}${path}`, {
       ...init,
@@ -84,8 +87,13 @@ async function apiJson<T>(path: string, init: RequestInit = {}, retryCount = 1):
     }
     return json;
   } catch (err) {
-    if (retryCount > 0 && !(err instanceof DOMException && err.name === 'AbortError')) {
+    const msg = err instanceof Error ? err.message : '';
+    const isAbort = (err instanceof DOMException && err.name === 'AbortError') || /aborted|timeout/i.test(msg);
+    if (retryCount > 0 && !isAbort) {
       return apiJson<T>(path, init, retryCount - 1);
+    }
+    if (isAbort) {
+      throw new Error('Request timed out waiting for Google Drive upload. Your expense draft is safe — please retry.');
     }
     throw err;
   } finally {

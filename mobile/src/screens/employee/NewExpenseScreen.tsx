@@ -740,31 +740,37 @@ export function NewExpenseScreen() {
       }
 
       if (!isRetry) setSubmitPhase('UPLOADING');
-      const uploadedBills = await Promise.all(
-        billFiles.map((file) =>
-          file.driveFileId && file.driveUrl
-            ? Promise.resolve({ driveFileId: file.driveFileId, driveUrl: file.driveUrl })
-            : uploadSingleFile(file, 'BILL')
-        )
-      );
+      const [uploadedBills, gdoc, cdoc] = await Promise.all([
+        Promise.all(
+          billFiles.map((file) =>
+            file.driveFileId && file.driveUrl
+              ? Promise.resolve({ driveFileId: file.driveFileId, driveUrl: file.driveUrl })
+              : uploadSingleFile(file, 'BILL')
+          )
+        ),
+        gpayFile
+          ? gpayFile.driveFileId && gpayFile.driveUrl
+            ? Promise.resolve(gpayFile)
+            : uploadSingleFile(gpayFile, 'GPAY')
+          : Promise.resolve(null),
+        commentFile
+          ? commentFile.driveFileId && commentFile.driveUrl
+            ? Promise.resolve(commentFile)
+            : uploadSingleFile(commentFile, 'COMMENT')
+          : Promise.resolve(null),
+      ]);
 
       if (uploadedBills.length) {
         payload.driveFileId = uploadedBills.map((b) => b.driveFileId).join('\n');
         payload.driveUrl = uploadedBills.map((b) => b.driveUrl).join('\n');
       }
 
-      if (gpayFile) {
-        const gdoc =
-          gpayFile.driveFileId && gpayFile.driveUrl ? gpayFile : await uploadSingleFile(gpayFile, 'GPAY');
+      if (gdoc) {
         payload.gpayFileId = gdoc.driveFileId;
         payload.gpayUrl = gdoc.driveUrl;
       }
 
-      if (commentFile) {
-        const cdoc =
-          commentFile.driveFileId && commentFile.driveUrl
-            ? commentFile
-            : await uploadSingleFile(commentFile, 'COMMENT');
+      if (cdoc) {
         payload.commentFileId = cdoc.driveFileId;
         payload.commentUrl = cdoc.driveUrl;
       }
@@ -1129,10 +1135,12 @@ export function NewExpenseScreen() {
               </Text>
             </View>
 
-            <View style={styles.revSection}>
-              <Text style={styles.revSectionTitle}>Payment Proof</Text>
-              <Text style={styles.revRow}>{gpayFile ? gpayFile.filename : 'None'}</Text>
-            </View>
+            {gpayFile ? (
+              <View style={styles.revSection}>
+                <Text style={styles.revSectionTitle}>Payment Proof</Text>
+                <Text style={styles.revRow}>{gpayFile.filename}</Text>
+              </View>
+            ) : null}
 
             <View style={styles.revSection}>
               <Text style={styles.revSectionTitle}>Comments</Text>

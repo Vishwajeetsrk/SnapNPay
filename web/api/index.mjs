@@ -991,7 +991,10 @@ var AppsScriptBridgeRepository = class extends MemoryRepository {
     const canonical = `${ts}:${nonce}:${action}:${payloadString}:${cleanActor}`;
     const sig = hmacSignature(canonical, this.sharedSecret);
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 45e3);
+    const timer = setTimeout(
+      () => controller.abort(new Error("Google Workspace sync timed out after 45s. Please retry safely.")),
+      45e3
+    );
     try {
       const res = await fetch(this.bridgeUrl, {
         method: "POST",
@@ -1011,7 +1014,16 @@ var AppsScriptBridgeRepository = class extends MemoryRepository {
       if (err instanceof BridgeError || err instanceof AuthError || err instanceof ValidationError) {
         throw err;
       }
-      throw new BridgeError(503, "SNP-BRIDGE-NET", err instanceof Error ? err.message : "Apps Script bridge unreachable.");
+      const rawMsg = err instanceof Error ? err.message : "";
+      const isAbort = err instanceof Error && err.name === "AbortError" || /aborted|timeout/i.test(rawMsg);
+      if (isAbort) {
+        throw new BridgeError(
+          504,
+          "SNP-BRIDGE-TIMEOUT",
+          "Google Workspace sync took longer than expected (45s). Check Submissions or tap Retry safely."
+        );
+      }
+      throw new BridgeError(503, "SNP-BRIDGE-NET", rawMsg || "Apps Script bridge unreachable.");
     } finally {
       clearTimeout(timer);
     }
@@ -1278,7 +1290,11 @@ var AppsScriptBridgeRepository = class extends MemoryRepository {
   async createRecord(record) {
     const raw = await this.callBridge("createRecord", { record }, record.email);
     this.invalidateRecordCaches();
-    return this.mapBridgeRecord({ ...record, ...raw });
+    const mapped = this.mapBridgeRecord({ ...record, ...raw });
+    if (typeof raw.duplicate === "boolean") {
+      mapped.duplicate = raw.duplicate;
+    }
+    return mapped;
   }
   async updateRecord(reimbursementId, patch, actorEmail) {
     const raw = await this.callBridge(
@@ -1351,12 +1367,16 @@ var AppsScriptBridgeRepository = class extends MemoryRepository {
     }
   }
   async storeDocument(file) {
-    const owner = file.userId.includes("@") ? await this.findUserByEmail(file.userId) : await this.findUserById(file.userId);
+    let actor = file.actorEmail?.trim().toLowerCase() || "";
+    if (!actor) {
+      const owner = file.userId.includes("@") ? await this.findUserByEmail(file.userId) : await this.findUserById(file.userId);
+      actor = owner?.email || this.getServiceActor();
+    }
     const cleanB64 = String(file.base64Content || "").replace(/^data:[^;]+;base64,/i, "");
     const remote = await this.callBridge(
       "storeDocument",
       { file: { ...file, base64Content: cleanB64 } },
-      owner?.email || this.getServiceActor()
+      actor
     );
     if (!remote.driveFileId || !remote.driveUrl || String(remote.driveFileId).startsWith("DRV_")) {
       throw new BridgeError(502, "SNP-DRIVE-VERIFY-001", "Apps Script bridge did not return a verified Drive file ID and URL.");
@@ -2094,7 +2114,7 @@ var RecordService = class {
     this.assertCanWrite(user);
     const bridgeRepo = this.repo;
     const reqId = String(rawInput.clientRequestId || "").trim();
-    if (reqId) {
+    if (reqId && this.repo.driverName !== "apps_script") {
       const existing = await bridgeRepo.findRecordByClientRequestId(reqId, user.email);
       if (existing) {
         if (!this.isRecordOwner(existing, user) && !isPrivilegedRole(user.role)) {
@@ -2107,14 +2127,16 @@ var RecordService = class {
         };
       }
     }
-    const activeDropdowns = await this.repo.listDropdowns(false, user.email);
+    const [activeDropdowns, branding] = await Promise.all([
+      this.repo.listDropdowns(false, user.email),
+      this.repo.getBranding(user.email)
+    ]);
     const activeMap = /* @__PURE__ */ new Map();
     for (const opt of activeDropdowns) {
       const k = opt.field.toLowerCase();
       if (!activeMap.has(k)) activeMap.set(k, /* @__PURE__ */ new Set());
       activeMap.get(k).add(opt.value.toLowerCase());
     }
-    const branding = await this.repo.getBranding(user.email);
     const valid = validateExpensePayload(rawInput, activeMap, branding);
     const gpayUrl = String(rawInput.gpayUrl || "").trim();
     if (branding.gpayPolicy === "ALWAYS_REQUIRED" && !gpayUrl) {
@@ -2156,21 +2178,24 @@ var RecordService = class {
       updatedAt: now
     };
     const created = await this.repo.createRecord(record);
-    try {
-      await this.repo.createNotification({
-        notificationId: newUuid(),
-        userId: user.userId,
-        recordId: created.reimbursementId,
-        title: `Expense ${created.reimbursementId} Saved`,
-        message: `${created.expenseType} (${branding.currencySymbol}${created.enteredAmount}) recorded.`,
-        type: created.status === "NEEDS_JUSTIFICATION" ? "MISMATCH" : "SYNCED",
-        read: false,
-        createdAt: now
-      });
-    } catch (ignore) {
+    const isDup = Boolean(created.duplicate);
+    if (!isDup) {
+      try {
+        await this.repo.createNotification({
+          notificationId: newUuid(),
+          userId: user.userId,
+          recordId: created.reimbursementId,
+          title: `Expense ${created.reimbursementId} Saved`,
+          message: `${created.expenseType} (${branding.currencySymbol}${created.enteredAmount}) recorded.`,
+          type: created.status === "NEEDS_JUSTIFICATION" ? "MISMATCH" : "SYNCED",
+          read: false,
+          createdAt: now
+        });
+      } catch (ignore) {
+      }
     }
     return {
-      duplicate: false,
+      duplicate: isDup,
       record: created,
       emailNotificationStatus: created.emailNotificationStatus || "SKIPPED"
     };
@@ -5004,7 +5029,7 @@ function createAppServer(env, repo, googleTokenVerifier, firebaseTokenVerifier) 
           throw new AuthError(403, "SNP-AUTH-005", "Viewer accounts have read-only access.");
         }
         const body = await readJsonBody(req);
-        const branding = await repo.getBranding();
+        const branding = await repo.getBranding(user.email);
         const filename = String(body.filename || "receipt.bin");
         const mimeType = String(body.mimeType || "application/octet-stream");
         const base64Content = String(body.base64Content || "");
@@ -5014,6 +5039,7 @@ function createAppServer(env, repo, googleTokenVerifier, firebaseTokenVerifier) 
         const validated = validateUploadedFile(filename, mimeType, base64Content, branding);
         const doc = await repo.storeDocument({
           userId: user.userId,
+          actorEmail: user.email,
           recordId,
           kind,
           originalFilename: validated.safeFilename,

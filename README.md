@@ -11,7 +11,7 @@
 </p>
 
 <p>
-  <a href="https://github.com/Vishwajeetsrk/SnapNPay/releases"><img src="https://img.shields.io/badge/Release-v2.1.3-347A3D?style=for-the-badge&logo=github" alt="Release v2.1.3"></a>
+  <a href="https://github.com/Vishwajeetsrk/SnapNPay/releases"><img src="https://img.shields.io/badge/Release-v2.1.4-347A3D?style=for-the-badge&logo=github" alt="Release v2.1.4"></a>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-174422?style=for-the-badge" alt="MIT License"></a>
   <img src="https://img.shields.io/badge/React_Native_0.76-Bare_CLI-245F30?style=for-the-badge&logo=react&logoColor=white" alt="Bare React Native 0.76">
   <img src="https://img.shields.io/badge/React_+_Vite-Independent_Web-245F30?style=for-the-badge&logo=vite&logoColor=white" alt="Independent React Web">
@@ -90,9 +90,9 @@ SnapNPay uses **both Firebase Authentication and Google OAuth 2.0 together**:
 ### Full Technology Stack
 | Layer | Stack |
 | :--- | :--- |
-| **Android & iOS Mobile (`v2.1.3` / Build `15`)** | Bare React Native `0.76.9`, TypeScript `5.6`, React Navigation (`@react-navigation/native`, `native-stack`, `bottom-tabs`), TanStack Query `v5`, Zod, `react-native-vector-icons`, `react-native-svg`, `react-native-image-crop-picker` (Guardians Green crop/rotate/compress), `@react-native-documents/picker`, `react-native-fs` |
+| **Android & iOS Mobile (`v2.1.4` / Build `16`)** | Bare React Native `0.76.9`, TypeScript `5.6`, React Navigation (`@react-navigation/native`, `native-stack`, `bottom-tabs`), TanStack Query `v5`, Zod, `react-native-vector-icons`, `react-native-svg`, `react-native-image-crop-picker` (Guardians Green crop/rotate/compress), `@react-native-documents/picker`, `react-native-fs` |
 | **Firebase Mobile SDKs** | `@react-native-firebase/app`, `@react-native-firebase/auth`, `@react-native-firebase/messaging` (FCM), `@react-native-google-signin/google-signin` |
-| **Web Application (`web/` `v2.1.3`)** | React `18`, TypeScript `5.7`, Vite `6`, Firebase Web SDK `v11`, Zod, `lucide-react`, deployed to **Vercel** (`websnapnpay.vercel.app`) & **Cloudflare Workers Static Assets** (`snapnpay-web.vishwajeetsrk.workers.dev`) |
+| **Web Application (`web/` `v2.1.4`)** | React `18`, TypeScript `5.7`, Vite `6`, Firebase Web SDK `v11`, Zod, `lucide-react`, deployed to **Vercel** (`websnapnpay.vercel.app`) & **Cloudflare Workers Static Assets** (`snapnpay-web.vishwajeetsrk.workers.dev`) |
 | **Backend API (`backend/` + `web/api/index.mjs`)** | Node.js HTTP API (TypeScript), `firebase-admin` SDK + Google public x509/OIDC verification, Zod validation, per-IP rate limiting, HMAC-SHA256 bridge client (`45s` bridge timeout), Admin-Only AI Operations Orchestrator & AES-256-GCM BYOK Vault |
 | **Google Workspace Layer** | Google Apps Script V8 (`app/*.gs`, `apps-script/bridge.gs` executed as `USER_DEPLOYING`), SpreadsheetApp zero-overwrite writer (`SAFE_WRITE_BLOCKED`), DriveApp (`Bill`/`GPay`/`Comment` prefixed verification), GmailService HTML templates, optional Gemini / OCR.space async extraction |
 
@@ -152,7 +152,7 @@ npm --prefix mobile run ios
 ```powershell
 $env:ANDROID_HOME="$env:LOCALAPPDATA\Android\Sdk"
 .\mobile\android\gradlew.bat -p mobile\android assembleRelease
-# Output: mobile/android/app/build/outputs/apk/release/app-release.apk (v2.1.3 / versionCode 15)
+# Output: mobile/android/app/build/outputs/apk/release/app-release.apk (v2.1.4 / versionCode 16)
 ```
 
 ### Build iOS Release Archive / Cloud Simulator Build (macOS or GitHub Actions)
@@ -164,7 +164,7 @@ xcodebuild -workspace SnapNPay.xcworkspace -scheme SnapNPay -configuration Relea
 > Automated cloud builds run on macOS via [`.github/workflows/ci-and-ios.yml`](./.github/workflows/ci-and-ios.yml) (no local Mac required for Windows development).
 
 ### Deploy Standalone Web App + API (`web/`) + Apps Script
-- **Google Apps Script Bridge:** `npx clasp push --force` then update the pinned deployment ID via `npx clasp deploy -i AKfycby4Y1V2uNsHpbZj0_6Rv5Bfi0UfqefAbeG1TYpKlFCdWirxvluQl6Y2iDP8u5VNXWPMUg -d "v75 AI Ops + Verified Sync v2.1.3"`
+- **Google Apps Script Bridge:** `npx clasp push --force` then update the pinned deployment ID via `npx clasp deploy -i AKfycby4Y1V2uNsHpbZj0_6Rv5Bfi0UfqefAbeG1TYpKlFCdWirxvluQl6Y2iDP8u5VNXWPMUg -d "v76 AI Ops + Fast Sync v2.1.4"`
 - **Vercel (`dreamssync/web` -> `https://websnapnpay.vercel.app/`):** Uses `rootDirectory: "web"` to deploy **both** `web/dist` (Vite React SPA) and `/api/*` (`web/api/index.mjs`, bundled from `backend/src/app.ts` via `npm --prefix web run build:api`). Configure secrets (`JWT_SECRET`, `BRIDGE_SHARED_SECRET`, `FIREBASE_*`, `APPS_SCRIPT_BRIDGE_URL`, `GOOGLE_CLIENT_ID`, `CORS_ALLOWED_ORIGINS`, `AI_VAULT_MASTER_KEY`) and `VITE_*` public variables in Vercel Environment Variables.
 - **Cloudflare Workers Static Assets (`https://snapnpay-web.vishwajeetsrk.workers.dev/`):**
   ```powershell
@@ -205,15 +205,15 @@ Before any production launch, live verification is still required for Firebase A
 
 ---
 
-## Platform Release & Verification Matrix (`v2.1.3`)
+## Platform Release & Verification Matrix (`v2.1.4`)
 
 | Layer | Build / Test Verification | Deployment / Notes |
 | :--- | :--- | :--- |
 | **Apps Script (`app/*.gs`, `apps-script/bridge.gs`)** | Syntax check + 50 automated tests (`npm run verify`) | Deployed as `USER_DEPLOYING` Web App bridge + Sheets + Drive + Gmail |
 | **Backend API (`backend/` + `web/api/index.mjs`)** | `tsc --noEmit` + 5 test suites (`npm --prefix backend run verify`) | Bundled via `esbuild` into `web/api/index.mjs` for Vercel Serverless |
 | **Web Portal (`web/`)** | `tsc --noEmit` + `vite build` + 2 test suites (`npm --prefix web run verify`) | Live on `https://websnapnpay.vercel.app/` & `https://snapnpay-web.vishwajeetsrk.workers.dev/` |
-| **Android App (`mobile/`)** | `tsc --noEmit` + 4 test suites + Gradle `assembleRelease` | Standalone `app-release.apk` (`v2.1.3` / `versionCode 15`), zero Metro runtime dependency |
-| **iOS App (`mobile/ios/`)** | Updated `ios/main.jsbundle` (`v2.1.3` / `CFBundleVersion 15`) | Requires macOS Xcode (`pod install` + archive) or [`.github/workflows/ci-and-ios.yml`](./.github/workflows/ci-and-ios.yml) |
+| **Android App (`mobile/`)** | `tsc --noEmit` + 4 test suites + Gradle `assembleRelease` | Standalone `app-release.apk` (`v2.1.4` / `versionCode 16`), zero Metro runtime dependency |
+| **iOS App (`mobile/ios/`)** | Updated `ios/main.jsbundle` (`v2.1.4` / `CFBundleVersion 16`) | Requires macOS Xcode (`pod install` + archive) or [`.github/workflows/ci-and-ios.yml`](./.github/workflows/ci-and-ios.yml) |
 | **Admin AI Operations Center** | Verified in backend `aiOps.test.ts` & Apps Script Test 60 | Role-locked to `ADMIN`; BYOK keys AES-256-GCM encrypted; `SAFE_WRITE_BLOCKED` on totals/formulas |
 
 Detailed improvement, upgrade, and PRD requirements are maintained in [`docs/PRODUCT_ROADMAP_PRD.md`](./docs/PRODUCT_ROADMAP_PRD.md).

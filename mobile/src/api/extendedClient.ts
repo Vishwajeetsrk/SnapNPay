@@ -19,7 +19,7 @@ async function mobileExtendedRequest<T>(
   const baseUrl = getPublicApiUrl().replace(/\/+$/, '');
   const token = await getSessionToken();
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 45_000);
+  const timer = setTimeout(() => controller.abort(), 55_000);
   try {
     const res = await fetch(`${baseUrl}${path}`, {
       method,
@@ -39,14 +39,13 @@ async function mobileExtendedRequest<T>(
     }
     return json;
   } catch (err) {
-    if (retriesLeft > 0) {
-      const msg = err instanceof Error ? err.message : String(err);
-      if (/network|abort|timeout|fetch/i.test(msg)) {
-        return mobileExtendedRequest<T>(path, method, body, retriesLeft - 1);
-      }
+    const msg = err instanceof Error ? err.message : String(err);
+    const isAbort = (err instanceof Error && err.name === 'AbortError') || /aborted|timeout/i.test(msg);
+    if (retriesLeft > 0 && !isAbort && /network|fetch/i.test(msg)) {
+      return mobileExtendedRequest<T>(path, method, body, retriesLeft - 1);
     }
-    if (err instanceof Error && err.name === 'AbortError') {
-      throw new Error('Request timed out after 45s. Google Workspace may still be waking up — please retry.');
+    if (isAbort) {
+      throw new Error('Request timed out after 55s. Google Workspace may still be waking up — please retry.');
     }
     throw err;
   } finally {

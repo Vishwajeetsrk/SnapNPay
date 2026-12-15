@@ -90,7 +90,8 @@ async function apiRequest<T>(
     });
   } catch (err) {
     clearTimeout(timer);
-    if (err instanceof Error && err.name === 'AbortError') {
+    const errMsg = err instanceof Error ? err.message : '';
+    if ((err instanceof Error && err.name === 'AbortError') || /aborted|timeout/i.test(errMsg)) {
       throw new ApiError(
         0,
         'SNP-NET-002',

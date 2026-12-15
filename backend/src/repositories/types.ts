@@ -29,6 +29,7 @@ export interface PaginatedResult<T> {
 
 export interface UploadedFilePayload {
   userId: string;
+  actorEmail?: string;
   recordId: string;
   kind: 'BILL' | 'GPAY' | 'COMMENT' | 'REPORT';
   originalFilename: string;

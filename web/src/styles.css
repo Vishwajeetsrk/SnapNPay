@@ -595,7 +595,7 @@ table.data-table th {
 }
 
 .cb-pill-item:hover {
-  background: rgba(72, 113, 183, 0.10);
+  background: rgba(52, 122, 61, 0.10);
 }
 
 .cb-pill-overlay {
@@ -672,12 +672,12 @@ table.data-table th {
   right: 0;
   margin-top: 8px;
   min-width: 200px;
-  background: rgba(244, 247, 250, 0.78);
+  background: rgba(255, 252, 248, 0.88);
   backdrop-filter: blur(28px) saturate(180%);
   -webkit-backdrop-filter: blur(28px) saturate(180%);
-  border: 1px solid rgba(255, 255, 255, 0.92);
+  border: 1px solid var(--border);
   border-radius: 16px;
-  box-shadow: 0 14px 36px rgba(33, 52, 84, 0.14), inset 0 1px 0 rgba(255,255,255,0.9);
+  box-shadow: 0 14px 36px rgba(23, 68, 34, 0.14), inset 0 1px 0 rgba(255,255,255,0.9);
   overflow: hidden;
   z-index: 100;
   animation: dropdownFadeIn 0.2s ease;
@@ -831,7 +831,7 @@ table.data-table th {
 }
 
 .cb-main {
-  padding-left: 174px;
+  padding-left: 20px;
 }
 
 .cb-sidebar {
@@ -910,13 +910,14 @@ table.data-table th {
     display: flex;
     order: 3;
     width: 100%;
-    justify-content: center;
+    justify-content: flex-start;
     margin-top: 8px;
     overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
   }
   .cb-main {
     padding-left: 14px;
-    padding-bottom: 92px;
+    padding-bottom: 24px;
   }
   .cb-sidebar {
     left: 8px;
@@ -1022,4 +1023,75 @@ table.data-table th {
   .stage-pill {
     white-space: nowrap;
   }
+  .cb-pill-item {
+    padding: 7px 11px;
+    font-size: 12.5px;
+    gap: 5px;
+  }
+}
+
+.picker-list {
+  display: grid;
+  gap: 6px;
+  max-height: 290px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.picker-option {
+  width: 100%;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 13px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: #ffffff;
+  color: var(--deep-green);
+  font-size: 14px;
+  font-weight: 600;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.14s ease, border-color 0.14s ease, transform 0.08s ease;
+}
+
+.picker-option:hover {
+  background: #f3faf4;
+  border-color: #a9d0ad;
+}
+
+.picker-option.active {
+  background: #eaf6ec;
+  border-color: var(--green);
+  color: var(--deep-green);
+  font-weight: 800;
+}
+
+.thumb-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.thumb-card {
+  display: inline-flex;
+  flex-direction: column;
+  gap: 4px;
+  text-decoration: none;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 5px;
+  background: var(--warm);
+}
+
+.thumb-img {
+  width: 84px;
+  height: 84px;
+  object-fit: cover;
+  border-radius: 7px;
+  display: block;
 }
