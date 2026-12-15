@@ -40,13 +40,78 @@ function getActiveListsMap_(ss) {
   return { lists: lists, lookup: lookup };
 }
 
-function assertAllowedFromMap_(lookup, field, rawValue) {
+function splitMultiValues_(raw) {
+  const parts = [];
+  let buf = '';
+  let depth = 0;
+  const s = String(raw || '');
+  for (let i = 0; i < s.length; i++) {
+    const ch = s.charAt(i);
+    if (ch === '(') depth++;
+    else if (ch === ')' && depth > 0) depth--;
+    if (ch === ',' && depth === 0) {
+      const t = buf.trim();
+      if (t) parts.push(t);
+      buf = '';
+    } else {
+      buf += ch;
+    }
+  }
+  const last = buf.trim();
+  if (last) parts.push(last);
+  return parts;
+}
+
+function resolveSingleFromMap_(fieldLookup, val, field) {
+  const clean = String(val || '').trim();
+  if (!fieldLookup) {
+    throw new Error('SNP-VALID-001: Invalid ' + field + ': ' + clean);
+  }
+  if (Object.prototype.hasOwnProperty.call(fieldLookup, clean)) {
+    return fieldLookup[clean];
+  }
+  const lower = clean.toLowerCase();
+  const keys = Object.keys(fieldLookup);
+  for (let i = 0; i < keys.length; i++) {
+    if (keys[i].toLowerCase() === lower) {
+      return fieldLookup[keys[i]];
+    }
+  }
+  const prefixMatches = [];
+  for (let j = 0; j < keys.length; j++) {
+    if (keys[j].toLowerCase().indexOf(lower + ' (') === 0) {
+      prefixMatches.push(fieldLookup[keys[j]]);
+    }
+  }
+  if (prefixMatches.length === 1) {
+    return prefixMatches[0];
+  }
+  throw new Error('SNP-VALID-001: Invalid ' + field + ': ' + clean);
+}
+
+function assertAllowedFromMap_(lookup, field, rawValue, allowMulti) {
   const value = String(rawValue || '').trim();
   const fieldLookup = lookup[String(field || '').trim().toLowerCase()];
-  if (!fieldLookup || !Object.prototype.hasOwnProperty.call(fieldLookup, value)) {
-    throw new Error('Invalid ' + field + ': ' + value);
+  if (!fieldLookup) {
+    throw new Error('SNP-VALID-001: Invalid ' + field + ': ' + value);
   }
-  return fieldLookup[value];
+  try {
+    return resolveSingleFromMap_(fieldLookup, value, field);
+  } catch (singleErr) {
+    if (!allowMulti) throw singleErr;
+  }
+  const parts = splitMultiValues_(value);
+  if (!parts.length) {
+    throw new Error('SNP-VALID-001: Invalid ' + field + ': ' + value);
+  }
+  const resolved = parts.map(function(part) {
+    return resolveSingleFromMap_(fieldLookup, part, field);
+  });
+  const unique = [];
+  resolved.forEach(function(item) {
+    if (unique.indexOf(item) === -1) unique.push(item);
+  });
+  return unique.join(', ');
 }
 
 function validateFilePayload_(fileInput, maxFileMb, allowedMimeTypes, label) {
@@ -142,16 +207,16 @@ function validateSubmission_(payload, user, runtime, ss, opts) {
   const amount = parseMoneyAmount_(payload.amount, rt.app.maxAmountInr);
   const listsData = getActiveListsMap_(spreadsheet);
 
-  const expenseType = assertAllowedFromMap_(listsData.lookup, 'Type of expense', payload.expenseType);
-  const location = assertAllowedFromMap_(listsData.lookup, 'Location', payload.location);
+  const expenseType = assertAllowedFromMap_(listsData.lookup, 'Type of expense', payload.expenseType, true);
+  const location = assertAllowedFromMap_(listsData.lookup, 'Location', payload.location, true);
 
-  const cciName = payload.cciName ? assertAllowedFromMap_(listsData.lookup, 'CCI Name', payload.cciName) : '';
+  const cciName = payload.cciName ? assertAllowedFromMap_(listsData.lookup, 'CCI Name', payload.cciName, true) : '';
   if (rt.app.requireCciForTravel && /intercity|intracity|travel/i.test(expenseType) && !cciName) {
     throw new Error('CCI Name is required for travel expenses.');
   }
 
   const modeOfTransport = payload.modeOfTransport
-    ? assertAllowedFromMap_(listsData.lookup, 'Mode of transport', payload.modeOfTransport)
+    ? assertAllowedFromMap_(listsData.lookup, 'Mode of transport', payload.modeOfTransport, true)
     : '';
 
   const rawProject = String(payload.projectAdmin || user.defaultProject || '').trim();

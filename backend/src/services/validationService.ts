@@ -20,6 +20,52 @@ export function validateEmail(email: unknown): string {
   return res.data;
 }
 
+function splitMultiValues(raw: string): string[] {
+  const parts: string[] = [];
+  let buf = '';
+  let depth = 0;
+  for (let i = 0; i < raw.length; i++) {
+    const ch = raw[i];
+    if (ch === '(') depth++;
+    else if (ch === ')' && depth > 0) depth--;
+    if (ch === ',' && depth === 0) {
+      const t = buf.trim();
+      if (t) parts.push(t);
+      buf = '';
+    } else {
+      buf += ch;
+    }
+  }
+  const last = buf.trim();
+  if (last) parts.push(last);
+  return parts;
+}
+
+function hasAllowedSelections(raw: string, allowedSet: Set<string>, allowMulti: boolean): boolean {
+  const clean = raw.trim();
+  if (!clean) return true;
+  const lower = clean.toLowerCase();
+  if (allowedSet.has(lower)) return true;
+  if (!allowMulti) {
+    let prefixMatch = 0;
+    for (const opt of allowedSet) {
+      if (opt.startsWith(`${lower} (`)) prefixMatch++;
+    }
+    return prefixMatch === 1;
+  }
+  const parts = splitMultiValues(clean);
+  if (!parts.length) return false;
+  return parts.every((p) => {
+    const pl = p.toLowerCase();
+    if (allowedSet.has(pl)) return true;
+    let pm = 0;
+    for (const opt of allowedSet) {
+      if (opt.startsWith(`${pl} (`)) pm++;
+    }
+    return pm === 1;
+  });
+}
+
 export function validateExpensePayload(
   input: Record<string, unknown>,
   activeLists: Map<string, Set<string>>,
@@ -46,12 +92,29 @@ export function validateExpensePayload(
     }
     if (
       activeLists.has('type of expense') &&
-      !activeLists.get('type of expense')!.has(parsed.data.expenseType.toLowerCase())
+      !hasAllowedSelections(parsed.data.expenseType, activeLists.get('type of expense')!, true)
     ) {
       errors.push(`Unsupported Type of Expense "${parsed.data.expenseType}".`);
     }
-    if (activeLists.has('location') && !activeLists.get('location')!.has(parsed.data.location.toLowerCase())) {
+    if (
+      activeLists.has('location') &&
+      !hasAllowedSelections(parsed.data.location, activeLists.get('location')!, true)
+    ) {
       errors.push(`Unsupported Location "${parsed.data.location}".`);
+    }
+    if (
+      parsed.data.cciName &&
+      activeLists.has('cci name') &&
+      !hasAllowedSelections(parsed.data.cciName, activeLists.get('cci name')!, true)
+    ) {
+      errors.push(`Unsupported CCI Name "${parsed.data.cciName}".`);
+    }
+    if (
+      parsed.data.modeOfTransport &&
+      activeLists.has('mode of transport') &&
+      !hasAllowedSelections(parsed.data.modeOfTransport, activeLists.get('mode of transport')!, true)
+    ) {
+      errors.push(`Unsupported Mode of Transport "${parsed.data.modeOfTransport}".`);
     }
     if (branding?.requireCciForTravel && /intercity|intracity|travel/i.test(parsed.data.expenseType) && !parsed.data.cciName) {
       errors.push('CCI Name is required for travel expenses.');

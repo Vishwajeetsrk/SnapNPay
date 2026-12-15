@@ -127,6 +127,17 @@ function resolveValidationValue_(dv, value, fieldName) {
     }
   }
 
+  // Prefix compatibility (e.g. "CAP" -> "CAP (all direct & indirect CAP expenses)")
+  const prefixMatches = [];
+  for (let p = 0; p < allowed.length; p++) {
+    if (allowed[p].trim().toLowerCase().indexOf(trimmedTarget + ' (') === 0) {
+      prefixMatches.push(allowed[p]);
+    }
+  }
+  if (prefixMatches.length === 1) {
+    return prefixMatches[0];
+  }
+
   // Legacy travel label compatibility (e.g. "Intercity" -> "Intercity Travel" when sheet DV enforces legacy label).
   if (fieldName === 'Type of Expense') {
     const legacyCandidate = (trimmedTarget + ' travel');
@@ -477,6 +488,16 @@ function appendToEmployeeSheet_(user, payload, reimbursementId, billUrls, amount
     const compatible = dv
       ? resolveValidationValue_(dv, value, fieldLabel || aliases[0])
       : value;
+    if (dv && String(compatible).indexOf(', ') !== -1) {
+      const allowed = extractAllowedValidationValues_(dv);
+      if (allowed && allowed.indexOf(String(compatible)) === -1 && typeof dv.getAllowInvalid === 'function' && !dv.getAllowInvalid()) {
+        if (typeof dv.copy === 'function' && typeof range.setDataValidation === 'function') {
+          range.setDataValidation(dv.copy().setAllowInvalid(true).build());
+        } else if (typeof range.clearDataValidations === 'function') {
+          range.clearDataValidations();
+        }
+      }
+    }
     range.setValue(compatible);
   };
 

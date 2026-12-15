@@ -86,21 +86,55 @@ const STAGES = [
   { id: 11, label: 'Review', title: 'Review & Submit', icon: 'eye-outline' },
 ] as const;
 
+function splitMultiValuesMobile(raw: string): string[] {
+  const parts: string[] = [];
+  let buf = '';
+  let depth = 0;
+  for (let i = 0; i < raw.length; i++) {
+    const ch = raw[i];
+    if (ch === '(') depth++;
+    else if (ch === ')' && depth > 0) depth--;
+    if (ch === ',' && depth === 0) {
+      const t = buf.trim();
+      if (t) parts.push(t);
+      buf = '';
+    } else {
+      buf += ch;
+    }
+  }
+  const last = buf.trim();
+  if (last) parts.push(last);
+  return parts;
+}
+
+function resolveCanonicalMobileProject(raw: string, opts: Array<{ value: string }>): string {
+  const clean = raw.trim();
+  if (!clean) return '';
+  const exact = opts.find((o) => o.value === clean);
+  if (exact) return exact.value;
+  const lower = clean.toLowerCase();
+  const ci = opts.find((o) => o.value.toLowerCase() === lower);
+  if (ci) return ci.value;
+  const pref = opts.filter((o) => o.value.toLowerCase().startsWith(`${lower} (`));
+  return pref.length === 1 ? pref[0].value : clean;
+}
+
 function SearchableDropdownField({
   label,
   options,
   value,
-  recentValues,
   placeholder,
   required,
+  multiSelect,
   onSelect,
 }: {
   label: string;
   options: Array<{ value: string; displayLabel: string }>;
   value: string;
-  recentValues: string[];
+  recentValues?: string[];
   placeholder: string;
   required?: boolean;
+  multiSelect?: boolean;
   onSelect: (val: string) => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -112,33 +146,49 @@ function SearchableDropdownField({
     return options.filter((o) => `${o.value} ${o.displayLabel}`.toLowerCase().includes(q));
   }, [options, search]);
 
-  const suggested = useMemo(() => {
-    const optSet = new Set(options.map((o) => o.value));
-    const recs = recentValues.filter((v) => optSet.has(v));
-    if (recs.length >= 4) return recs.slice(0, 6);
-    const extras = options.map((o) => o.value).filter((v) => !recs.includes(v));
-    return [...recs, ...extras].slice(0, 6);
-  }, [options, recentValues]);
+  const selectedList = useMemo(() => {
+    const clean = value.trim();
+    if (!clean) return [];
+    if (!multiSelect) return [clean];
+    if (options.some((o) => o.value === clean)) return [clean];
+    return splitMultiValuesMobile(clean);
+  }, [value, multiSelect, options]);
 
-  const activeObj = options.find((o) => o.value === value);
+  const selectedSet = useMemo(() => new Set(selectedList.map((s) => s.toLowerCase())), [selectedList]);
+
+  function handleOptionTap(optVal: string) {
+    if (!multiSelect) {
+      onSelect(optVal);
+      setSearch('');
+      setOpen(false);
+      return;
+    }
+    const lower = optVal.toLowerCase();
+    const exists = selectedList.some((x) => x.toLowerCase() === lower);
+    const next = exists ? selectedList.filter((x) => x.toLowerCase() !== lower) : [...selectedList, optVal];
+    onSelect(next.join(', '));
+  }
+
+  const activeObj = !multiSelect ? options.find((o) => o.value === value) : undefined;
 
   return (
     <View>
       <Text style={styles.label}>
         {label} {required ? '*' : '(Optional)'}
+        {multiSelect ? ' • Multiple allowed' : ''}
       </Text>
 
       <Pressable onPress={() => setOpen(true)} style={styles.dropdownTrigger}>
-        <Text style={[styles.dropdownText, !value && { color: T.muted }]} numberOfLines={1}>
+        <Text style={[styles.dropdownText, !value && { color: T.muted }]} numberOfLines={2}>
           {activeObj?.displayLabel || value || placeholder}
         </Text>
         <Ionicons name="chevron-down-outline" size={18} color={T.primary} />
       </Pressable>
 
-      {!required && value ? (
+      {value && (!required || multiSelect) ? (
         <View style={{ flexDirection: 'row', marginTop: 8 }}>
           <Pressable onPress={() => onSelect('')} style={styles.chip}>
-            <Text style={styles.chipText}>Clear Selection</Text>
+            <Text style={styles.chipText}>{multiSelect ? 'Clear All' : 'Clear Selection'}</Text>
           </Pressable>
         </View>
       ) : null}
@@ -148,9 +198,16 @@ function SearchableDropdownField({
           <Pressable style={styles.modalCard} onPress={(e) => e.stopPropagation()}>
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle}>Select {label}</Text>
-              <Pressable onPress={() => setOpen(false)} style={styles.smallBtn}>
-                <Text style={styles.smallBtnText}>Done</Text>
-              </Pressable>
+              <View style={{ flexDirection: 'row', gap: 8 }}>
+                {multiSelect && value ? (
+                  <Pressable onPress={() => onSelect('')} style={[styles.smallBtn, { backgroundColor: '#fff', borderWidth: 1, borderColor: T.border }]}>
+                    <Text style={[styles.smallBtnText, { color: T.deepGreen }]}>Clear</Text>
+                  </Pressable>
+                ) : null}
+                <Pressable onPress={() => setOpen(false)} style={styles.smallBtn}>
+                  <Text style={styles.smallBtnText}>Done</Text>
+                </Pressable>
+              </View>
             </View>
             <TextInput
               value={search}
@@ -165,20 +222,24 @@ function SearchableDropdownField({
               nestedScrollEnabled
               style={{ maxHeight: 360 }}
               renderItem={({ item }) => {
-                const selected = value === item.value;
+                const selected = selectedSet.has(item.value.toLowerCase());
                 return (
                   <Pressable
-                    onPress={() => {
-                      onSelect(item.value);
-                      setSearch('');
-                      setOpen(false);
-                    }}
+                    onPress={() => handleOptionTap(item.value)}
                     style={[styles.modalRow, selected && { backgroundColor: '#EAEFF6' }]}
                   >
                     <Text style={[styles.modalRowText, selected && { color: T.primary, fontWeight: '800' }]}>
                       {item.displayLabel || item.value}
                     </Text>
-                    {selected ? <Ionicons name="checkmark-circle" size={18} color={T.primary} /> : null}
+                    {multiSelect ? (
+                      <Ionicons
+                        name={selected ? 'checkbox' : 'square-outline'}
+                        size={20}
+                        color={selected ? T.primary : T.muted}
+                      />
+                    ) : selected ? (
+                      <Ionicons name="checkmark-circle" size={18} color={T.primary} />
+                    ) : null}
                   </Pressable>
                 );
               }}
@@ -446,10 +507,33 @@ export function NewExpenseScreen() {
   }, []);
 
   useEffect(() => {
+    const projOpts = listsByField['Project/Admin'] || [];
     if (boot.data?.user.defaultProject && !projectAdmin) {
-      setProjectAdmin(boot.data.user.defaultProject);
+      setProjectAdmin(resolveCanonicalMobileProject(boot.data.user.defaultProject, projOpts));
+    } else if (projectAdmin && projOpts.length) {
+      const canonical = resolveCanonicalMobileProject(projectAdmin, projOpts);
+      if (canonical !== projectAdmin) setProjectAdmin(canonical);
     }
-  }, [boot.data?.user.defaultProject, projectAdmin]);
+  }, [boot.data?.user.defaultProject, listsByField, projectAdmin]);
+
+  useEffect(() => {
+    if (step >= 10 && isOnline) {
+      void mobileApi.getConfigVersion().catch(() => undefined);
+    }
+  }, [step, isOnline]);
+
+  const [submitElapsedSec, setSubmitElapsedSec] = useState(0);
+  useEffect(() => {
+    if (!submitting) {
+      setSubmitElapsedSec(0);
+      return;
+    }
+    const start = Date.now();
+    const timer = setInterval(() => {
+      setSubmitElapsedSec(Math.max(1, Math.floor((Date.now() - start) / 1000)));
+    }, 500);
+    return () => clearInterval(timer);
+  }, [submitting]);
 
   useEffect(() => {
     loadFormDraft().then((saved) => {
@@ -711,7 +795,7 @@ export function NewExpenseScreen() {
         ...parsed.data,
         cciName,
         modeOfTransport,
-        projectAdmin,
+        projectAdmin: resolveCanonicalMobileProject(projectAdmin, listsByField['Project/Admin'] || []),
         comments,
       };
       const attachments = toAttachmentDrafts();
@@ -927,9 +1011,9 @@ export function NewExpenseScreen() {
               (o) => !/^(intercity|intracity)$/i.test(o.value.trim())
             )}
             value={expenseType}
-            recentValues={recentChoices.recentValues?.['Type of expense'] || []}
             placeholder="Tap to choose expense type…"
             required
+            multiSelect
             onSelect={setExpenseType}
           />
         ) : null}
@@ -939,9 +1023,9 @@ export function NewExpenseScreen() {
             label="Location"
             options={listsByField['Location'] || []}
             value={location}
-            recentValues={recentChoices.recentValues?.['Location'] || []}
             placeholder="Tap to choose location…"
             required
+            multiSelect
             onSelect={setLocation}
           />
         ) : null}
@@ -951,9 +1035,9 @@ export function NewExpenseScreen() {
             label="CCI Name"
             options={listsByField['CCI Name'] || []}
             value={cciName}
-            recentValues={recentChoices.recentValues?.['CCI Name'] || []}
             placeholder="Tap to search 40+ CCI / Home names…"
             required={Boolean(boot.data?.branding.requireCciForTravel)}
+            multiSelect
             onSelect={setCciName}
           />
         ) : null}
@@ -963,8 +1047,8 @@ export function NewExpenseScreen() {
             label="Mode of Transport"
             options={listsByField['Mode of transport'] || []}
             value={modeOfTransport}
-            recentValues={recentChoices.recentValues?.['Mode of transport'] || []}
             placeholder="Tap to choose transport mode…"
+            multiSelect
             onSelect={setModeOfTransport}
           />
         ) : null}
@@ -1135,15 +1219,22 @@ export function NewExpenseScreen() {
               </Text>
               {billFiles.length ? (
                 <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 6 }}>
-                  {billFiles.map((f) => (
-                    <View key={f.id} style={styles.reviewThumbBox}>
-                      {f.base64Content ? (
-                        <Image source={{ uri: `data:${f.mimeType};base64,${f.base64Content}` }} style={styles.reviewThumbImg} />
-                      ) : (
-                        <Ionicons name="document-text-outline" size={24} color={T.primary} />
-                      )}
-                    </View>
-                  ))}
+                  {billFiles.map((f) => {
+                    const thumbUri =
+                      f.localUri ||
+                      (f.base64Content && f.mimeType.startsWith('image/')
+                        ? `data:${f.mimeType};base64,${f.base64Content}`
+                        : undefined);
+                    return (
+                      <View key={f.id} style={styles.reviewThumbBox}>
+                        {thumbUri && f.mimeType.startsWith('image/') ? (
+                          <Image source={{ uri: thumbUri }} style={styles.reviewThumbImg} />
+                        ) : (
+                          <Ionicons name="document-text-outline" size={24} color={T.primary} />
+                        )}
+                      </View>
+                    );
+                  })}
                 </View>
               ) : null}
             </View>
@@ -1152,9 +1243,12 @@ export function NewExpenseScreen() {
               <View style={styles.revSection}>
                 <Text style={styles.revSectionTitle}>Payment Proof</Text>
                 <Text style={styles.revRow}>{gpayFile.filename}</Text>
-                {gpayFile.base64Content ? (
+                {gpayFile.localUri || gpayFile.base64Content ? (
                   <View style={[styles.reviewThumbBox, { marginTop: 6 }]}>
-                    <Image source={{ uri: `data:${gpayFile.mimeType};base64,${gpayFile.base64Content}` }} style={styles.reviewThumbImg} />
+                    <Image
+                      source={{ uri: gpayFile.localUri || `data:${gpayFile.mimeType};base64,${gpayFile.base64Content}` }}
+                      style={styles.reviewThumbImg}
+                    />
                   </View>
                 ) : null}
               </View>
@@ -1166,12 +1260,30 @@ export function NewExpenseScreen() {
                 {comments || 'None'}
                 {commentFile ? ` • Note file: ${commentFile.filename}` : ''}
               </Text>
-              {commentFile && commentFile.base64Content ? (
+              {commentFile && (commentFile.localUri || commentFile.base64Content) ? (
                 <View style={[styles.reviewThumbBox, { marginTop: 6 }]}>
-                  <Image source={{ uri: `data:${commentFile.mimeType};base64,${commentFile.base64Content}` }} style={styles.reviewThumbImg} />
+                  <Image
+                    source={{ uri: commentFile.localUri || `data:${commentFile.mimeType};base64,${commentFile.base64Content}` }}
+                    style={styles.reviewThumbImg}
+                  />
                 </View>
               ) : null}
             </View>
+
+            {submitting ? (
+              <View style={styles.revSection}>
+                <Text style={styles.revSectionTitle}>
+                  {submitPhase === 'UPLOADING'
+                    ? 'Uploading to Google Drive… (Est. 3–7s)'
+                    : submitPhase === 'SYNCING'
+                      ? 'Updating Google Sheet & verifying… (Est. 4–10s)'
+                      : 'Preparing & saving local backup…'}
+                </Text>
+                <Text style={[styles.revRow, { fontSize: 12, color: T.muted }]}>
+                  {submitElapsedSec}s elapsed • Est. 6–15s total
+                </Text>
+              </View>
+            ) : null}
           </View>
         ) : null}
 

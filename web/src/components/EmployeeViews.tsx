@@ -349,23 +349,63 @@ export function EmployeeDashboard({
   );
 }
 
+function splitMultiValuesUi(raw: string): string[] {
+  const parts: string[] = [];
+  let buf = '';
+  let depth = 0;
+  for (let i = 0; i < raw.length; i++) {
+    const ch = raw[i];
+    if (ch === '(') depth++;
+    else if (ch === ')' && depth > 0) depth--;
+    if (ch === ',' && depth === 0) {
+      const t = buf.trim();
+      if (t) parts.push(t);
+      buf = '';
+    } else {
+      buf += ch;
+    }
+  }
+  const last = buf.trim();
+  if (last) parts.push(last);
+  return parts;
+}
+
+function resolveCanonicalSingleValue(raw: string, options: WebDropdownOption[]): string {
+  const clean = raw.trim();
+  if (!clean) return '';
+  const exact = options.find((o) => o.value === clean);
+  if (exact) return exact.value;
+  const lower = clean.toLowerCase();
+  const ci = options.find((o) => o.value.toLowerCase() === lower);
+  if (ci) return ci.value;
+  const prefixMatches = options.filter((o) => o.value.toLowerCase().startsWith(`${lower} (`));
+  if (prefixMatches.length === 1) return prefixMatches[0].value;
+  return clean;
+}
+
+function isImageEntry(mimeType?: string, filename?: string): boolean {
+  if (String(mimeType || '').toLowerCase().startsWith('image/')) return true;
+  return /\.(jpe?g|png|webp|gif|bmp|heic|heif)$/i.test(String(filename || ''));
+}
+
 function SmartSelectField({
   label,
   fieldName,
   options,
   value,
-  recentValues,
   placeholder,
   required,
+  multiSelect,
   onSelect,
 }: {
   label: string;
   fieldName: string;
   options: WebDropdownOption[];
   value: string;
-  recentValues: string[];
+  recentValues?: string[];
   placeholder: string;
   required?: boolean;
+  multiSelect?: boolean;
   onSelect: (val: string) => void;
 }) {
   const [filter, setFilter] = useState('');
@@ -376,37 +416,48 @@ function SmartSelectField({
     return options.filter((o) => `${o.value} ${o.displayLabel || ''}`.toLowerCase().includes(q));
   }, [options, filter]);
 
-  const suggested = useMemo(() => {
-    const optValues = new Set(options.map((o) => o.value));
-    const recents = recentValues.filter((v) => optValues.has(v));
-    if (recents.length >= 4) return recents.slice(0, 6);
-    const extras = options.map((o) => o.value).filter((v) => !recents.includes(v));
-    return [...recents, ...extras].slice(0, 6);
-  }, [options, recentValues]);
+  const selectedList = useMemo(() => {
+    const clean = value.trim();
+    if (!clean) return [];
+    if (!multiSelect) return [clean];
+    if (options.some((o) => o.value === clean)) return [clean];
+    return splitMultiValuesUi(clean);
+  }, [value, multiSelect, options]);
+
+  const selectedSet = useMemo(() => new Set(selectedList.map((x) => x.toLowerCase())), [selectedList]);
+
+  function toggleValue(optVal: string) {
+    if (!multiSelect) {
+      onSelect(optVal);
+      setFilter('');
+      return;
+    }
+    const lower = optVal.toLowerCase();
+    const exists = selectedList.some((x) => x.toLowerCase() === lower);
+    const next = exists ? selectedList.filter((x) => x.toLowerCase() !== lower) : [...selectedList, optVal];
+    onSelect(next.join(', '));
+  }
 
   return (
     <div>
       <div className="field">
         <label>
-          {label} {required ? '*' : '(Optional)'}
+          {label} {required ? '*' : '(Optional)'}{' '}
+          {multiSelect ? <span style={{ fontWeight: 500, color: 'var(--muted)' }}>• Select one or more</span> : null}
         </label>
-        {suggested.length > 0 ? (
-          <div style={{ marginBottom: 10 }}>
-            <div style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--muted)', marginBottom: 6 }}>
-              Quick Suggestions
-            </div>
-            <div className="chip-wrap">
-              {suggested.map((optVal) => (
-                <button
-                  key={`sug-${optVal}`}
-                  type="button"
-                  className={`chip ${value === optVal ? 'active' : ''}`}
-                  onClick={() => onSelect(optVal)}
-                >
-                  {optVal}
-                </button>
-              ))}
-            </div>
+        {multiSelect && selectedList.length > 0 ? (
+          <div className="chip-wrap" style={{ marginBottom: 10 }}>
+            {selectedList.map((item) => (
+              <button
+                key={`sel-${item}`}
+                type="button"
+                className="chip active"
+                onClick={() => toggleValue(item)}
+                title="Tap to remove"
+              >
+                {item} ×
+              </button>
+            ))}
           </div>
         ) : null}
         {options.length >= 6 ? (
@@ -417,18 +468,18 @@ function SmartSelectField({
               style={{ paddingLeft: 34 }}
               value={filter}
               onChange={(e) => setFilter(e.target.value)}
-              placeholder={`Search ${options.length} ${label.toLowerCase()} options…`}
+              placeholder={placeholder || `Search ${options.length} ${label.toLowerCase()} options…`}
             />
           </div>
         ) : null}
-        <div className="picker-list" role="listbox" aria-label={fieldName}>
+        <div className="picker-list" role="listbox" aria-label={fieldName} aria-multiselectable={Boolean(multiSelect)}>
           {filtered.length === 0 ? (
             <div style={{ fontSize: 13, color: 'var(--muted)', padding: '10px 4px' }}>
               No options match "{filter.trim()}".
             </div>
           ) : (
             filtered.map((o) => {
-              const selected = value === o.value;
+              const selected = selectedSet.has(o.value.toLowerCase());
               return (
                 <button
                   key={o.id}
@@ -436,13 +487,28 @@ function SmartSelectField({
                   role="option"
                   aria-selected={selected}
                   className={`picker-option ${selected ? 'active' : ''}`}
-                  onClick={() => {
-                    onSelect(o.value);
-                    setFilter('');
-                  }}
+                  onClick={() => toggleValue(o.value)}
                 >
                   <span>{o.displayLabel || o.value}</span>
-                  {selected ? <Check size={16} color="var(--green)" /> : null}
+                  {multiSelect ? (
+                    <span
+                      style={{
+                        width: 20,
+                        height: 20,
+                        borderRadius: 6,
+                        border: `1.5px solid ${selected ? 'var(--green)' : 'var(--border)'}`,
+                        background: selected ? 'var(--green)' : '#ffffff',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        flexShrink: 0,
+                      }}
+                    >
+                      {selected ? <Check size={13} color="#ffffff" /> : null}
+                    </span>
+                  ) : selected ? (
+                    <Check size={16} color="var(--green)" />
+                  ) : null}
                 </button>
               );
             })
@@ -450,10 +516,10 @@ function SmartSelectField({
         </div>
       </div>
 
-      {!required && value ? (
+      {value && (!required || multiSelect) ? (
         <div style={{ marginTop: 6 }}>
           <button type="button" className="chip" onClick={() => onSelect('')}>
-            Clear Selection
+            {multiSelect ? 'Clear All' : 'Clear Selection'}
           </button>
         </div>
       ) : null}
@@ -521,6 +587,10 @@ export function NewExpenseView({
   const [infoMsg, setInfoMsg] = useState('');
   const [err, setErr] = useState('');
   const [draftSavedAt, setDraftSavedAt] = useState<string>('');
+  const [submitElapsedSec, setSubmitElapsedSec] = useState(0);
+  const [uploadDoneCount, setUploadDoneCount] = useState(0);
+  const [uploadTotalCount, setUploadTotalCount] = useState(0);
+  const [previewLightbox, setPreviewLightbox] = useState<{ src: string; name: string } | null>(null);
   const busy =
     submitPhase === 'VALIDATING' ||
     submitPhase === 'SAVING' ||
@@ -551,6 +621,36 @@ export function NewExpenseView({
       });
     return map;
   }, [lists]);
+
+  // Auto-resolve short project names (e.g. "CAP") to canonical active option ("CAP (...)")
+  useEffect(() => {
+    const projOpts = byField['Project/Admin'] || [];
+    if (!projOpts.length || !projectAdmin) return;
+    const resolved = resolveCanonicalSingleValue(projectAdmin, projOpts);
+    if (resolved !== projectAdmin) {
+      setProjectAdmin(resolved);
+    }
+  }, [byField, projectAdmin]);
+
+  // Warm up Vercel + Apps Script when user enters Step 10/11 so final Submit is fast
+  useEffect(() => {
+    if (step >= 10 && isOnline) {
+      void webApi.getConfigVersion().catch(() => undefined);
+    }
+  }, [step, isOnline]);
+
+  // Track live upload/sync duration so users always know progress & ETA
+  useEffect(() => {
+    if (!busy) {
+      setSubmitElapsedSec(0);
+      return;
+    }
+    const started = Date.now();
+    const timer = window.setInterval(() => {
+      setSubmitElapsedSec(Math.max(1, Math.floor((Date.now() - started) / 1000)));
+    }, 500);
+    return () => window.clearInterval(timer);
+  }, [busy]);
 
   useEffect(() => {
     try {
@@ -817,7 +917,7 @@ export function NewExpenseView({
       ...parsed.data,
       cciName,
       modeOfTransport,
-      projectAdmin,
+      projectAdmin: resolveCanonicalSingleValue(projectAdmin, byField['Project/Admin'] || []),
       comments,
     };
 
@@ -836,23 +936,34 @@ export function NewExpenseView({
     saveWebQueueItem(reqId, payload, 'UPLOADING', '');
     try {
       setSubmitPhase('UPLOADING');
+      const pendingUploadTotal =
+        bills.filter((b) => !(b.driveFileId && b.driveUrl)).length +
+        (gpay && !(gpay.driveFileId && gpay.driveUrl) ? 1 : 0) +
+        (commentPhoto && !(commentPhoto.driveFileId && commentPhoto.driveUrl) ? 1 : 0);
+      setUploadDoneCount(0);
+      setUploadTotalCount(pendingUploadTotal);
+      const trackUpload = async (entry: UploadFileEntry) => {
+        const uploaded = await uploadEntry(entry);
+        setUploadDoneCount((c) => c + 1);
+        return uploaded;
+      };
       const [uploadedBills, uploadedGpay, uploadedComment] = await Promise.all([
         Promise.all(
           bills.map((b) =>
             b.driveFileId && b.driveUrl
               ? Promise.resolve({ driveFileId: b.driveFileId, driveUrl: b.driveUrl })
-              : uploadEntry(b)
+              : trackUpload(b)
           )
         ),
         gpay
           ? gpay.driveFileId && gpay.driveUrl
             ? Promise.resolve({ driveFileId: gpay.driveFileId, driveUrl: gpay.driveUrl })
-            : uploadEntry(gpay)
+            : trackUpload(gpay)
           : Promise.resolve(null),
         commentPhoto
           ? commentPhoto.driveFileId && commentPhoto.driveUrl
             ? Promise.resolve({ driveFileId: commentPhoto.driveFileId, driveUrl: commentPhoto.driveUrl })
-            : uploadEntry(commentPhoto)
+            : trackUpload(commentPhoto)
           : Promise.resolve(null),
       ]);
       if (uploadedBills.length) {
@@ -997,9 +1108,9 @@ export function NewExpenseView({
             (o) => !/^(intercity|intracity)$/i.test(o.value.trim())
           )}
           value={expenseType}
-          recentValues={savedRecent.recentValues?.['Type of expense'] || []}
-          placeholder="Select Expense Type…"
+          placeholder="Search Expense Type…"
           required
+          multiSelect
           onSelect={setExpenseType}
         />
       ) : null}
@@ -1010,9 +1121,9 @@ export function NewExpenseView({
           fieldName="Location"
           options={byField['Location'] || []}
           value={location}
-          recentValues={savedRecent.recentValues?.['Location'] || []}
-          placeholder="Select Location…"
+          placeholder="Search Location…"
           required
+          multiSelect
           onSelect={setLocation}
         />
       ) : null}
@@ -1023,9 +1134,9 @@ export function NewExpenseView({
           fieldName="CCI Name"
           options={byField['CCI Name'] || []}
           value={cciName}
-          recentValues={savedRecent.recentValues?.['CCI Name'] || []}
-          placeholder="Select CCI / Home (Optional)…"
+          placeholder="Search CCI / Home (Optional)…"
           required={Boolean(branding.requireCciForTravel)}
+          multiSelect
           onSelect={setCciName}
         />
       ) : null}
@@ -1036,8 +1147,8 @@ export function NewExpenseView({
           fieldName="Mode of transport"
           options={byField['Mode of transport'] || []}
           value={modeOfTransport}
-          recentValues={savedRecent.recentValues?.['Mode of transport'] || []}
-          placeholder="Select Mode of Transport (Optional)…"
+          placeholder="Search Mode of Transport (Optional)…"
+          multiSelect
           onSelect={setModeOfTransport}
         />
       ) : null}
@@ -1048,7 +1159,6 @@ export function NewExpenseView({
           fieldName="Project/Admin"
           options={byField['Project/Admin'] || []}
           value={projectAdmin}
-          recentValues={savedRecent.recentValues?.['Project/Admin'] || []}
           placeholder="Select Project / Admin…"
           required={Boolean(branding.requireProjectAdmin)}
           onSelect={setProjectAdmin}
@@ -1215,26 +1325,53 @@ export function NewExpenseView({
                 <div>Receipts: <strong>{bills.length} file(s)</strong></div>
                 {bills.length ? (
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, margin: '8px 0 10px' }}>
-                    {bills.map((f) => (
-                      <div key={f.id} style={{ width: 64, height: 64, borderRadius: 8, overflow: 'hidden', border: '1px solid var(--border)', background: '#fff' }}>
-                        {f.mimeType.startsWith('image/') && f.base64Content ? (
-                          <img src={`data:${f.mimeType};base64,${f.base64Content}`} alt={f.filename} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-                        ) : (
-                          <div style={{ width: '100%', height: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', fontSize: 10, fontWeight: 700, color: 'var(--secondary)', padding: 4, textAlign: 'center' }}>
-                            <FileText size={18} />
-                            <span style={{ textOverflow: 'ellipsis', overflow: 'hidden', whiteSpace: 'nowrap', width: '100%' }}>{f.filename}</span>
-                          </div>
-                        )}
-                      </div>
-                    ))}
+                    {bills.map((f) => {
+                      const imgSrc =
+                        isImageEntry(f.mimeType, f.filename) && f.base64Content
+                          ? `data:${f.mimeType || 'image/jpeg'};base64,${f.base64Content}`
+                          : '';
+                      return (
+                        <button
+                          key={f.id}
+                          type="button"
+                          onClick={() => imgSrc && setPreviewLightbox({ src: imgSrc, name: f.filename })}
+                          title={f.filename}
+                          style={{ width: 72, height: 72, padding: 0, borderRadius: 10, overflow: 'hidden', border: '1px solid var(--border)', background: '#fff', cursor: imgSrc ? 'pointer' : 'default' }}
+                        >
+                          {imgSrc ? (
+                            <img src={imgSrc} alt={f.filename} style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
+                          ) : (
+                            <div style={{ width: '100%', height: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', fontSize: 10, fontWeight: 700, color: 'var(--secondary)', padding: 4, textAlign: 'center' }}>
+                              <FileText size={18} />
+                              <span style={{ textOverflow: 'ellipsis', overflow: 'hidden', whiteSpace: 'nowrap', width: '100%' }}>{f.filename}</span>
+                            </div>
+                          )}
+                        </button>
+                      );
+                    })}
                   </div>
                 ) : null}
 
                 {gpay ? (
                   <div style={{ margin: '8px 0 10px' }}>
                     <div>Payment Proof: <strong>{gpay.filename}</strong></div>
-                    {gpay.mimeType.startsWith('image/') && gpay.base64Content ? (
-                      <img src={`data:${gpay.mimeType};base64,${gpay.base64Content}`} alt={gpay.filename} style={{ width: 64, height: 64, borderRadius: 8, objectFit: 'cover', border: '1px solid var(--border)', marginTop: 4 }} />
+                    {isImageEntry(gpay.mimeType, gpay.filename) && gpay.base64Content ? (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setPreviewLightbox({
+                            src: `data:${gpay.mimeType || 'image/jpeg'};base64,${gpay.base64Content}`,
+                            name: gpay.filename,
+                          })
+                        }
+                        style={{ padding: 0, borderRadius: 10, overflow: 'hidden', border: '1px solid var(--border)', background: '#fff', marginTop: 4, cursor: 'pointer', display: 'inline-block' }}
+                      >
+                        <img
+                          src={`data:${gpay.mimeType || 'image/jpeg'};base64,${gpay.base64Content}`}
+                          alt={gpay.filename}
+                          style={{ width: 72, height: 72, objectFit: 'cover', display: 'block' }}
+                        />
+                      </button>
                     ) : null}
                   </div>
                 ) : null}
@@ -1243,8 +1380,23 @@ export function NewExpenseView({
                 {commentPhoto ? (
                   <div style={{ margin: '8px 0 4px' }}>
                     <div>Note Photo: <strong>{commentPhoto.filename}</strong></div>
-                    {commentPhoto.mimeType.startsWith('image/') && commentPhoto.base64Content ? (
-                      <img src={`data:${commentPhoto.mimeType};base64,${commentPhoto.base64Content}`} alt={commentPhoto.filename} style={{ width: 64, height: 64, borderRadius: 8, objectFit: 'cover', border: '1px solid var(--border)', marginTop: 4 }} />
+                    {isImageEntry(commentPhoto.mimeType, commentPhoto.filename) && commentPhoto.base64Content ? (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setPreviewLightbox({
+                            src: `data:${commentPhoto.mimeType || 'image/jpeg'};base64,${commentPhoto.base64Content}`,
+                            name: commentPhoto.filename,
+                          })
+                        }
+                        style={{ padding: 0, borderRadius: 10, overflow: 'hidden', border: '1px solid var(--border)', background: '#fff', marginTop: 4, cursor: 'pointer', display: 'inline-block' }}
+                      >
+                        <img
+                          src={`data:${commentPhoto.mimeType || 'image/jpeg'};base64,${commentPhoto.base64Content}`}
+                          alt={commentPhoto.filename}
+                          style={{ width: 72, height: 72, objectFit: 'cover', display: 'block' }}
+                        />
+                      </button>
                     ) : null}
                   </div>
                 ) : null}
@@ -1325,6 +1477,67 @@ export function NewExpenseView({
             <button type="button" className="btn btn-secondary" onClick={() => { resetWebForm(); onSubmitted(); }}>
               Keep Saved
             </button>
+          </div>
+        </div>
+      ) : null}
+
+      {busy ? (
+        <div className="card" style={{ marginTop: 12, background: 'var(--warm)', borderColor: 'var(--border)' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 13, fontWeight: 800, color: 'var(--deep-green)' }}>
+            <span>
+              {submitPhase === 'UPLOADING'
+                ? `Uploading to Google Drive (${uploadDoneCount}/${Math.max(1, uploadTotalCount)})…`
+                : submitPhase === 'SYNCING'
+                  ? 'Updating Google Sheet row & verifying links…'
+                  : 'Checking fields & saving local backup…'}
+            </span>
+            <span>{submitElapsedSec}s elapsed • Est. 6–15s total</span>
+          </div>
+          <div className="bar-track" style={{ marginTop: 8, height: 9 }}>
+            <div
+              className="bar-fill"
+              style={{
+                width: `${
+                  submitPhase === 'VALIDATING'
+                    ? 15
+                    : submitPhase === 'SAVING'
+                      ? 25
+                      : submitPhase === 'UPLOADING'
+                        ? Math.min(72, 35 + Math.round((uploadDoneCount / Math.max(1, uploadTotalCount)) * 35))
+                        : 88
+                }%`,
+                transition: 'width 0.35s ease',
+              }}
+            />
+          </div>
+          <div style={{ fontSize: 11.5, color: 'var(--muted)', marginTop: 6 }}>
+            Do not close this tab — files upload in parallel directly to your Drive folder, then sync cleanly to Google Sheets.
+          </div>
+        </div>
+      ) : null}
+
+      {previewLightbox ? (
+        <div
+          onClick={() => setPreviewLightbox(null)}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 120,
+            background: 'rgba(15, 23, 42, 0.78)',
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: 20,
+          }}
+        >
+          <img
+            src={previewLightbox.src}
+            alt={previewLightbox.name}
+            style={{ maxWidth: '92vw', maxHeight: '78vh', borderRadius: 12, boxShadow: '0 20px 50px rgba(0,0,0,0.45)' }}
+          />
+          <div style={{ color: '#fff', fontSize: 13, marginTop: 10, fontWeight: 700 }}>
+            {previewLightbox.name} (Tap anywhere to close)
           </div>
         </div>
       ) : null}

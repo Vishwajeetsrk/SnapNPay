@@ -73,7 +73,7 @@ export class AppsScriptBridgeRepository extends MemoryRepository {
     if (/SNP-AUTH-00[3456]|SNP-MAINT/i.test(cleanCode) || /SNP-AUTH-00[3456]|Administrator/i.test(message)) {
       return new AuthError(403, cleanCode || 'SNP-AUTH-005', message);
     }
-    if (/SNP-VALID|Validation|required|Unsupported|must be/i.test(cleanCode) || /is required|exceed|Unsupported/i.test(message)) {
+    if (/SNP-VALID|Validation|Invalid |required|Unsupported|must be/i.test(cleanCode) || /is required|exceed|Unsupported|Invalid /i.test(message)) {
       return new ValidationError(message);
     }
     return new BridgeError(502, cleanCode || 'SNP-BRIDGE-ERR', message);
