@@ -528,7 +528,7 @@ table.data-table th {
   left: -18vmax;
   top: -22vmax;
   border-radius: 50%;
-  background: radial-gradient(closest-side, rgba(52, 122, 61, 0.12), transparent);
+  background: radial-gradient(closest-side, rgba(72, 113, 183, 0.11), transparent);
   filter: blur(50px);
 }
 
@@ -539,7 +539,7 @@ table.data-table th {
   right: -18vmax;
   bottom: -24vmax;
   border-radius: 50%;
-  background: radial-gradient(closest-side, rgba(255, 138, 69, 0.10), transparent);
+  background: radial-gradient(closest-side, rgba(253, 191, 8, 0.08), transparent);
   filter: blur(55px);
 }
 
@@ -595,7 +595,7 @@ table.data-table th {
 }
 
 .cb-pill-item:hover {
-  background: rgba(52, 122, 61, 0.10);
+  background: rgba(72, 113, 183, 0.10);
 }
 
 .cb-pill-overlay {
@@ -672,12 +672,12 @@ table.data-table th {
   right: 0;
   margin-top: 8px;
   min-width: 200px;
-  background: rgba(255, 252, 248, 0.88);
+  background: rgba(244, 247, 250, 0.78);
   backdrop-filter: blur(28px) saturate(180%);
   -webkit-backdrop-filter: blur(28px) saturate(180%);
-  border: 1px solid var(--border);
+  border: 1px solid rgba(255, 255, 255, 0.92);
   border-radius: 16px;
-  box-shadow: 0 14px 36px rgba(23, 68, 34, 0.14), inset 0 1px 0 rgba(255,255,255,0.9);
+  box-shadow: 0 14px 36px rgba(33, 52, 84, 0.14), inset 0 1px 0 rgba(255,255,255,0.9);
   overflow: hidden;
   z-index: 100;
   animation: dropdownFadeIn 0.2s ease;
@@ -1059,12 +1059,12 @@ table.data-table th {
 }
 
 .picker-option:hover {
-  background: #f3faf4;
-  border-color: #a9d0ad;
+  background: #f4f7fa;
+  border-color: #7292ca;
 }
 
 .picker-option.active {
-  background: #eaf6ec;
+  background: #eaeef6;
   border-color: var(--green);
   color: var(--deep-green);
   font-weight: 800;

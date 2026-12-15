@@ -1210,11 +1210,44 @@ export function NewExpenseView({
               </div>
             </div>
             <div style={{ border: '1px solid var(--border)', borderRadius: 12, padding: 12, background: 'var(--warm)' }}>
-              <div style={{ fontSize: 11.5, fontWeight: 800, color: 'var(--secondary)', marginBottom: 4 }}>ATTACHMENTS & COMMENTS</div>
+              <div style={{ fontSize: 11.5, fontWeight: 800, color: 'var(--secondary)', marginBottom: 6 }}>ATTACHMENTS & COMMENTS</div>
               <div style={{ fontSize: 13.5, lineHeight: 1.7 }}>
                 <div>Receipts: <strong>{bills.length} file(s)</strong></div>
-                {gpay ? <div>Payment Proof: <strong>{gpay.filename}</strong></div> : null}
-                <div>Comments: <strong>{comments || 'None'}</strong>{commentPhoto ? ` • Photo: ${commentPhoto.filename}` : ''}</div>
+                {bills.length ? (
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, margin: '8px 0 10px' }}>
+                    {bills.map((f) => (
+                      <div key={f.id} style={{ width: 64, height: 64, borderRadius: 8, overflow: 'hidden', border: '1px solid var(--border)', background: '#fff' }}>
+                        {f.mimeType.startsWith('image/') && f.base64Content ? (
+                          <img src={`data:${f.mimeType};base64,${f.base64Content}`} alt={f.filename} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                        ) : (
+                          <div style={{ width: '100%', height: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', fontSize: 10, fontWeight: 700, color: 'var(--secondary)', padding: 4, textAlign: 'center' }}>
+                            <FileText size={18} />
+                            <span style={{ textOverflow: 'ellipsis', overflow: 'hidden', whiteSpace: 'nowrap', width: '100%' }}>{f.filename}</span>
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                ) : null}
+
+                {gpay ? (
+                  <div style={{ margin: '8px 0 10px' }}>
+                    <div>Payment Proof: <strong>{gpay.filename}</strong></div>
+                    {gpay.mimeType.startsWith('image/') && gpay.base64Content ? (
+                      <img src={`data:${gpay.mimeType};base64,${gpay.base64Content}`} alt={gpay.filename} style={{ width: 64, height: 64, borderRadius: 8, objectFit: 'cover', border: '1px solid var(--border)', marginTop: 4 }} />
+                    ) : null}
+                  </div>
+                ) : null}
+
+                <div style={{ marginTop: 6 }}>Comments: <strong>{comments || 'None'}</strong></div>
+                {commentPhoto ? (
+                  <div style={{ margin: '8px 0 4px' }}>
+                    <div>Note Photo: <strong>{commentPhoto.filename}</strong></div>
+                    {commentPhoto.mimeType.startsWith('image/') && commentPhoto.base64Content ? (
+                      <img src={`data:${commentPhoto.mimeType};base64,${commentPhoto.base64Content}`} alt={commentPhoto.filename} style={{ width: 64, height: 64, borderRadius: 8, objectFit: 'cover', border: '1px solid var(--border)', marginTop: 4 }} />
+                    ) : null}
+                  </div>
+                ) : null}
               </div>
             </div>
           </div>

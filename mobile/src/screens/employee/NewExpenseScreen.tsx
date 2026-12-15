@@ -173,7 +173,7 @@ function SearchableDropdownField({
                       setSearch('');
                       setOpen(false);
                     }}
-                    style={[styles.modalRow, selected && { backgroundColor: '#EDF7ED' }]}
+                    style={[styles.modalRow, selected && { backgroundColor: '#EAEFF6' }]}
                   >
                     <Text style={[styles.modalRowText, selected && { color: T.primary, fontWeight: '800' }]}>
                       {item.displayLabel || item.value}
@@ -1133,12 +1133,30 @@ export function NewExpenseScreen() {
                   ? `${billFiles.length} receipt file(s) attached`
                   : 'No receipt attached'}
               </Text>
+              {billFiles.length ? (
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 6 }}>
+                  {billFiles.map((f) => (
+                    <View key={f.id} style={styles.reviewThumbBox}>
+                      {f.base64Content ? (
+                        <Image source={{ uri: `data:${f.mimeType};base64,${f.base64Content}` }} style={styles.reviewThumbImg} />
+                      ) : (
+                        <Ionicons name="document-text-outline" size={24} color={T.primary} />
+                      )}
+                    </View>
+                  ))}
+                </View>
+              ) : null}
             </View>
 
             {gpayFile ? (
               <View style={styles.revSection}>
                 <Text style={styles.revSectionTitle}>Payment Proof</Text>
                 <Text style={styles.revRow}>{gpayFile.filename}</Text>
+                {gpayFile.base64Content ? (
+                  <View style={[styles.reviewThumbBox, { marginTop: 6 }]}>
+                    <Image source={{ uri: `data:${gpayFile.mimeType};base64,${gpayFile.base64Content}` }} style={styles.reviewThumbImg} />
+                  </View>
+                ) : null}
               </View>
             ) : null}
 
@@ -1148,6 +1166,11 @@ export function NewExpenseScreen() {
                 {comments || 'None'}
                 {commentFile ? ` • Note file: ${commentFile.filename}` : ''}
               </Text>
+              {commentFile && commentFile.base64Content ? (
+                <View style={[styles.reviewThumbBox, { marginTop: 6 }]}>
+                  <Image source={{ uri: `data:${commentFile.mimeType};base64,${commentFile.base64Content}` }} style={styles.reviewThumbImg} />
+                </View>
+              ) : null}
             </View>
           </View>
         ) : null}
@@ -1362,6 +1385,22 @@ const styles = StyleSheet.create({
   label: { fontSize: 13.5, fontWeight: '700', color: T.secondary, marginBottom: 8 },
   suggestHeading: { fontSize: 12, fontWeight: '700', color: T.muted, marginBottom: 6 },
   muted: { fontSize: 13, color: T.muted },
+  reviewThumbBox: {
+    width: 60,
+    height: 60,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: T.border,
+    overflow: 'hidden',
+    backgroundColor: '#fff',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  reviewThumbImg: {
+    width: '100%',
+    height: '100%',
+    resizeMode: 'cover',
+  },
   calendarCard: {
     backgroundColor: '#fff',
     borderRadius: 20,

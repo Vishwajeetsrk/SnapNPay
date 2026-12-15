@@ -41,14 +41,12 @@ export function App() {
 
   useEffect(() => {
     const root = document.documentElement;
-    root.style.setProperty('--green', '#347A3D');
-    root.style.setProperty('--dark-green', '#245F30');
-    root.style.setProperty('--deep-green', '#174422');
-    root.style.setProperty('--primary', '#347A3D');
-    root.style.setProperty('--secondary', '#426448');
-    root.style.setProperty('--border', '#DDE8DC');
-    root.style.setProperty('--orange', '#FF8A45');
-    root.style.setProperty('--warm', '#FFFCF8');
+    root.style.setProperty('--green', '#142847');
+    root.style.setProperty('--primary', '#fdbf08');
+    root.style.setProperty('--secondary', '#1c3150');
+    root.style.setProperty('--dark-green', '#1c3150');
+    root.style.setProperty('--deep-green', '#142847');
+    root.style.setProperty('--border', '#cdd8e9');
   }, [branding]);
 
   const loadBootstrap = useCallback(async () => {
