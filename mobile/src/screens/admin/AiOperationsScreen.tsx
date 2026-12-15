@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import {
   Alert,
+  Linking,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -14,8 +15,10 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   mobileAiOpsApi,
   type MobileAiMode,
+  type MobileAiModelOption,
   type MobileAiProviderId,
 } from '../../api/aiOpsClient';
+import { AiProviderBrandSvg } from '../../components/BrandMark';
 import { Card, PrimaryButton, StatusBadge } from '../../components/UiComponents';
 import { DEFAULT_MOBILE_THEME as T } from '../../constants/theme';
 
@@ -27,10 +30,27 @@ export function AiOperationsScreen() {
   const [tab, setTab] = useState<TabId>('AGENT');
   const [prompt, setPrompt] = useState('');
   const [mode, setMode] = useState<MobileAiMode>('DIAGNOSE');
+  const [selectedProvider, setSelectedProvider] = useState<MobileAiProviderId | ''>('');
+  const [selectedModel, setSelectedModel] = useState('');
   const [runningId, setRunningId] = useState<string | null>(null);
   const [reply, setReply] = useState<Awaited<ReturnType<typeof mobileAiOpsApi.queryAgent>>['result'] | null>(null);
   const [keyDrafts, setKeyDrafts] = useState<Partial<Record<MobileAiProviderId, string>>>({});
+  const [modelDrafts, setModelDrafts] = useState<Partial<Record<MobileAiProviderId, string>>>({});
+  const [liveCatalog, setLiveCatalog] = useState<Partial<Record<MobileAiProviderId, MobileAiModelOption[]>>>({});
   const [busyKey, setBusyKey] = useState('');
+
+  async function refreshModels(pid: MobileAiProviderId) {
+    setBusyKey(`models_${pid}`);
+    try {
+      const res = await mobileAiOpsApi.listProviderModels(pid);
+      setLiveCatalog((prev) => ({ ...prev, [pid]: res.models }));
+      if (res.note) Alert.alert(`${pid} Models`, res.note);
+    } catch (err) {
+      Alert.alert(`${pid} Models`, err instanceof Error ? err.message : 'Unable to fetch models');
+    } finally {
+      setBusyKey('');
+    }
+  }
 
   async function runQuery(custom?: string) {
     const text = (custom ?? prompt).trim();
@@ -38,7 +58,13 @@ export function AiOperationsScreen() {
     const reqId = `AGT-${Date.now()}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
     setRunningId(reqId);
     try {
-      const res = await mobileAiOpsApi.queryAgent({ prompt: text, mode, agentRequestId: reqId });
+      const res = await mobileAiOpsApi.queryAgent({
+        prompt: text,
+        mode,
+        provider: selectedProvider || undefined,
+        model: selectedModel.trim() || undefined,
+        agentRequestId: reqId,
+      });
       setReply(res.result);
       void qc.invalidateQueries({ queryKey: ['aiOpsOverview'] });
     } catch (err) {
@@ -114,6 +140,64 @@ export function AiOperationsScreen() {
                 </Pressable>
               ))}
             </View>
+            <Text style={[styles.meta, { marginTop: 8, marginBottom: 4 }]}>
+              Provider (Default: {ov?.budget?.preferredProvider || 'CLAUDE'}):
+            </Text>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 6 }}>
+              <View style={{ flexDirection: 'row', gap: 6 }}>
+                <Pressable
+                  onPress={() => {
+                    setSelectedProvider('');
+                    setSelectedModel('');
+                  }}
+                  style={[styles.pill, selectedProvider === '' && styles.pillActive]}
+                >
+                  <Text style={[styles.pillText, selectedProvider === '' && { color: '#fff' }]}>Default</Text>
+                </Pressable>
+                {(['CLAUDE', 'GEMINI', 'OPENAI', 'OPENROUTER'] as MobileAiProviderId[]).map((pid) => (
+                  <Pressable
+                    key={pid}
+                    onPress={() => {
+                      setSelectedProvider(pid);
+                      setSelectedModel('');
+                    }}
+                    style={[styles.pill, selectedProvider === pid && styles.pillActive]}
+                  >
+                    <Text style={[styles.pillText, selectedProvider === pid && { color: '#fff' }]}>{pid}</Text>
+                  </Pressable>
+                ))}
+              </View>
+            </ScrollView>
+            {(() => {
+              const activeP = (selectedProvider || ov?.budget?.preferredProvider || 'CLAUDE') as MobileAiProviderId;
+              const models = liveCatalog[activeP] || ov?.modelCatalog?.[activeP] || [];
+              if (!models.length) return null;
+              return (
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 8 }}>
+                  <View style={{ flexDirection: 'row', gap: 6 }}>
+                    <Pressable
+                      onPress={() => setSelectedModel('')}
+                      style={[styles.pill, selectedModel === '' && styles.pillActive]}
+                    >
+                      <Text style={[styles.pillText, selectedModel === '' && { color: '#fff' }]}>
+                        Auto ({ov?.providers?.[activeP]?.model || 'Saved'})
+                      </Text>
+                    </Pressable>
+                    {models.slice(0, 12).map((mod) => (
+                      <Pressable
+                        key={mod.id}
+                        onPress={() => setSelectedModel(mod.id)}
+                        style={[styles.pill, selectedModel === mod.id && styles.pillActive]}
+                      >
+                        <Text style={[styles.pillText, selectedModel === mod.id && { color: '#fff' }]}>
+                          {mod.id}
+                        </Text>
+                      </Pressable>
+                    ))}
+                  </View>
+                </ScrollView>
+              );
+            })()}
             <TextInput
               value={prompt}
               onChangeText={setPrompt}
@@ -131,6 +215,18 @@ export function AiOperationsScreen() {
               {runningId ? (
                 <PrimaryButton label="STOP AGENT" iconName="stop-circle-outline" variant="danger" onPress={() => void stopActiveRun()} />
               ) : null}
+              <PrimaryButton
+                label="Calculate Total Sums & Sheet Preview"
+                iconName="calculator-outline"
+                variant="secondary"
+                onPress={() => void runQuery('Calculate total expenses & breakdown across Excel sheet')}
+              />
+              <PrimaryButton
+                label="AI Check Pending Receipts"
+                iconName="sparkles-outline"
+                variant="secondary"
+                onPress={() => void runQuery('Run AI Vision OCR check on pending receipts')}
+              />
               <PrimaryButton
                 label="Check Workbook & Formulas"
                 iconName="grid-outline"
@@ -156,6 +252,49 @@ export function AiOperationsScreen() {
               <Text style={[styles.meta, { marginTop: 6 }]}>
                 Engine: {reply.providerUsed} ({reply.modelUsed})
               </Text>
+              {reply.links && reply.links.length > 0 ? (
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 10 }}>
+                  {reply.links.map((lnk, idx) => (
+                    <Pressable
+                      key={`${lnk.url}_${idx}`}
+                      onPress={() => Linking.openURL(lnk.url)}
+                      style={{ paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8, backgroundColor: T.warmSurface, borderWidth: 1, borderColor: T.border }}
+                    >
+                      <Text style={{ color: T.primary, fontWeight: '700', fontSize: 12 }}>{lnk.label}</Text>
+                    </Pressable>
+                  ))}
+                </View>
+              ) : null}
+              {reply.previewTable && reply.previewTable.rows.length > 0 ? (
+                <View style={{ marginTop: 10, padding: 10, borderRadius: 10, backgroundColor: T.warmSurface, borderWidth: 1, borderColor: T.border }}>
+                  <Text style={{ fontWeight: '800', color: T.text, fontSize: 12.5, marginBottom: 6 }}>
+                    {reply.previewTable.title}
+                  </Text>
+                  <ScrollView horizontal showsHorizontalScrollIndicator>
+                    <View>
+                      <View style={{ flexDirection: 'row', borderBottomWidth: 1, borderColor: T.border, paddingBottom: 4 }}>
+                        {reply.previewTable.columns.map((col) => (
+                          <Text key={col} style={{ width: 96, fontWeight: '800', fontSize: 11.5, color: T.secondary }}>{col}</Text>
+                        ))}
+                      </View>
+                      {reply.previewTable.rows.slice(0, 10).map((row, idx) => (
+                        <View key={idx} style={{ flexDirection: 'row', paddingVertical: 4, borderBottomWidth: 0.5, borderColor: T.border }}>
+                          {row.map((cell, cIdx) => (
+                            <Text key={cIdx} numberOfLines={1} style={{ width: 96, fontSize: 11.5, color: T.text }}>
+                              {String(cell)}
+                            </Text>
+                          ))}
+                        </View>
+                      ))}
+                    </View>
+                  </ScrollView>
+                  {reply.previewTable.footer ? (
+                    <Text style={{ fontWeight: '700', fontSize: 11.5, color: T.primary, marginTop: 6 }}>
+                      {reply.previewTable.footer}
+                    </Text>
+                  ) : null}
+                </View>
+              ) : null}
               {reply.proposedApprovals.map((apr) => (
                 <View key={apr.approvalId} style={styles.aprBox}>
                   <Text style={styles.aprTitle}>{apr.title}</Text>
@@ -243,9 +382,22 @@ export function AiOperationsScreen() {
         <View>
           {(['CLAUDE', 'GEMINI', 'OPENAI', 'OPENROUTER'] as MobileAiProviderId[]).map((pid) => {
             const p = ov?.providers?.[pid];
+            const models = liveCatalog[pid] || ov?.modelCatalog?.[pid] || [];
+            const currentModel = modelDrafts[pid] ?? p?.model ?? '';
+            const isDefault = ov?.budget?.preferredProvider === pid;
             return (
-              <Card key={pid} title={`${pid} • ${p?.status || 'LOADING'}`}>
-                <Text style={styles.meta}>Key: {p?.maskedKey || 'Not set'} • Model: {p?.model || ''}</Text>
+              <Card key={pid}>
+                <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                    <AiProviderBrandSvg provider={pid} size={28} />
+                    <View>
+                      <Text style={{ fontWeight: '800', fontSize: 15, color: T.text }}>{pid}</Text>
+                      <Text style={styles.meta}>{isDefault ? '★ Default Agent Provider' : p?.status || 'LOADING'}</Text>
+                    </View>
+                  </View>
+                  <StatusBadge status={p?.status || 'NOT_CONFIGURED'} />
+                </View>
+                <Text style={styles.meta}>Key: {p?.maskedKey || 'Not set'} • Active Model: {p?.model || ''}</Text>
                 <TextInput
                   value={keyDrafts[pid] || ''}
                   onChangeText={(v) => setKeyDrafts((prev) => ({ ...prev, [pid]: v }))}
@@ -253,20 +405,55 @@ export function AiOperationsScreen() {
                   secureTextEntry
                   style={[styles.input, { marginTop: 10 }]}
                 />
-                <View style={{ flexDirection: 'row', gap: 8, marginTop: 10 }}>
-                  <View style={{ flex: 1 }}>
+                <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 10 }}>
+                  <Text style={styles.meta}>Select or Type Any Model ({models.length} listed)</Text>
+                  <Pressable onPress={() => void refreshModels(pid)}>
+                    <Text style={{ color: T.primary, fontWeight: '800', fontSize: 12 }}>
+                      {busyKey === `models_${pid}` ? 'Fetching…' : 'Load Live Models'}
+                    </Text>
+                  </Pressable>
+                </View>
+                {models.length > 0 ? (
+                  <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginTop: 6 }}>
+                    <View style={{ flexDirection: 'row', gap: 6 }}>
+                      {models.slice(0, 15).map((m) => (
+                        <Pressable
+                          key={m.id}
+                          onPress={() => setModelDrafts((prev) => ({ ...prev, [pid]: m.id }))}
+                          style={[styles.pill, currentModel === m.id && styles.pillActive]}
+                        >
+                          <Text style={[styles.pillText, currentModel === m.id && { color: '#fff' }]}>{m.id}</Text>
+                        </Pressable>
+                      ))}
+                    </View>
+                  </ScrollView>
+                ) : null}
+                <TextInput
+                  value={currentModel}
+                  onChangeText={(v) => setModelDrafts((prev) => ({ ...prev, [pid]: v }))}
+                  placeholder={`Model ID for ${pid}`}
+                  style={[styles.input, { marginTop: 8 }]}
+                />
+                <View style={{ flexDirection: 'row', gap: 8, marginTop: 10, flexWrap: 'wrap' }}>
+                  <View style={{ flex: 1, minWidth: 110 }}>
                     <PrimaryButton
-                      label="Save Key"
+                      label="Save Key / Model"
                       onPress={async () => {
-                        if (!keyDrafts[pid]?.trim()) return;
-                        await mobileAiOpsApi.saveProvider(pid, { apiKey: keyDrafts[pid], enabled: true });
+                        const keyVal = keyDrafts[pid]?.trim();
+                        const modVal = currentModel.trim();
+                        if (!keyVal && !modVal) return;
+                        await mobileAiOpsApi.saveProvider(pid, {
+                          ...(keyVal ? { apiKey: keyVal } : {}),
+                          ...(modVal ? { model: modVal } : {}),
+                          enabled: true,
+                        });
                         setKeyDrafts((prev) => ({ ...prev, [pid]: '' }));
                         void qc.invalidateQueries({ queryKey: ['aiOpsOverview'] });
-                        Alert.alert('Saved ✓', `${pid} key encrypted server-side.`);
+                        Alert.alert('Saved ✓', `${pid} key/model synced across Web & Mobile.`);
                       }}
                     />
                   </View>
-                  <View style={{ flex: 1 }}>
+                  <View style={{ flex: 1, minWidth: 90 }}>
                     <PrimaryButton
                       label="Test"
                       variant="secondary"
@@ -277,6 +464,19 @@ export function AiOperationsScreen() {
                       }}
                     />
                   </View>
+                  {!isDefault ? (
+                    <View style={{ flex: 1, minWidth: 100 }}>
+                      <PrimaryButton
+                        label="Set Default"
+                        variant="secondary"
+                        onPress={async () => {
+                          await mobileAiOpsApi.updateBudget({ preferredProvider: pid });
+                          void qc.invalidateQueries({ queryKey: ['aiOpsOverview'] });
+                          Alert.alert('Updated ✓', `${pid} set as default across Web & App.`);
+                        }}
+                      />
+                    </View>
+                  ) : null}
                 </View>
               </Card>
             );

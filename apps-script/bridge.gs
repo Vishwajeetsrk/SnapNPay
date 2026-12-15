@@ -77,7 +77,9 @@ const BRIDGE_ALLOWED_ACTIONS_ = {
   aiTraceReimbursement: true,
   aiAdminCellPatch: true,
   aiOpsStateGet: true,
-  aiOpsStatePut: true
+  aiOpsStatePut: true,
+  aiReadBillForOcr: true,
+  aiApplyOcrCheck: true
 };
 
 function formatBridgeIsoDate_(value, tz) {
@@ -814,6 +816,16 @@ function doPost(e) {
       return bridgeJsonResponse_({ ok: true, data: bridgeAiOpsStatePut_(payload || {}) });
     }
 
+    if (action === 'aiReadBillForOcr') {
+      requireBridgeAdmin_(actor, runtime);
+      return bridgeJsonResponse_({ ok: true, data: bridgeAiReadBillForOcr_(actor, payload || {}, runtime, ss) });
+    }
+
+    if (action === 'aiApplyOcrCheck') {
+      requireBridgeAdmin_(actor, runtime);
+      return bridgeJsonResponse_({ ok: true, data: bridgeAiApplyOcrCheck_(actor, payload || {}, runtime, ss) });
+    }
+
     return bridgeJsonResponse_({ ok: false, errorCode: 'SNP-BRIDGE-ACTION', error: 'Unsupported bridge action: ' + action });
   } catch (err) {
     const msg = err && err.message ? String(err.message) : String(err);
@@ -1502,6 +1514,139 @@ function bridgeAiTraceReimbursement_(payload, runtime, ss) {
     notes: notes,
     auditEvents: auditRes.items || []
   };
+}
+
+function bridgeBuildRecordSheetUrl_(ss, sheetName, targetRow) {
+  try {
+    const base = ss ? ss.getUrl() : '';
+    if (!base) return '';
+    const sheet = sheetName ? findSheetByNameCompat_(ss, sheetName) : null;
+    if (!sheet) return base;
+    const gid = sheet.getSheetId();
+    const rowNum = Number(targetRow || 0);
+    return base + '#gid=' + gid + (rowNum >= 1 ? '&range=A' + rowNum : '');
+  } catch (e) {
+    return ss ? ss.getUrl() : '';
+  }
+}
+
+function bridgeAiReadBillForOcr_(actor, payload, runtime, ss) {
+  const reimbursementId = String((payload && payload.reimbursementId) || '').trim();
+  if (!reimbursementId) throw new Error('reimbursementId is required.');
+  const rec = findRegistryById_(reimbursementId, ss);
+  if (!rec) throw new Error('Reimbursement ID not found: ' + reimbursementId);
+
+  const billIds = String(rec.driveFileId || '').split(/[\s\n,]+/).map(function(s) { return s.trim(); }).filter(Boolean);
+  const billUrls = String(rec.driveUrl || '').split(/[\s\n,]+/).map(function(s) { return s.trim(); }).filter(Boolean);
+  const files = [];
+  const warnings = [];
+  let totalEncodedBytes = 0;
+
+  for (let i = 0; i < billIds.length && i < 3; i++) {
+    const fileId = billIds[i];
+    try {
+      const file = DriveApp.getFileById(fileId);
+      const blob = file.getBlob();
+      const rawBytes = blob.getBytes();
+      const sizeBytes = rawBytes ? rawBytes.length : 0;
+      if (!sizeBytes || sizeBytes > 4500000) {
+        warnings.push('Skipped ' + file.getName() + ' (size ' + sizeBytes + ' bytes exceeds 4.5MB OCR inline limit).');
+        continue;
+      }
+      if (totalEncodedBytes + sizeBytes > 6500000) {
+        warnings.push('Skipped additional file ' + file.getName() + ' to stay under payload limit.');
+        continue;
+      }
+      totalEncodedBytes += sizeBytes;
+      files.push({
+        fileId: fileId,
+        name: file.getName(),
+        mimeType: String(blob.getContentType() || 'image/jpeg'),
+        sizeBytes: sizeBytes,
+        base64: Utilities.base64Encode(rawBytes),
+        driveUrl: file.getUrl()
+      });
+    } catch (err) {
+      warnings.push('Unable to read Drive file ' + fileId + ': ' + (err && err.message ? err.message : String(err)));
+    }
+  }
+
+  return {
+    reimbursementId: rec.reimbursementId,
+    enteredAmount: Number(rec.enteredAmount || 0),
+    currency: (runtime && runtime.organization && runtime.organization.currency) || 'INR',
+    currencySymbol: (runtime && runtime.organization && runtime.organization.currency_symbol) || '₹',
+    employeeName: rec.name || rec.userId || '',
+    employeeEmail: rec.email || '',
+    expenseType: rec.expenseType || '',
+    expenseDate: rec.expenseDate || '',
+    sheetName: rec.sheetName || '',
+    targetRow: rec.targetRow ? Number(rec.targetRow) : null,
+    sheetUrl: bridgeBuildRecordSheetUrl_(ss, rec.sheetName, rec.targetRow),
+    driveUrl: billUrls[0] || (files[0] && files[0].driveUrl) || '',
+    billUrls: billUrls,
+    files: files,
+    warnings: warnings
+  };
+}
+
+function bridgeAiApplyOcrCheck_(actor, payload, runtime, ss) {
+  const reimbursementId = String((payload && payload.reimbursementId) || '').trim();
+  if (!reimbursementId) throw new Error('reimbursementId is required.');
+
+  return withScriptLock_(function() {
+    const rec = findRegistryById_(reimbursementId, ss);
+    if (!rec) throw new Error('Reimbursement ID not found: ' + reimbursementId);
+
+    const hasBillAmt = payload.billAmount !== null &&
+      payload.billAmount !== undefined &&
+      payload.billAmount !== '' &&
+      Number.isFinite(Number(payload.billAmount));
+    const parsedAmt = hasBillAmt ? Math.round(Number(payload.billAmount) * 100) / 100 : null;
+    const enteredAmt = Math.round(Number(rec.enteredAmount || 0) * 100) / 100;
+    const diff = parsedAmt === null ? null : Math.round((enteredAmt - parsedAmt) * 100) / 100;
+    const tol = (runtime && runtime.app && Number(runtime.app.ocrToleranceInr)) || 0.01;
+    const rawStatus = String(payload.amountCheck || (diff === null ? 'UNREADABLE' : (Math.abs(diff) <= tol ? 'MATCH' : 'MISMATCH'))).toUpperCase();
+    const provider = String(payload.provider || 'AI_VISION_BACKEND').slice(0, 120);
+    const confidence = Number.isFinite(Number(payload.confidence)) ? Math.max(0, Math.min(1, Number(payload.confidence))) : 0;
+
+    updateRegistryById_(reimbursementId, {
+      OCRAmount: parsedAmt === null ? '' : parsedAmt,
+      Difference: diff === null ? '' : diff,
+      AmountCheck: rawStatus,
+      OCRProvider: provider,
+      OCRConfidence: confidence
+    }, ss);
+
+    appendAudit_(
+      reimbursementId,
+      (actor && actor.email) || 'admin',
+      'ADMIN_AI_CHECK',
+      rec.amountCheck || 'PENDING',
+      rawStatus,
+      String(payload.detail || ('Bill=' + (parsedAmt === null ? 'UNREADABLE' : parsedAmt) + ', Entered=' + enteredAmt + ', Provider=' + provider)).slice(0, 400),
+      ss
+    );
+
+    const billUrls = String(rec.driveUrl || '').split(/[\s\n,]+/).map(function(s) { return s.trim(); }).filter(Boolean);
+    return {
+      ok: true,
+      reimbursementId: reimbursementId,
+      enteredAmount: enteredAmt,
+      billAmount: parsedAmt,
+      ocrAmount: parsedAmt,
+      difference: diff,
+      amountCheck: rawStatus,
+      provider: provider,
+      confidence: confidence,
+      merchant: String(payload.merchant || ''),
+      notes: String(payload.notes || ''),
+      sheetName: rec.sheetName || '',
+      targetRow: rec.targetRow ? Number(rec.targetRow) : null,
+      sheetUrl: bridgeBuildRecordSheetUrl_(ss, rec.sheetName, rec.targetRow),
+      driveUrl: billUrls[0] || ''
+    };
+  });
 }
 
 function bridgeAiAdminCellPatch_(actor, payload, runtime, ss) {

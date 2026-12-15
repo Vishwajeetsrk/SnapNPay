@@ -2885,7 +2885,7 @@ function runAiCheckForRecord_(auth, reimbursementId) {
     const rec = findRegistryById_(reimbursementId, ss);
     if (!rec) throw new Error('Reimbursement ID not found.');
 
-    const billIds = String(rec.driveFileId || '').split(',').map(function(s) { return s.trim(); }).filter(Boolean);
+    const billIds = String(rec.driveFileId || '').split(/[\s\n,]+/).map(function(s) { return s.trim(); }).filter(Boolean);
     const billUrls = String(rec.driveUrl || '').split('\n').filter(Boolean);
     if (!billIds.length) {
       throw new Error('No uploaded Drive bill file ID is linked to ' + reimbursementId + '.');

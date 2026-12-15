@@ -75,6 +75,8 @@ export interface MobileExpenseRecord {
   expenseDetails: string;
   projectAdmin: string;
   enteredAmount: number;
+  ocrAmount?: number | null;
+  difference?: number | null;
   amountCheck: string;
   status: string;
   comments: string;

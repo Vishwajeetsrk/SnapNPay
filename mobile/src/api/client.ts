@@ -309,11 +309,23 @@ export const mobileApi = {
       totalPages: number;
     }>(`/api/admin/audit?${qs}`);
   },
-  adminRunAiCheck: (reimbursementId: string) =>
+  adminRunAiCheck: (reimbursementId: string, opts: { provider?: string; model?: string } = {}) =>
     apiRequest<{ result: Record<string, unknown> }>(
       `/api/admin/records/${encodeURIComponent(reimbursementId)}/ai-check`,
-      { method: 'POST', body: JSON.stringify({}) }
+      { method: 'POST', body: JSON.stringify(opts) }
     ),
+  adminRunAiCheckPending: (opts: { limit?: number; provider?: string; model?: string } = {}) =>
+    apiRequest<{
+      ok: boolean;
+      checkedCount: number;
+      matchedCount: number;
+      mismatchedCount: number;
+      failedCount: number;
+      items: Array<Record<string, unknown>>;
+    }>('/api/admin/records/ai-check-pending', {
+      method: 'POST',
+      body: JSON.stringify(opts),
+    }),
   adminResolveNotes: (options: Record<string, unknown> = {}) =>
     apiRequest<{ ok: boolean; resolvedCount: number }>('/api/admin/health/resolve-notes', {
       method: 'POST',

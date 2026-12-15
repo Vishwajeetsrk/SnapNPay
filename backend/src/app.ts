@@ -14,6 +14,7 @@ import {
 } from './services/firebaseService.ts';
 import { NotFoundError, RecordService } from './services/recordService.ts';
 import { createAiOpsServices, handleAiOpsRoute } from './routes/aiOpsRoutes.ts';
+import { executeAdminAiCheckForRecord } from './services/aiWorkspaceToolsHelpers.ts';
 import { validateEmail, validateUploadedFile, ValidationError } from './services/validationService.ts';
 import { newUuid } from './utils/crypto.ts';
 
@@ -765,21 +766,67 @@ export function createAppServer(
         respond(200, { ok: true, result: { ok: true, simulated: true } });
         return;
       }
+      if (path === '/api/admin/records/ai-check-pending' && method === 'POST') {
+        requireRole(user, ['ADMIN', 'FINANCE']);
+        const body = await readJsonBody(req).catch(() => ({} as Record<string, unknown>));
+        const maxLimit = Math.max(1, Math.min(10, Number(body.limit || 6)));
+        const provider = body.provider ? (String(body.provider).toUpperCase() as 'CLAUDE' | 'GEMINI' | 'OPENAI' | 'OPENROUTER') : undefined;
+        const model = body.model ? String(body.model) : undefined;
+        const list = await repo.listRecords({ page: 1, pageSize: 80 }, user.email);
+        const candidates = list.items
+          .filter((r) => !r.amountCheck || ['PENDING', 'UNREADABLE', 'MANUAL'].includes(String(r.amountCheck).toUpperCase()))
+          .slice(0, maxLimit);
+        const items: Array<Record<string, unknown>> = [];
+        for (const c of candidates) {
+          try {
+            const res = await executeAdminAiCheckForRecord({
+              repo,
+              router: aiServices.router,
+              store: aiServices.store,
+              actorEmail: user.email,
+              reimbursementId: c.reimbursementId,
+              provider,
+              model,
+            });
+            items.push(res);
+          } catch (err) {
+            items.push({
+              ok: false,
+              reimbursementId: c.reimbursementId,
+              enteredAmount: c.enteredAmount,
+              amountCheck: 'ERROR',
+              message: err instanceof Error ? err.message : 'OCR check failed.',
+            });
+          }
+        }
+        respond(200, {
+          ok: true,
+          checkedCount: items.length,
+          matchedCount: items.filter((i) => i.amountCheck === 'MATCH').length,
+          mismatchedCount: items.filter((i) => i.amountCheck === 'MISMATCH').length,
+          failedCount: items.filter((i) => i.ok === false || i.amountCheck === 'ERROR' || i.amountCheck === 'UNREADABLE').length,
+          items,
+        });
+        return;
+      }
+
       const aiCheckMatch = path.match(/^\/api\/admin\/records\/([^/]+)\/ai-check$/);
       if (aiCheckMatch && method === 'POST') {
         requireRole(user, ['ADMIN', 'FINANCE']);
         const rid = decodeURIComponent(aiCheckMatch[1]);
-        const bridgeCapable = repo as unknown as {
-          runAiCheck?: (email: string, id: string) => Promise<Record<string, unknown>>;
-        };
-        if (typeof bridgeCapable.runAiCheck === 'function') {
-          const result = await bridgeCapable.runAiCheck(user.email, rid);
-          respond(200, { ok: true, result });
-          return;
-        }
-        const rec = await repo.findRecordById(rid);
-        if (!rec) throw new NotFoundError('Reimbursement record not found.');
-        respond(200, { ok: true, result: { reimbursementId: rec.reimbursementId, amountCheck: rec.amountCheck } });
+        const body = await readJsonBody(req).catch(() => ({} as Record<string, unknown>));
+        const provider = body.provider ? (String(body.provider).toUpperCase() as 'CLAUDE' | 'GEMINI' | 'OPENAI' | 'OPENROUTER') : undefined;
+        const model = body.model ? String(body.model) : undefined;
+        const result = await executeAdminAiCheckForRecord({
+          repo,
+          router: aiServices.router,
+          store: aiServices.store,
+          actorEmail: user.email,
+          reimbursementId: rid,
+          provider,
+          model,
+        });
+        respond(200, { ok: true, result });
         return;
       }
       if (method === 'POST' && path === '/api/admin/health/resolve-notes') {

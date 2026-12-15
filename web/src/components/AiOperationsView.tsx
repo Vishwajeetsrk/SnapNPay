@@ -22,15 +22,19 @@ import {
   aiOpsWebApi,
   type AiApprovalDto,
   type AiMode,
+  type AiModelOptionDto,
   type AiOverviewDto,
   type AiProviderId,
   type AiQueryResultDto,
 } from '../apiAiOps';
+import { AiProviderBrandSvg } from './BrandMark';
 
 type AiSubTab = 'AGENT' | 'ERRORS' | 'REPAIRS' | 'PROVIDERS' | 'PERMISSIONS' | 'USAGE' | 'ACTIVITY' | 'MEMORY';
 
 const MODES: AiMode[] = ['EXPLAIN', 'DIAGNOSE', 'FIX', 'REVIEW', 'VERIFY', 'AUDIT', 'OPTIMIZE', 'DOCUMENT', 'DEPLOY'];
 const QUICK_PROMPTS = [
+  'Calculate total expenses & breakdown across Excel sheet',
+  'Run AI Vision OCR check on pending receipts',
   "Why are today's reimbursements failing?",
   'Inspect Google Sheet workbook, headers & formulas',
   'Check why a user cannot sign in',
@@ -49,6 +53,7 @@ export function AiOperationsView() {
   const [prompt, setPrompt] = useState('');
   const [mode, setMode] = useState<AiMode>('DIAGNOSE');
   const [selectedProvider, setSelectedProvider] = useState<AiProviderId | ''>('');
+  const [selectedModel, setSelectedModel] = useState('');
   const [runningId, setRunningId] = useState<string | null>(null);
   const [latestResult, setLatestResult] = useState<AiQueryResultDto | null>(null);
   const [attachedFile, setAttachedFile] = useState<{ filename: string; content: string } | null>(null);
@@ -56,7 +61,22 @@ export function AiOperationsView() {
   // BYOK Provider Key Form state
   const [keyInputs, setKeyInputs] = useState<Partial<Record<AiProviderId, string>>>({});
   const [modelInputs, setModelInputs] = useState<Partial<Record<AiProviderId, string>>>({});
+  const [liveCatalog, setLiveCatalog] = useState<Partial<Record<AiProviderId, AiModelOptionDto[]>>>({});
+  const [modelSource, setModelSource] = useState<Partial<Record<AiProviderId, string>>>({});
   const [busyKey, setBusyKey] = useState('');
+
+  async function refreshProviderCatalog(pid: AiProviderId) {
+    setBusyKey(`models_${pid}`);
+    try {
+      const r = await aiOpsWebApi.listProviderModels(pid);
+      setLiveCatalog((prev) => ({ ...prev, [pid]: r.models }));
+      setModelSource((prev) => ({ ...prev, [pid]: r.note || (r.source === 'LIVE_API' ? `Live API (${r.models.length} models)` : `Catalog (${r.models.length} models)`) }));
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : `Unable to fetch ${pid} models`);
+    } finally {
+      setBusyKey('');
+    }
+  }
 
   async function reloadOverview() {
     setErr('');
@@ -86,6 +106,7 @@ export function AiOperationsView() {
         prompt: q,
         mode: customMode || mode,
         provider: selectedProvider || undefined,
+        model: selectedModel.trim() || undefined,
         agentRequestId: reqId,
         attachedFile: attachedFile || undefined,
       });
@@ -200,20 +221,48 @@ export function AiOperationsView() {
                 </button>
               ))}
             </div>
-            <div className="field">
-              <label>Preferred Provider (Explicit — no silent switching)</label>
-              <select
-                className="select"
-                value={selectedProvider}
-                onChange={(e) => setSelectedProvider((e.target.value || '') as AiProviderId | '')}
-              >
-                <option value="">Default ({overview?.budget.preferredProvider || 'CLAUDE'})</option>
-                {(['CLAUDE', 'GEMINI', 'OPENAI', 'OPENROUTER'] as AiProviderId[]).map((p) => (
-                  <option key={p} value={p}>
-                    {p} ({overview?.providers[p]?.configured ? overview.providers[p].status : 'Not Configured'})
-                  </option>
-                ))}
-              </select>
+            <div className="grid-2" style={{ gap: 10 }}>
+              <div className="field" style={{ marginBottom: 8 }}>
+                <label>Preferred Provider (Explicit — no silent switching)</label>
+                <select
+                  className="select"
+                  value={selectedProvider}
+                  onChange={(e) => {
+                    const nextP = (e.target.value || '') as AiProviderId | '';
+                    setSelectedProvider(nextP);
+                    setSelectedModel('');
+                  }}
+                >
+                  <option value="">Default ({overview?.budget.preferredProvider || 'CLAUDE'})</option>
+                  {(['CLAUDE', 'GEMINI', 'OPENAI', 'OPENROUTER'] as AiProviderId[]).map((p) => (
+                    <option key={p} value={p}>
+                      {p} ({overview?.providers[p]?.configured ? overview.providers[p].status : 'Not Configured'})
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="field" style={{ marginBottom: 8 }}>
+                <label>Model Selection (All Models Unlocked)</label>
+                {(() => {
+                  const activeProv = (selectedProvider || overview?.budget.preferredProvider || 'CLAUDE') as AiProviderId;
+                  const models = liveCatalog[activeProv] || overview?.modelCatalog?.[activeProv] || [];
+                  const savedModel = overview?.providers[activeProv]?.model || '';
+                  return (
+                    <select
+                      className="select"
+                      value={selectedModel}
+                      onChange={(e) => setSelectedModel(e.target.value)}
+                    >
+                      <option value="">Provider Default ({savedModel || 'Auto'})</option>
+                      {models.map((m) => (
+                        <option key={m.id} value={m.id}>
+                          {m.label} {m.supportsVision ? '• Vision' : ''}
+                        </option>
+                      ))}
+                    </select>
+                  );
+                })()}
+              </div>
             </div>
             <div className="field">
               <label>Operational Request or Trace Command</label>
@@ -320,6 +369,52 @@ export function AiOperationsView() {
                     </div>
                   ))}
                 </div>
+                {latestResult.links && latestResult.links.length > 0 ? (
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                    {latestResult.links.map((lnk, idx) => (
+                      <a
+                        key={`${lnk.url}_${idx}`}
+                        href={lnk.url}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="btn btn-secondary"
+                        style={{ minHeight: 30, padding: '4px 10px', fontSize: 12 }}
+                      >
+                        {lnk.label}
+                      </a>
+                    ))}
+                  </div>
+                ) : null}
+                {latestResult.previewTable && latestResult.previewTable.rows.length > 0 ? (
+                  <div className="table-scroll" style={{ padding: 10, borderRadius: 12, border: '1px solid var(--border)', background: '#fff' }}>
+                    <div style={{ fontSize: 12.5, fontWeight: 800, color: 'var(--deep-green)', marginBottom: 6 }}>
+                      {latestResult.previewTable.title}
+                    </div>
+                    <table className="data-table" style={{ fontSize: 12 }}>
+                      <thead>
+                        <tr>
+                          {latestResult.previewTable.columns.map((col) => (
+                            <th key={col}>{col}</th>
+                          ))}
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {latestResult.previewTable.rows.map((row, rIdx) => (
+                          <tr key={rIdx}>
+                            {row.map((cell, cIdx) => (
+                              <td key={cIdx}>{String(cell)}</td>
+                            ))}
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                    {latestResult.previewTable.footer ? (
+                      <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--secondary)', marginTop: 6 }}>
+                        {latestResult.previewTable.footer}
+                      </div>
+                    ) : null}
+                  </div>
+                ) : null}
                 {latestResult.proposedApprovals.map((apr) => (
                   <div key={apr.approvalId} style={{ padding: 12, borderRadius: 12, background: '#FFFBEB', border: '1px solid #FDE68A' }}>
                     <div style={{ fontWeight: 800, color: '#92400E' }}>Approval Required ({apr.risk}): {apr.title}</div>
@@ -500,10 +595,21 @@ export function AiOperationsView() {
         <div className="grid-2">
           {(['CLAUDE', 'GEMINI', 'OPENAI', 'OPENROUTER'] as AiProviderId[]).map((pid) => {
             const p = overview.providers[pid];
+            const modelList = liveCatalog[pid] || overview.modelCatalog?.[pid] || [];
+            const currentModel = modelInputs[pid] ?? p.model;
+            const isDefault = overview.budget.preferredProvider === pid;
             return (
               <div key={pid} className="card">
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-                  <strong>{pid}</strong>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8, gap: 8 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                    <AiProviderBrandSvg provider={pid} size={30} />
+                    <div>
+                      <strong style={{ display: 'block', lineHeight: 1.2 }}>{pid}</strong>
+                      <span className="muted" style={{ fontSize: 11.5 }}>
+                        {isDefault ? '★ Default Agent Provider' : 'Syncs across Web & Mobile'}
+                      </span>
+                    </div>
+                  </div>
                   <span className={`badge ${p.status === 'CONNECTED' ? 'badge-ok' : p.status === 'FAILED' ? 'badge-err' : 'badge-warn'}`}>
                     {p.status}
                   </span>
@@ -524,12 +630,42 @@ export function AiOperationsView() {
                   />
                 </div>
                 <div className="field">
-                  <label>Model</label>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 4 }}>
+                    <label style={{ marginBottom: 0 }}>Select Model (All Available Models)</label>
+                    <button
+                      type="button"
+                      className="btn btn-ghost"
+                      style={{ minHeight: 24, padding: '2px 8px', fontSize: 11.5 }}
+                      disabled={busyKey === `models_${pid}`}
+                      onClick={() => void refreshProviderCatalog(pid)}
+                    >
+                      <RefreshCw size={12} /> {busyKey === `models_${pid}` ? 'Fetching…' : 'Load Live Models'}
+                    </button>
+                  </div>
+                  <select
+                    className="select"
+                    style={{ marginBottom: 6 }}
+                    value={modelList.some((m) => m.id === currentModel) ? currentModel : ''}
+                    onChange={(e) => {
+                      if (e.target.value) setModelInputs((prev) => ({ ...prev, [pid]: e.target.value }));
+                    }}
+                  >
+                    <option value="">-- Choose from {modelList.length} model(s) or type custom below --</option>
+                    {modelList.map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.label} {m.supportsVision ? '• Vision OCR' : ''}
+                      </option>
+                    ))}
+                  </select>
                   <input
                     className="input"
-                    value={modelInputs[pid] ?? p.model}
+                    value={currentModel}
+                    placeholder={`Or enter exact ${pid} model ID…`}
                     onChange={(e) => setModelInputs((prev) => ({ ...prev, [pid]: e.target.value }))}
                   />
+                  {modelSource[pid] ? (
+                    <div className="muted" style={{ fontSize: 11.5, marginTop: 4 }}>{modelSource[pid]}</div>
+                  ) : null}
                 </div>
                 <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                   <button
@@ -546,7 +682,7 @@ export function AiOperationsView() {
                           enabled: true,
                         });
                         setKeyInputs((prev) => ({ ...prev, [pid]: '' }));
-                        setNotice(`${pid} settings encrypted & saved server-side.`);
+                        setNotice(`${pid} settings encrypted & saved across Web + App.`);
                         await reloadOverview();
                       } catch (e) {
                         setErr(e instanceof Error ? e.message : 'Save failed');
@@ -578,6 +714,25 @@ export function AiOperationsView() {
                   >
                     Test Connection
                   </button>
+                  {!isDefault ? (
+                    <button
+                      type="button"
+                      className="btn btn-secondary"
+                      disabled={busyKey === `def_${pid}`}
+                      onClick={async () => {
+                        setBusyKey(`def_${pid}`);
+                        try {
+                          await aiOpsWebApi.updateBudget({ preferredProvider: pid });
+                          setNotice(`${pid} is now default across Web & Mobile.`);
+                          await reloadOverview();
+                        } finally {
+                          setBusyKey('');
+                        }
+                      }}
+                    >
+                      Set Default
+                    </button>
+                  ) : null}
                   <button
                     type="button"
                     className="btn btn-secondary"

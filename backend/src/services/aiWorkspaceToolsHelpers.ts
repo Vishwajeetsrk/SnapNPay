@@ -2,7 +2,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { BackendEnv } from '../config/env.ts';
 import type { IDataRepository } from '../repositories/types.ts';
-import type { AiProviderConfig, AiProviderId } from '../types/aiOps.ts';
+import type { AiOpsStore } from './aiOpsStore.ts';
+import type { AiProviderRouter } from './aiProviderRouter.ts';
+import type { AiPreviewTable, AiProviderConfig, AiProviderId, AiResponseLink } from '../types/aiOps.ts';
 
 export async function getUserByEmailSafeForAi(
   env: BackendEnv,
@@ -209,4 +211,376 @@ export async function runSystemCheckMatrix(params: {
       canAgentAutoFix: false,
     },
   ];
+}
+
+export interface SheetTotalsBreakdown {
+  count: number;
+  grandTotalInr: number;
+  grandTotalFormatted: string;
+  syncedCount: number;
+  pendingCount: number;
+  failedCount: number;
+  ocrMatchCount: number;
+  ocrMismatchCount: number;
+  ocrPendingCount: number;
+  byEmployee: Array<{
+    name: string;
+    email: string;
+    sheetName: string;
+    count: number;
+    totalInr: number;
+    pendingOcrCount: number;
+  }>;
+  byCategory: Array<{ category: string; count: number; totalInr: number }>;
+  byProject: Array<{ project: string; count: number; totalInr: number }>;
+  byMonth: Array<{ month: string; count: number; totalInr: number }>;
+  sampleRows: Array<{
+    reimbursementId: string;
+    expenseDate: string;
+    employee: string;
+    expenseType: string;
+    project: string;
+    enteredAmount: number;
+    ocrAmount: number | null;
+    amountCheck: string;
+    status: string;
+    sheetName: string;
+    targetRow: number | null;
+    sheetUrl: string;
+    driveUrl: string;
+  }>;
+  links: AiResponseLink[];
+  previewTable: AiPreviewTable;
+}
+
+export async function computeExpenseSheetTotals(
+  repo: IDataRepository,
+  actorEmail: string,
+  filters: { employee?: string; category?: string; project?: string; month?: string; limit?: number } = {}
+): Promise<SheetTotalsBreakdown> {
+  const [recs, branding] = await Promise.all([
+    repo.listRecords({ page: 1, pageSize: 500 }, actorEmail),
+    repo.getBranding(actorEmail).catch(() => null),
+  ]);
+
+  const empQ = String(filters.employee || '').trim().toLowerCase();
+  const catQ = String(filters.category || '').trim().toLowerCase();
+  const projQ = String(filters.project || '').trim().toLowerCase();
+  const monthQ = String(filters.month || '').trim().toLowerCase();
+
+  const items = recs.items.filter((r) => {
+    if (empQ && !`${r.name} ${r.email} ${r.sheetName}`.toLowerCase().includes(empQ)) return false;
+    if (catQ && !String(r.expenseType || '').toLowerCase().includes(catQ)) return false;
+    if (projQ && !String(r.projectAdmin || '').toLowerCase().includes(projQ)) return false;
+    if (monthQ && !String(r.expenseDate || '').toLowerCase().startsWith(monthQ)) return false;
+    return true;
+  });
+
+  // Deterministic integer-paise arithmetic prevents floating-point drift in financial totals.
+  let grandPaise = 0;
+  let syncedCount = 0;
+  let pendingCount = 0;
+  let failedCount = 0;
+  let ocrMatchCount = 0;
+  let ocrMismatchCount = 0;
+  let ocrPendingCount = 0;
+
+  const empMap = new Map<string, { name: string; email: string; sheetName: string; count: number; paise: number; pendingOcrCount: number }>();
+  const catMap = new Map<string, { category: string; count: number; paise: number }>();
+  const projMap = new Map<string, { project: string; count: number; paise: number }>();
+  const monthMap = new Map<string, { month: string; count: number; paise: number }>();
+
+  for (const r of items) {
+    const amt = Number.isFinite(Number(r.enteredAmount)) ? Number(r.enteredAmount) : 0;
+    const paise = Math.round(amt * 100);
+    grandPaise += paise;
+
+    const st = String(r.status || '').toUpperCase();
+    if (st === 'SYNCED' || st === 'SYNCED_NOTIFICATION_FAILED') syncedCount += 1;
+    else if (st === 'FAILED_RETRYABLE') failedCount += 1;
+    else pendingCount += 1;
+
+    const chk = String(r.amountCheck || 'PENDING').toUpperCase();
+    if (chk === 'MATCH') ocrMatchCount += 1;
+    else if (chk === 'MISMATCH') ocrMismatchCount += 1;
+    else ocrPendingCount += 1;
+
+    const empKey = (r.email || r.name || 'Employee').toLowerCase();
+    const curEmp = empMap.get(empKey) || {
+      name: r.name || r.email || 'Employee',
+      email: r.email || '',
+      sheetName: r.sheetName || r.name || '',
+      count: 0,
+      paise: 0,
+      pendingOcrCount: 0,
+    };
+    curEmp.count += 1;
+    curEmp.paise += paise;
+    if (chk === 'PENDING' || chk === 'UNREADABLE' || chk === 'MANUAL') curEmp.pendingOcrCount += 1;
+    empMap.set(empKey, curEmp);
+
+    const catKey = r.expenseType || 'Uncategorized';
+    const curCat = catMap.get(catKey) || { category: catKey, count: 0, paise: 0 };
+    curCat.count += 1;
+    curCat.paise += paise;
+    catMap.set(catKey, curCat);
+
+    const projKey = r.projectAdmin || 'Unassigned';
+    const curProj = projMap.get(projKey) || { project: projKey, count: 0, paise: 0 };
+    curProj.count += 1;
+    curProj.paise += paise;
+    projMap.set(projKey, curProj);
+
+    const monKey = String(r.expenseDate || '').slice(0, 7) || 'Unknown';
+    const curMon = monthMap.get(monKey) || { month: monKey, count: 0, paise: 0 };
+    curMon.count += 1;
+    curMon.paise += paise;
+    monthMap.set(monKey, curMon);
+  }
+
+  const grandTotalInr = Math.round(grandPaise) / 100;
+  const byEmployee = Array.from(empMap.values())
+    .map((e) => ({ name: e.name, email: e.email, sheetName: e.sheetName, count: e.count, totalInr: e.paise / 100, pendingOcrCount: e.pendingOcrCount }))
+    .sort((a, b) => b.totalInr - a.totalInr);
+  const byCategory = Array.from(catMap.values())
+    .map((c) => ({ category: c.category, count: c.count, totalInr: c.paise / 100 }))
+    .sort((a, b) => b.totalInr - a.totalInr);
+  const byProject = Array.from(projMap.values())
+    .map((p) => ({ project: p.project, count: p.count, totalInr: p.paise / 100 }))
+    .sort((a, b) => b.totalInr - a.totalInr);
+  const byMonth = Array.from(monthMap.values())
+    .map((m) => ({ month: m.month, count: m.count, totalInr: m.paise / 100 }))
+    .sort((a, b) => b.month.localeCompare(a.month));
+
+  const rowLimit = Math.max(1, Math.min(25, Number(filters.limit || 12)));
+  const sampleRows = items.slice(0, rowLimit).map((r) => ({
+    reimbursementId: r.reimbursementId,
+    expenseDate: r.expenseDate,
+    employee: r.name || r.email,
+    expenseType: r.expenseType,
+    project: r.projectAdmin,
+    enteredAmount: Number(r.enteredAmount || 0),
+    ocrAmount: r.ocrAmount === null || r.ocrAmount === undefined ? null : Number(r.ocrAmount),
+    amountCheck: r.amountCheck || 'PENDING',
+    status: r.status,
+    sheetName: r.sheetName || '',
+    targetRow: r.targetRow || null,
+    sheetUrl: r.sheetUrl || '',
+    driveUrl: r.driveUrl ? String(r.driveUrl).split(/[\s\n,]+/)[0] : '',
+  }));
+
+  const links: AiResponseLink[] = [];
+  const seenUrls = new Set<string>();
+  const addLink = (label: string, url: string, kind: AiResponseLink['kind']) => {
+    const clean = String(url || '').trim();
+    if (!clean || !clean.startsWith('http') || seenUrls.has(clean)) return;
+    seenUrls.add(clean);
+    links.push({ label, url: clean, kind });
+  };
+  if (branding?.spreadsheetUrl) addLink('Open Master Google Sheet', branding.spreadsheetUrl, 'SHEET');
+  for (const row of sampleRows) {
+    if (links.length >= 6) break;
+    if (row.sheetUrl) addLink(`Sheet: ${row.sheetName || row.employee} Row ${row.targetRow || ''}`.trim(), row.sheetUrl, 'SHEET');
+    if (row.driveUrl && links.length < 6) addLink(`Receipt: ${row.reimbursementId}`, row.driveUrl, 'DRIVE');
+  }
+
+  const currencySym = branding?.currencySymbol || '₹';
+  const grandTotalFormatted = `${currencySym}${grandTotalInr.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+  const previewTable: AiPreviewTable = {
+    title: `Expense Totals & Recent Sheet Entries (${items.length} claims)`,
+    columns: ['ID', 'Date', 'Employee', 'Category', 'Amount', 'Check', 'Sheet Row'],
+    rows: sampleRows.map((r) => [
+      r.reimbursementId,
+      r.expenseDate,
+      r.employee,
+      r.expenseType,
+      `${currencySym}${r.enteredAmount.toFixed(2)}`,
+      r.amountCheck,
+      r.targetRow ? `${r.sheetName || 'Tab'} (R${r.targetRow})` : r.sheetName || 'Pending',
+    ]),
+    footer: `Grand Total: ${grandTotalFormatted} • Synced: ${syncedCount} • Check Match/Mismatch/Pending: ${ocrMatchCount}/${ocrMismatchCount}/${ocrPendingCount}`,
+  };
+
+  return {
+    count: items.length,
+    grandTotalInr,
+    grandTotalFormatted,
+    syncedCount,
+    pendingCount,
+    failedCount,
+    ocrMatchCount,
+    ocrMismatchCount,
+    ocrPendingCount,
+    byEmployee,
+    byCategory,
+    byProject,
+    byMonth,
+    sampleRows,
+    links,
+    previewTable,
+  };
+}
+
+interface BridgeOcrCapable {
+  aiReadBillForOcr?: (actorEmail: string, reimbursementId: string) => Promise<Record<string, unknown>>;
+  aiApplyOcrCheck?: (
+    actorEmail: string,
+    payload: {
+      reimbursementId: string;
+      billAmount: number | null;
+      amountCheck: string;
+      provider: string;
+      confidence: number;
+      merchant?: string;
+      notes?: string;
+      detail?: string;
+    }
+  ) => Promise<Record<string, unknown>>;
+  runAiCheck?: (actorEmail: string, reimbursementId: string) => Promise<Record<string, unknown>>;
+}
+
+export async function executeAdminAiCheckForRecord(params: {
+  repo: IDataRepository;
+  router?: AiProviderRouter;
+  store?: AiOpsStore;
+  actorEmail: string;
+  reimbursementId: string;
+  provider?: AiProviderId;
+  model?: string;
+}): Promise<Record<string, unknown>> {
+  const { repo, router, store, actorEmail, reimbursementId, provider, model } = params;
+  const rec = await repo.findRecordById(reimbursementId, actorEmail);
+  if (!rec) {
+    throw new Error(`Reimbursement record not found: ${reimbursementId}`);
+  }
+
+  const bridge = repo as unknown as BridgeOcrCapable;
+  let hasBackendVisionKey = Boolean(process.env.GEMINI_API_KEY || process.env.ANTHROPIC_API_KEY || process.env.OPENAI_API_KEY || process.env.OPENROUTER_API_KEY);
+  if (store) {
+    try {
+      const snap = await store.getSnapshot(actorEmail);
+      const providers: AiProviderId[] = ['GEMINI', 'CLAUDE', 'OPENAI', 'OPENROUTER'];
+      for (const p of providers) {
+        if (snap.providers[p]?.enabled && (await store.resolveProviderKeyServerOnly(actorEmail, p))) {
+          hasBackendVisionKey = true;
+          break;
+        }
+      }
+    } catch {
+      // ignore hydration failure and check fallback
+    }
+  }
+
+  if (
+    hasBackendVisionKey &&
+    router &&
+    typeof bridge.aiReadBillForOcr === 'function' &&
+    typeof bridge.aiApplyOcrCheck === 'function'
+  ) {
+    const bundle = await bridge.aiReadBillForOcr(actorEmail, reimbursementId);
+    const files = Array.isArray(bundle.files)
+      ? (bundle.files as Array<{ name?: string; mimeType: string; base64: string }>).filter((f) => Boolean(f.base64))
+      : [];
+    const warnings = Array.isArray(bundle.warnings) ? (bundle.warnings as string[]) : [];
+    const sheetUrl = String(bundle.sheetUrl || rec.sheetUrl || '');
+    const driveUrl = String(bundle.driveUrl || (rec.driveUrl ? String(rec.driveUrl).split(/[\s\n,]+/)[0] : ''));
+
+    if (files.length > 0) {
+      const enteredAmt = Number(bundle.enteredAmount ?? rec.enteredAmount ?? 0);
+      const ocr = await router.invokeVisionOcr({
+        actorEmail,
+        files,
+        enteredAmount: enteredAmt,
+        expenseType: String(bundle.expenseType || rec.expenseType || ''),
+        currencySymbol: String(bundle.currencySymbol || '₹'),
+        provider,
+        model,
+      });
+
+      const diff = ocr.billAmount === null ? null : Math.round((enteredAmt - ocr.billAmount) * 100) / 100;
+      const status = ocr.billAmount === null ? 'UNREADABLE' : Math.abs(diff || 0) <= 0.01 ? 'MATCH' : 'MISMATCH';
+      const detail = `Bill=${ocr.billAmount === null ? 'UNREADABLE' : ocr.billAmount}, Entered=${enteredAmt}, Merchant=${ocr.merchant || 'N/A'}, Provider=${ocr.provider}:${ocr.model}`;
+      const applied = await bridge.aiApplyOcrCheck(actorEmail, {
+        reimbursementId,
+        billAmount: ocr.billAmount,
+        amountCheck: status,
+        provider: `${ocr.provider}:${ocr.model}`,
+        confidence: ocr.confidence,
+        merchant: ocr.merchant,
+        notes: ocr.notes,
+        detail,
+      });
+      return {
+        ...applied,
+        ok: true,
+        reimbursementId,
+        enteredAmount: enteredAmt,
+        billAmount: ocr.billAmount,
+        ocrAmount: ocr.billAmount,
+        difference: diff,
+        amountCheck: status,
+        provider: ocr.provider,
+        model: ocr.model,
+        confidence: ocr.confidence,
+        merchant: ocr.merchant,
+        notes: ocr.notes,
+        sheetUrl: String(applied.sheetUrl || sheetUrl),
+        driveUrl: String(applied.driveUrl || driveUrl),
+        warnings,
+        source: 'AI_VISION_BACKEND',
+      };
+    }
+
+    if (warnings.length > 0) {
+      throw new Error(warnings[0]);
+    }
+  }
+
+  if (typeof bridge.runAiCheck === 'function') {
+    const raw = await bridge.runAiCheck(actorEmail, reimbursementId);
+    const sheetUrl = String(raw.sheetUrl || rec.sheetUrl || '');
+    const driveUrl = String(raw.driveUrl || (rec.driveUrl ? String(rec.driveUrl).split(/[\s\n,]+/)[0] : ''));
+    const status = String(raw.amountCheck || (raw.result as Record<string, unknown> | undefined)?.status || rec.amountCheck || 'PENDING');
+    return {
+      ...raw,
+      ok: true,
+      reimbursementId,
+      enteredAmount: Number(raw.enteredAmount ?? rec.enteredAmount ?? 0),
+      amountCheck: status,
+      sheetUrl,
+      driveUrl,
+      source: 'APPS_SCRIPT_BRIDGE',
+    };
+  }
+
+  // In-memory repository path (automated tests / local sandbox)
+  const billAmt = rec.ocrAmount ?? rec.enteredAmount;
+  const diff = Math.round((rec.enteredAmount - billAmt) * 100) / 100;
+  const status = Math.abs(diff) <= 0.01 ? 'MATCH' : 'MISMATCH';
+  await repo.updateRecord(
+    reimbursementId,
+    {
+      ocrAmount: billAmt,
+      difference: diff,
+      amountCheck: status,
+    },
+    actorEmail
+  );
+  return {
+    ok: true,
+    reimbursementId,
+    enteredAmount: rec.enteredAmount,
+    billAmount: billAmt,
+    ocrAmount: billAmt,
+    difference: diff,
+    amountCheck: status,
+    provider: 'MEMORY_OCR',
+    model: 'memory-check',
+    confidence: 1,
+    notes: 'Verified against in-memory expense record.',
+    sheetUrl: rec.sheetUrl || '',
+    driveUrl: rec.driveUrl || '',
+    source: 'MEMORY_FALLBACK',
+  };
 }

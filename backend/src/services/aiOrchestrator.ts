@@ -16,7 +16,9 @@ import { buildScopedTools, type ScopedToolDefinition } from './aiWorkspaceTools.
 import type {
   AiApprovalRequest,
   AiMode,
+  AiPreviewTable,
   AiProviderId,
+  AiResponseLink,
   AiRiskLevel,
   AiRunStep,
   AiStructuredResponse,
@@ -261,7 +263,7 @@ export class AiOrchestrator {
         };
       }
 
-      const tools = buildScopedTools(this.env, this.repo, snap.ignoredErrorCodes);
+      const tools = buildScopedTools(this.env, this.repo, snap.ignoredErrorCodes, { router: this.router, store: this.store });
       const lower = cleanPrompt.toLowerCase();
       steps.push({ label: 'Classifying request & checking permissions', status: 'DONE', timestamp: new Date().toISOString() });
 
@@ -278,6 +280,43 @@ export class AiOrchestrator {
           steps,
         });
         if (tr.data) evidence.trace = tr.data;
+      }
+
+      // 1b. Exact deterministic Expense Totals, Category/Employee Sums, Excel Preview & Links
+      if (/\b(total|totals|sum|sums|calculate|breakdown|how much|spending|expenses|excel|sheet|report)\b/i.test(lower)) {
+        const monMatch = cleanPrompt.match(/\b(20\d{2}-\d{2})\b/);
+        const tot = await this.runScopedTool({
+          actor: params.actor,
+          agentRequestId,
+          mode,
+          tool: tools['sheets.compute_totals'],
+          args: {
+            month: monMatch ? monMatch[1] : undefined,
+            limit: 12,
+          },
+          signal: abortCtrl.signal,
+          steps,
+        });
+        if (tot.data) evidence.sheetTotals = tot.data;
+      }
+
+      // 1c. Run AI Vision OCR verification on a specific RNP-ID or pending receipts
+      if (/\b(ocr|ai check|receipt check|check pending|verify receipt|pending check|check bill)\b/i.test(lower)) {
+        const ocrRes = await this.runScopedTool({
+          actor: params.actor,
+          agentRequestId,
+          mode,
+          tool: tools['sheets.ocr_check_record'],
+          args: {
+            reimbursementId: rnpMatch ? rnpMatch[1] : undefined,
+            provider: params.provider,
+            model: params.model,
+            limit: 5,
+          },
+          signal: abortCtrl.signal,
+          steps,
+        });
+        if (ocrRes.data) evidence.ocrCheck = ocrRes.data;
       }
 
       // 2. Diagnose user login issue ("Why can't X log in?")
@@ -493,10 +532,13 @@ export class AiOrchestrator {
         result: synth.summary.slice(0, 180),
       });
 
+      const rich = extractRichResponseArtifacts(evidence);
       return {
         agentRequestId,
         mode,
         ...synth,
+        ...(rich.links.length ? { links: rich.links } : {}),
+        ...(rich.previewTable ? { previewTable: rich.previewTable } : {}),
         evidence,
         steps,
         proposedApprovals,
@@ -543,7 +585,7 @@ export class AiOrchestrator {
       return req;
     }
 
-    const tools = buildScopedTools(this.env, this.repo, snap.ignoredErrorCodes);
+    const tools = buildScopedTools(this.env, this.repo, snap.ignoredErrorCodes, { router: this.router, store: this.store });
     const tool = tools[req.toolName];
     if (!tool) throw new Error(`Unknown tool ${req.toolName}`);
 
@@ -613,7 +655,7 @@ export class AiOrchestrator {
     if (!req || req.status !== 'EXECUTED' || !req.rollbackPayload) {
       throw new Error('Rollback snapshot unavailable for this operation.');
     }
-    const tools = buildScopedTools(this.env, this.repo, snap.ignoredErrorCodes);
+    const tools = buildScopedTools(this.env, this.repo, snap.ignoredErrorCodes, { router: this.router, store: this.store });
     const rb = req.rollbackPayload;
 
     if (req.toolName === 'users.toggle_or_role' && rb.before) {
@@ -653,6 +695,49 @@ export class AiOrchestrator {
   }
 }
 
+function extractRichResponseArtifacts(evidence: Record<string, unknown>): {
+  links: AiResponseLink[];
+  previewTable?: AiPreviewTable;
+} {
+  const links: AiResponseLink[] = [];
+  const seen = new Set<string>();
+  const addLink = (label: string, url: string, kind: AiResponseLink['kind']) => {
+    const clean = String(url || '').trim();
+    if (!clean || !clean.startsWith('http') || seen.has(clean)) return;
+    seen.add(clean);
+    links.push({ label, url: clean, kind });
+  };
+
+  let previewTable: AiPreviewTable | undefined;
+  const sheetTotals = evidence.sheetTotals as { links?: AiResponseLink[]; previewTable?: AiPreviewTable } | undefined;
+  const ocrCheck = evidence.ocrCheck as { links?: AiResponseLink[]; previewTable?: AiPreviewTable } | undefined;
+  const trace = evidence.trace as {
+    record?: { reimbursementId?: string; sheetUrl?: string; driveUrl?: string; sheetName?: string; targetRow?: number };
+    driveUrl?: string;
+    sheetUrl?: string;
+  } | undefined;
+  const wb = evidence.workbook as { spreadsheetUrl?: string } | undefined;
+
+  if (wb?.spreadsheetUrl) addLink('Open Master Google Sheet', wb.spreadsheetUrl, 'SHEET');
+  if (trace?.record) {
+    if (trace.record.sheetUrl) addLink(`Sheet: ${trace.record.sheetName || trace.record.reimbursementId}`, trace.record.sheetUrl, 'SHEET');
+    if (trace.record.driveUrl) addLink(`Receipt: ${trace.record.reimbursementId || 'Drive'}`, trace.record.driveUrl.split(/[\s\n,]+/)[0], 'DRIVE');
+  }
+  if (trace?.sheetUrl) addLink('Sheet Row', trace.sheetUrl, 'SHEET');
+  if (trace?.driveUrl) addLink('Drive File', trace.driveUrl, 'DRIVE');
+
+  for (const src of [ocrCheck, sheetTotals]) {
+    if (src?.links) {
+      for (const l of src.links) addLink(l.label, l.url, l.kind);
+    }
+    if (!previewTable && src?.previewTable) {
+      previewTable = src.previewTable;
+    }
+  }
+
+  return { links: links.slice(0, 10), previewTable };
+}
+
 function buildStructuredSummary(
   prompt: string,
   mode: AiMode,
@@ -684,8 +769,22 @@ function buildStructuredSummary(
 
   const loginDiag = evidence.loginDiagnosis as Record<string, unknown> | undefined;
   const trace = evidence.trace as Record<string, unknown> | undefined;
-  const errSummary = evidence.errorSummary as { openCount?: number; mismatchCount?: number } | undefined;
+  const errSummary = (evidence.errorSummary || evidence.errorCenter) as { openCount?: number; mismatchCount?: number } | undefined;
   const wb = evidence.workbook as { sheetCount?: number; missingUserTabs?: unknown[] } | undefined;
+  const sheetTotals = evidence.sheetTotals as {
+    count?: number;
+    grandTotalFormatted?: string;
+    byEmployee?: Array<{ name: string; count: number; totalInr: number }>;
+    byCategory?: Array<{ category: string; count: number; totalInr: number }>;
+    ocrMatchCount?: number;
+    ocrMismatchCount?: number;
+    ocrPendingCount?: number;
+  } | undefined;
+  const ocrCheck = evidence.ocrCheck as {
+    mode?: string;
+    checkedCount?: number;
+    results?: Array<Record<string, unknown>>;
+  } | undefined;
 
   let simple = 'Diagnostic inspection completed using verified read-only tools.';
   let where = 'SnapNPay Workspace & Backend';
@@ -708,6 +807,28 @@ function buildStructuredSummary(
       : `No synced server record found for ${String(trace.query)} (check device offline queue if unsubmitted).`;
     simple = whatHappened;
     why = rec ? 'Full cross-system trace completed.' : 'ID not present in server Registry.';
+  } else if (ocrCheck) {
+    where = 'Google Drive Receipts + Registry OCR';
+    const items = ocrCheck.results || [];
+    const lines = items.map((r) => {
+      const id = String(r.reimbursementId || '');
+      const status = String(r.amountCheck || 'PENDING');
+      const entered = Number(r.enteredAmount || 0).toFixed(2);
+      const bill = r.billAmount !== null && r.billAmount !== undefined ? `₹${Number(r.billAmount).toFixed(2)}` : String(r.error || 'Unreadable');
+      return `• ${id}: Entered ₹${entered} vs Receipt ${bill} -> ${status}`;
+    });
+    whatHappened = `AI Receipt OCR inspected ${ocrCheck.checkedCount ?? items.length} claim(s).`;
+    simple = lines.length ? `${whatHappened}\n${lines.join('\n')}` : `${whatHappened} No pending receipts required checking.`;
+  } else if (sheetTotals) {
+    where = 'Google Sheets Workbook & Registry Totals';
+    const topEmp = (sheetTotals.byEmployee || []).slice(0, 5).map((e) => `${e.name}: ₹${e.totalInr.toFixed(2)} (${e.count})`).join('; ');
+    const topCat = (sheetTotals.byCategory || []).slice(0, 5).map((c) => `${c.category}: ₹${c.totalInr.toFixed(2)}`).join('; ');
+    whatHappened = `Grand Total across ${sheetTotals.count ?? 0} claims = ${sheetTotals.grandTotalFormatted || '₹0.00'} (OCR: ${sheetTotals.ocrMatchCount ?? 0} Match, ${sheetTotals.ocrMismatchCount ?? 0} Mismatch, ${sheetTotals.ocrPendingCount ?? 0} Pending).`;
+    simple = [
+      whatHappened,
+      topEmp ? `By Employee: ${topEmp}` : '',
+      topCat ? `By Category: ${topCat}` : '',
+    ].filter(Boolean).join('\n');
   } else if (wb) {
     where = 'Google Sheets Workbook';
     whatHappened = `Inspected ${wb.sheetCount ?? 0} sheets; missing user tabs: ${(wb.missingUserTabs || []).length}.`;

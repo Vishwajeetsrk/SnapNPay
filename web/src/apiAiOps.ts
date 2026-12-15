@@ -105,6 +105,26 @@ export interface AiSystemCheckItemDto {
   canAgentAutoFix: boolean;
 }
 
+export interface AiModelOptionDto {
+  id: string;
+  label: string;
+  tier?: string;
+  supportsVision?: boolean;
+}
+
+export interface AiResponseLinkDto {
+  label: string;
+  url: string;
+  kind?: 'SHEET' | 'DRIVE' | 'PORTAL' | 'DOC';
+}
+
+export interface AiPreviewTableDto {
+  title: string;
+  columns: string[];
+  rows: Array<Array<string | number>>;
+  footer?: string;
+}
+
 export interface AiQueryResultDto {
   agentRequestId: string;
   mode: AiMode;
@@ -121,6 +141,8 @@ export interface AiQueryResultDto {
   evidence: Record<string, unknown>;
   steps: Array<{ label: string; status: string; detail?: string; timestamp: string }>;
   proposedApprovals: AiApprovalDto[];
+  links?: AiResponseLinkDto[];
+  previewTable?: AiPreviewTableDto;
   readyPrompt?: { targetTool: string; promptText: string };
   providerUsed: string;
   modelUsed: string;
@@ -129,6 +151,7 @@ export interface AiQueryResultDto {
 
 export interface AiOverviewDto {
   providers: Record<AiProviderId, AiProviderConfigDto>;
+  modelCatalog?: Record<AiProviderId, AiModelOptionDto[]>;
   permissions: AiPermissionMatrixDto;
   budget: AiBudgetDto;
   usage: Array<{
@@ -173,29 +196,73 @@ export interface AiOverviewDto {
 
 async function aiRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
   const token = getWebToken();
-  const res = await fetch(`${resolveApiBase()}${path}`, {
-    ...init,
-    headers: {
-      'Content-Type': 'application/json',
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      ...(init.headers || {}),
-    },
-  });
-  const json = (await res.json().catch(() => ({}))) as { ok?: boolean; message?: string } & T;
-  if (!res.ok || json.ok === false) {
-    throw new Error(json.message || `AI Operations request failed (${res.status})`);
+  const isMutation = Boolean(init.method && init.method.toUpperCase() !== 'GET');
+  const maxAttempts = isMutation ? 1 : 2;
+  let lastError: Error | null = null;
+
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 45_000);
+    try {
+      const res = await fetch(`${resolveApiBase()}${path}`, {
+        ...init,
+        signal: controller.signal,
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          ...(init.headers || {}),
+        },
+      });
+      const json = (await res.json().catch(() => ({}))) as { ok?: boolean; message?: string } & T;
+      if (!res.ok || json.ok === false) {
+        if ((res.status === 502 || res.status === 503 || res.status === 504) && attempt < maxAttempts) {
+          await new Promise((r) => setTimeout(r, 600));
+          continue;
+        }
+        throw new Error(json.message || `AI Operations request failed (${res.status})`);
+      }
+      return json;
+    } catch (err) {
+      const msg =
+        err instanceof Error && err.name === 'AbortError'
+          ? 'Request timed out waiting for server. Please click Refresh to retry.'
+          : err instanceof Error
+            ? err.message
+            : 'Network error connecting to SnapNPay API.';
+      lastError = new Error(
+        /failed to fetch/i.test(msg)
+          ? 'Could not reach SnapNPay AI API (network interrupted or cold start). Tap Refresh to retry.'
+          : msg
+      );
+      if (attempt < maxAttempts) {
+        await new Promise((r) => setTimeout(r, 600));
+        continue;
+      }
+    } finally {
+      clearTimeout(timer);
+    }
   }
-  return json;
+  throw lastError || new Error('AI Operations request failed.');
 }
 
 export const aiOpsWebApi = {
   getOverview() {
     return aiRequest<{ ok: boolean } & AiOverviewDto>('/api/admin/ai/overview');
   },
+  listProviderModels(provider: AiProviderId) {
+    return aiRequest<{
+      ok: boolean;
+      provider: AiProviderId;
+      source: 'LIVE_API' | 'CATALOG';
+      models: AiModelOptionDto[];
+      note?: string;
+    }>(`/api/admin/ai/providers/${provider}/models`);
+  },
   queryAgent(payload: {
     prompt: string;
     mode: AiMode;
     provider?: AiProviderId;
+    model?: string;
     agentRequestId?: string;
     attachedFile?: { filename: string; content: string };
   }) {

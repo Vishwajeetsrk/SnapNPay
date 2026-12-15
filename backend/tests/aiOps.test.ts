@@ -301,3 +301,113 @@ test('AI Operations Security, BYOK Vault, Approvals, Rollback, Trace & Stop Cont
     /Daily AI spend limit reached/
   );
 });
+
+test('AI Ops unrestricted multi-model catalog, Excel totals tool & AI check endpoint', async () => {
+  const { server, repo, baseUrl } = await startServer();
+  try {
+    const adminToken = (await apiJson(baseUrl, '/api/auth/login', 'POST', { email: 'admin@example.org' })).json.token as string;
+    await repo.createRecord({
+      reimbursementId: 'RNP-20261215-TEST01',
+      clientRequestId: 'CLI-TEST-01',
+      userId: 'admin@example.org',
+      name: 'Admin User',
+      email: 'admin@example.org',
+      expenseDate: '2026-12-15',
+      expenseType: 'Accommodation',
+      location: 'HYD',
+      cciName: 'BLR Office',
+      modeOfTransport: 'Bike',
+      projectAdmin: 'CAP',
+      expenseDetails: 'Hotel stay',
+      enteredAmount: 560,
+      ocrAmount: 560,
+      difference: 0,
+      amountCheck: 'PENDING',
+      comments: '',
+      driveFileId: 'drv-1',
+      driveUrl: 'https://drive.google.com/open?id=drv-1',
+      gpayFileId: '',
+      gpayUrl: '',
+      sheetName: 'Admin User',
+      targetRow: 8,
+      sheetUrl: 'https://docs.google.com/spreadsheets/d/sheet-1/edit#gid=1&range=A8',
+      status: 'SYNCED',
+      errorCode: '',
+      errorMessage: '',
+      retryCount: 0,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    });
+
+    // Overview returns full multi-provider modelCatalog and empty default allowlist
+    const ov = await fetch(`${baseUrl}/api/admin/ai/overview`, {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    assert.equal(ov.status, 200);
+    const ovJson = (await ov.json()) as {
+      ok: boolean;
+      budget: { allowedModels: string[] };
+      modelCatalog: Record<string, Array<{ id: string }>>;
+    };
+    assert.equal(ovJson.ok, true);
+    assert.equal(ovJson.budget.allowedModels.length, 0);
+    assert.ok(ovJson.modelCatalog.CLAUDE.some((m) => m.id === 'claude-opus-4-20250514'));
+    assert.ok(ovJson.modelCatalog.GEMINI.some((m) => m.id === 'gemini-2.5-pro'));
+    assert.ok(ovJson.modelCatalog.OPENAI.some((m) => m.id === 'gpt-4.1'));
+    assert.ok(ovJson.modelCatalog.OPENROUTER.some((m) => m.id === 'deepseek/deepseek-r1'));
+
+    // GET /providers/:provider/models returns catalog cleanly without leaking keys
+    const modRes = await fetch(`${baseUrl}/api/admin/ai/providers/CLAUDE/models`, {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    assert.equal(modRes.status, 200);
+    const modJson = (await modRes.json()) as { ok: boolean; models: Array<{ id: string }> };
+    assert.equal(modJson.ok, true);
+    assert.ok(modJson.models.some((m) => m.id === 'claude-opus-4-20250514'));
+
+    // Deterministic totals query calculates exact INR sum and returns preview table + links
+    const totRes = await fetch(`${baseUrl}/api/admin/ai/query`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ prompt: 'Calculate total expenses and breakdown across the Excel sheet', mode: 'EXPLAIN' }),
+    });
+    assert.equal(totRes.status, 200);
+    const totJson = (await totRes.json()) as {
+      ok: boolean;
+      result: {
+        summary: string;
+        previewTable?: { title: string; rows: unknown[] };
+        links?: Array<{ url: string }>;
+        evidence: { sheetTotals?: { grandTotalInr: number } };
+      };
+    };
+    assert.equal(totJson.ok, true);
+    assert.equal(totJson.result.evidence.sheetTotals?.grandTotalInr, 560);
+    assert.ok(totJson.result.previewTable && totJson.result.previewTable.rows.length >= 1);
+    assert.ok(totJson.result.links && totJson.result.links.some((l) => l.url.includes('docs.google.com')));
+
+    // Single record AI check & batch pending endpoint work cleanly
+    const chk = await fetch(`${baseUrl}/api/admin/records/RNP-20261215-TEST01/ai-check`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({}),
+    });
+    assert.equal(chk.status, 200);
+    const chkJson = (await chk.json()) as { ok: boolean; result: { amountCheck: string; billAmount: number } };
+    assert.equal(chkJson.ok, true);
+    assert.equal(chkJson.result.amountCheck, 'MATCH');
+    assert.equal(chkJson.result.billAmount, 560);
+
+    const batch = await fetch(`${baseUrl}/api/admin/records/ai-check-pending`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ limit: 5 }),
+    });
+    assert.equal(batch.status, 200);
+    const batchJson = (await batch.json()) as { ok: boolean; checkedCount: number };
+    assert.equal(batchJson.ok, true);
+    assert.equal(typeof batchJson.checkedCount, 'number');
+  } finally {
+    await new Promise<void>((r) => server.close(() => r()));
+  }
+});

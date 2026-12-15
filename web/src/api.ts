@@ -275,9 +275,21 @@ export const webApi = {
       '/api/admin/duplicates/fix',
       { method: 'POST', body: JSON.stringify({}) }
     ),
-  adminRunAiCheck: (id: string) =>
+  adminRunAiCheck: (id: string, opts: { provider?: string; model?: string } = {}) =>
     request<{ result: Record<string, unknown> }>(`/api/admin/records/${encodeURIComponent(id)}/ai-check`, {
       method: 'POST',
-      body: JSON.stringify({}),
+      body: JSON.stringify(opts),
+    }),
+  adminRunAiCheckPending: (opts: { limit?: number; provider?: string; model?: string } = {}) =>
+    request<{
+      ok: boolean;
+      checkedCount: number;
+      matchedCount: number;
+      mismatchedCount: number;
+      failedCount: number;
+      items: Array<Record<string, unknown>>;
+    }>('/api/admin/records/ai-check-pending', {
+      method: 'POST',
+      body: JSON.stringify(opts),
     }),
 };

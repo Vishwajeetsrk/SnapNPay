@@ -2,9 +2,15 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { BackendEnv } from '../config/env.ts';
 import type { IDataRepository } from '../repositories/types.ts';
-import { getUserByEmailSafeForAi } from './aiWorkspaceToolsHelpers.ts';
+import type { AiOpsStore } from './aiOpsStore.ts';
+import type { AiProviderRouter } from './aiProviderRouter.ts';
+import {
+  computeExpenseSheetTotals,
+  executeAdminAiCheckForRecord,
+  getUserByEmailSafeForAi,
+} from './aiWorkspaceToolsHelpers.ts';
 import { redactSecrets } from './aiSecretVault.ts';
-import type { AiErrorGroup, AiPermissionMatrix, AiRiskLevel } from '../types/aiOps.ts';
+import type { AiErrorGroup, AiPermissionMatrix, AiProviderId, AiRiskLevel } from '../types/aiOps.ts';
 import type { UserRecord } from '../types/domain.ts';
 
 export interface ScopedToolDefinition {
@@ -108,11 +114,121 @@ interface BridgeToolsCapable {
 export function buildScopedTools(
   env: BackendEnv,
   repo: IDataRepository,
-  ignoredErrorCodes: string[] = []
+  ignoredErrorCodes: string[] = [],
+  aiDeps: { router?: AiProviderRouter; store?: AiOpsStore } = {}
 ): Record<string, ScopedToolDefinition> {
   const bridge = repo as unknown as BridgeToolsCapable;
 
   return {
+    'sheets.compute_totals': {
+      name: 'sheets.compute_totals',
+      description: 'Computes deterministic INR grand total, employee/category/project/month breakdowns, clickable Sheet & Drive links, and Excel preview rows.',
+      risk: 'LEVEL_1_READ',
+      permissionKey: 'sheetsRead',
+      execute: async (actor, args) => {
+        const totals = await computeExpenseSheetTotals(repo, actor.email, {
+          employee: args.employee ? String(args.employee) : undefined,
+          category: args.category ? String(args.category) : undefined,
+          project: args.project ? String(args.project) : undefined,
+          month: args.month ? String(args.month) : undefined,
+          limit: args.limit ? Number(args.limit) : undefined,
+        });
+        return { ...totals };
+      },
+    },
+
+    'sheets.ocr_check_record': {
+      name: 'sheets.ocr_check_record',
+      description: 'Runs AI Vision OCR verification against Drive receipt file(s) for a claim ID or pending claims and updates OCR status cleanly without modifying totals.',
+      risk: 'LEVEL_1_READ',
+      permissionKey: 'driveRead',
+      execute: async (actor, args) => {
+        const singleId = args.reimbursementId ? String(args.reimbursementId).trim() : '';
+        const provider = args.provider ? (String(args.provider).toUpperCase() as AiProviderId) : undefined;
+        const model = args.model ? String(args.model) : undefined;
+        if (singleId) {
+          const single = await executeAdminAiCheckForRecord({
+            repo,
+            router: aiDeps.router,
+            store: aiDeps.store,
+            actorEmail: actor.email,
+            reimbursementId: singleId,
+            provider,
+            model,
+          });
+          return {
+            mode: 'SINGLE',
+            checkedCount: 1,
+            results: [single],
+            previewTable: {
+              title: `AI Receipt Check: ${singleId}`,
+              columns: ['ID', 'Entered', 'OCR Bill', 'Diff', 'Result', 'Provider'],
+              rows: [[
+                singleId,
+                `₹${Number(single.enteredAmount || 0).toFixed(2)}`,
+                single.billAmount !== null && single.billAmount !== undefined ? `₹${Number(single.billAmount).toFixed(2)}` : 'Unreadable',
+                single.difference !== null && single.difference !== undefined ? `₹${Number(single.difference).toFixed(2)}` : '-',
+                String(single.amountCheck || 'PENDING'),
+                `${String(single.provider || '')}${single.model ? ` (${String(single.model)})` : ''}`,
+              ]],
+            },
+            links: [
+              ...(single.sheetUrl ? [{ label: `Sheet: ${singleId}`, url: String(single.sheetUrl), kind: 'SHEET' }] : []),
+              ...(single.driveUrl ? [{ label: `Receipt: ${singleId}`, url: String(single.driveUrl), kind: 'DRIVE' }] : []),
+            ],
+          };
+        }
+
+        const list = await repo.listRecords({ page: 1, pageSize: 50 }, actor.email);
+        const maxBatch = Math.max(1, Math.min(8, Number(args.limit || 5)));
+        const candidates = list.items
+          .filter((r) => !r.amountCheck || ['PENDING', 'UNREADABLE', 'MANUAL'].includes(String(r.amountCheck).toUpperCase()))
+          .slice(0, maxBatch);
+
+        const results: Array<Record<string, unknown>> = [];
+        for (const item of candidates) {
+          try {
+            const res = await executeAdminAiCheckForRecord({
+              repo,
+              router: aiDeps.router,
+              store: aiDeps.store,
+              actorEmail: actor.email,
+              reimbursementId: item.reimbursementId,
+              provider,
+              model,
+            });
+            results.push(res);
+          } catch (err) {
+            results.push({
+              ok: false,
+              reimbursementId: item.reimbursementId,
+              enteredAmount: item.enteredAmount,
+              amountCheck: 'ERROR',
+              error: err instanceof Error ? err.message : 'OCR check failed',
+              sheetUrl: item.sheetUrl || '',
+              driveUrl: item.driveUrl || '',
+            });
+          }
+        }
+        return {
+          mode: 'BATCH_PENDING',
+          checkedCount: results.length,
+          results,
+          previewTable: {
+            title: `Batch AI Receipt Check (${results.length} pending claims)`,
+            columns: ['ID', 'Entered', 'OCR Bill', 'Result', 'Provider'],
+            rows: results.map((r) => [
+              String(r.reimbursementId || ''),
+              `₹${Number(r.enteredAmount || 0).toFixed(2)}`,
+              r.billAmount !== null && r.billAmount !== undefined ? `₹${Number(r.billAmount).toFixed(2)}` : String(r.error || 'N/A').slice(0, 24),
+              String(r.amountCheck || 'PENDING'),
+              String(r.provider || 'SYSTEM'),
+            ]),
+          },
+        };
+      },
+    },
+
     'workspace.inspect_workbook': {
       name: 'workspace.inspect_workbook',
       description: 'Inspects workbook tabs, frozen rows, headers, summary formulas, dropdowns, and Registry duplicate health.',

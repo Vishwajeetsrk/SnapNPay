@@ -603,6 +603,64 @@ export function AdminEmailsScreen() {
 export function AdminEntriesScreen() {
   const nav = useNavigation<NativeStackNavigationProp<MainStackParamList>>();
   const q = useQuery({ queryKey: ['adminRecords'], queryFn: () => mobileApi.listRecords({ page: 1, pageSize: 40 }) });
+  const [aiCheckingId, setAiCheckingId] = useState<string | null>(null);
+  const [batchRunning, setBatchRunning] = useState(false);
+  const [banner, setBanner] = useState<{ title: string; detail: string; ok: boolean; sheetUrl?: string; driveUrl?: string } | null>(null);
+
+  async function runSingleCheck(id: string) {
+    setAiCheckingId(id);
+    setBanner(null);
+    try {
+      const resp = await mobileApi.adminRunAiCheck(id);
+      const res = (resp.result || {}) as Record<string, unknown>;
+      const chkStatus = String(res.amountCheck || 'CHECKED');
+      const billAmt =
+        res.billAmount !== null && res.billAmount !== undefined && res.billAmount !== ''
+          ? `₹${Number(res.billAmount).toFixed(2)}`
+          : 'Unreadable';
+      const entAmt = `₹${Number(res.enteredAmount ?? 0).toFixed(2)}`;
+      const prov = [res.provider, res.model].filter(Boolean).join(' • ');
+      const detail = `${id}: Entered ${entAmt} vs Receipt ${billAmt} -> ${chkStatus}${prov ? ` via ${prov}` : ''}${res.merchant ? ` (${String(res.merchant)})` : ''}`;
+      setBanner({
+        title: `AI Check: ${chkStatus}`,
+        detail,
+        ok: chkStatus === 'MATCH',
+        sheetUrl: String(res.sheetUrl || ''),
+        driveUrl: String(res.driveUrl || ''),
+      });
+      await q.refetch();
+    } catch (e) {
+      setBanner({
+        title: `AI Check Failed (${id})`,
+        detail: e instanceof Error ? e.message : 'Unable to check receipt.',
+        ok: false,
+      });
+    } finally {
+      setAiCheckingId(null);
+    }
+  }
+
+  async function runBatchPending() {
+    setBatchRunning(true);
+    setBanner(null);
+    try {
+      const b = await mobileApi.adminRunAiCheckPending({ limit: 6 });
+      setBanner({
+        title: 'Batch AI Check Complete',
+        detail: `Checked ${b.checkedCount} pending claim(s): ${b.matchedCount} MATCH, ${b.mismatchedCount} MISMATCH, ${b.failedCount} skipped/error.`,
+        ok: b.failedCount === 0,
+      });
+      await q.refetch();
+    } catch (e) {
+      setBanner({
+        title: 'Batch AI Check Failed',
+        detail: e instanceof Error ? e.message : 'Unable to run batch receipt verification.',
+        ok: false,
+      });
+    } finally {
+      setBatchRunning(false);
+    }
+  }
 
   return (
     <FlatList
@@ -611,6 +669,43 @@ export function AdminEntriesScreen() {
       data={q.data?.items || []}
       keyExtractor={(r) => r.reimbursementId}
       refreshControl={<RefreshControl refreshing={q.isRefetching} onRefresh={() => q.refetch()} />}
+      ListHeaderComponent={
+        <View style={{ marginBottom: 12 }}>
+          <Card title="AI Receipt Verification">
+            <Text style={styles.meta}>
+              Claims start as PENDING when OCR Mode is MANUAL (0s delay on submit). Tap AI Check on any entry or scan all pending bills with your connected AI Vision model.
+            </Text>
+            <View style={{ marginTop: 10 }}>
+              <PrimaryButton
+                label={batchRunning ? 'Checking Pending Bills…' : 'AI Check Pending Receipts'}
+                iconName="sparkles-outline"
+                loading={batchRunning}
+                onPress={runBatchPending}
+              />
+            </View>
+            {banner && (
+              <View style={{ marginTop: 10, padding: 10, borderRadius: 10, backgroundColor: banner.ok ? '#ECFDF5' : '#FEF2F2', borderWidth: 1, borderColor: banner.ok ? '#86EFAC' : '#FCA5A5' }}>
+                <Text style={{ fontWeight: '800', color: banner.ok ? '#166534' : '#991B1B', fontSize: 13 }}>{banner.title}</Text>
+                <Text style={{ color: T.text, fontSize: 12.5, marginTop: 3 }}>{banner.detail}</Text>
+                {(banner.sheetUrl || banner.driveUrl) ? (
+                  <View style={{ flexDirection: 'row', gap: 10, marginTop: 8 }}>
+                    {banner.sheetUrl ? (
+                      <Pressable onPress={() => Linking.openURL(banner.sheetUrl!)} style={{ paddingHorizontal: 10, paddingVertical: 6, backgroundColor: T.primary, borderRadius: 8 }}>
+                        <Text style={{ color: '#FFF', fontWeight: '700', fontSize: 12 }}>Open Sheet</Text>
+                      </Pressable>
+                    ) : null}
+                    {banner.driveUrl ? (
+                      <Pressable onPress={() => Linking.openURL(banner.driveUrl!)} style={{ paddingHorizontal: 10, paddingVertical: 6, backgroundColor: T.secondary, borderRadius: 8 }}>
+                        <Text style={{ color: '#FFF', fontWeight: '700', fontSize: 12 }}>Open Receipt</Text>
+                      </Pressable>
+                    ) : null}
+                  </View>
+                ) : null}
+              </View>
+            )}
+          </Card>
+        </View>
+      }
       ListEmptyComponent={
         <Card title="All Organization Expenses">
           <Text style={styles.meta}>
@@ -627,7 +722,31 @@ export function AdminEntriesScreen() {
             </View>
             <Text style={styles.line}>{item.name || item.email || 'Employee'} • ₹{item.enteredAmount.toFixed(2)}</Text>
             <Text style={styles.meta}>{item.expenseDate} • {item.expenseType} • {item.location}</Text>
-            <Text style={styles.meta}>Sheet: {item.sheetName || 'Tab'} {item.targetRow ? `Row ${item.targetRow}` : 'Pending'} • OCR: {item.amountCheck}</Text>
+            <Text style={styles.meta}>
+              Sheet: {item.sheetName || 'Tab'} {item.targetRow ? `Row ${item.targetRow}` : 'Pending'} • Check: {item.amountCheck || 'PENDING'}
+              {item.ocrAmount !== null && item.ocrAmount !== undefined ? ` (Bill ₹${Number(item.ocrAmount).toFixed(2)})` : ''}
+            </Text>
+            <View style={{ flexDirection: 'row', gap: 8, marginTop: 10, flexWrap: 'wrap' }}>
+              {item.sheetUrl ? (
+                <Pressable onPress={() => Linking.openURL(item.sheetUrl!)} style={{ paddingHorizontal: 10, paddingVertical: 7, borderRadius: 8, backgroundColor: T.warmSurface, borderWidth: 1, borderColor: T.border }}>
+                  <Text style={{ color: T.primary, fontWeight: '700', fontSize: 12 }}>Sheet</Text>
+                </Pressable>
+              ) : null}
+              {item.driveUrl ? (
+                <Pressable onPress={() => Linking.openURL(String(item.driveUrl).split(/[\s\n,]+/)[0])} style={{ paddingHorizontal: 10, paddingVertical: 7, borderRadius: 8, backgroundColor: T.warmSurface, borderWidth: 1, borderColor: T.border }}>
+                  <Text style={{ color: T.primary, fontWeight: '700', fontSize: 12 }}>Receipt</Text>
+                </Pressable>
+              ) : null}
+              <Pressable
+                disabled={aiCheckingId === item.reimbursementId || batchRunning}
+                onPress={() => runSingleCheck(item.reimbursementId)}
+                style={{ paddingHorizontal: 12, paddingVertical: 7, borderRadius: 8, backgroundColor: T.primary }}
+              >
+                <Text style={{ color: '#FFF', fontWeight: '700', fontSize: 12 }}>
+                  {aiCheckingId === item.reimbursementId ? 'Checking…' : 'AI Check'}
+                </Text>
+              </Pressable>
+            </View>
           </Card>
         </Pressable>
       )}

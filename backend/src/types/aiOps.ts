@@ -145,6 +145,26 @@ export interface AiRunStep {
   timestamp: string;
 }
 
+export interface AiModelOption {
+  id: string;
+  label: string;
+  tier?: string;
+  supportsVision?: boolean;
+}
+
+export interface AiResponseLink {
+  label: string;
+  url: string;
+  kind?: 'SHEET' | 'DRIVE' | 'PORTAL' | 'DOC';
+}
+
+export interface AiPreviewTable {
+  title: string;
+  columns: string[];
+  rows: Array<Array<string | number>>;
+  footer?: string;
+}
+
 export interface AiStructuredResponse {
   agentRequestId: string;
   mode: AiMode;
@@ -161,6 +181,8 @@ export interface AiStructuredResponse {
   evidence: Record<string, unknown>;
   steps: AiRunStep[];
   proposedApprovals: AiApprovalRequest[];
+  links?: AiResponseLink[];
+  previewTable?: AiPreviewTable;
   readyPrompt?: {
     targetTool: string;
     promptText: string;

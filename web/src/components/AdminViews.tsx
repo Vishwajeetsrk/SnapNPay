@@ -161,6 +161,15 @@ export function AdminConsole({
   // Entries filter
   const [entrySearch, setEntrySearch] = useState('');
   const [entryStatus, setEntryStatus] = useState('');
+  const [aiCheckingId, setAiCheckingId] = useState<string | null>(null);
+  const [aiBatchRunning, setAiBatchRunning] = useState(false);
+  const [aiCheckResultBanner, setAiCheckResultBanner] = useState<{
+    title: string;
+    detail: string;
+    ok: boolean;
+    sheetUrl?: string;
+    driveUrl?: string;
+  } | null>(null);
 
   // Org & Policy rules state
   const [appName, setAppName] = useState(branding.appName || 'SnapNPay');
@@ -922,9 +931,14 @@ export function AdminConsole({
 
       {subTab === 'ENTRIES' ? (
         <div className="card table-scroll">
-          <div className="toolbar-row" style={{ marginBottom: 12 }}>
-            <h3 className="card-title" style={{ marginBottom: 0 }}>All Organization Expenses ({entries.length})</h3>
-            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <div className="toolbar-row" style={{ marginBottom: 12, gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
+            <div>
+              <h3 className="card-title" style={{ marginBottom: 2 }}>All Organization Expenses ({entries.length})</h3>
+              <div className="muted" style={{ fontSize: 12 }}>
+                Claims show <strong>Check: PENDING</strong> when OCR Mode is <code>MANUAL</code> (0s submit delay). Click <strong>AI Check</strong> on any row or scan pending bills using your connected AI Vision provider.
+              </div>
+            </div>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
               <input className="input" style={{ width: 220 }} placeholder="Search employee, ID, category…" value={entrySearch} onChange={(e) => setEntrySearch(e.target.value)} />
               <select className="select" style={{ width: 170 }} value={entryStatus} onChange={(e) => setEntryStatus(e.target.value)}>
                 <option value="">All Statuses</option>
@@ -932,8 +946,57 @@ export function AdminConsole({
                 <option value="NEEDS_JUSTIFICATION">NEEDS JUSTIFICATION</option>
                 <option value="FAILED_RETRYABLE">FAILED RETRYABLE</option>
               </select>
+              <button
+                type="button"
+                className="btn btn-primary"
+                disabled={aiBatchRunning}
+                onClick={async () => {
+                  setAiBatchRunning(true);
+                  setAiCheckResultBanner(null);
+                  try {
+                    const batch = await webApi.adminRunAiCheckPending({ limit: 6 });
+                    const summary = `Checked ${batch.checkedCount} pending claim(s): ${batch.matchedCount} MATCH, ${batch.mismatchedCount} MISMATCH, ${batch.failedCount} skipped/error.`;
+                    setAiCheckResultBanner({ title: 'Batch AI Receipt Check Complete', detail: summary, ok: batch.failedCount === 0 });
+                    setMsg(summary);
+                    await refreshTab('ENTRIES');
+                  } catch (e) {
+                    const m = e instanceof Error ? e.message : 'Batch AI check failed.';
+                    setAiCheckResultBanner({ title: 'Batch AI Check Failed', detail: m, ok: false });
+                  } finally {
+                    setAiBatchRunning(false);
+                  }
+                }}
+              >
+                <Sparkles size={14} /> {aiBatchRunning ? 'Checking Receipts…' : 'AI Check Pending'}
+              </button>
             </div>
           </div>
+
+          {aiCheckResultBanner && (
+            <div
+              className={`alert ${aiCheckResultBanner.ok ? 'alert-ok' : 'alert-err'}`}
+              style={{ marginBottom: 12, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}
+            >
+              <div>
+                <strong>{aiCheckResultBanner.title}:</strong> {aiCheckResultBanner.detail}
+              </div>
+              <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                {aiCheckResultBanner.sheetUrl && (
+                  <a className="btn btn-secondary" style={{ minHeight: 28, padding: '2px 8px', fontSize: 12 }} href={aiCheckResultBanner.sheetUrl} target="_blank" rel="noreferrer">
+                    Open Sheet
+                  </a>
+                )}
+                {aiCheckResultBanner.driveUrl && (
+                  <a className="btn btn-secondary" style={{ minHeight: 28, padding: '2px 8px', fontSize: 12 }} href={aiCheckResultBanner.driveUrl} target="_blank" rel="noreferrer">
+                    Open Receipt
+                  </a>
+                )}
+                <button type="button" className="btn btn-ghost" style={{ minHeight: 28, padding: '2px 8px', fontSize: 12 }} onClick={() => setAiCheckResultBanner(null)}>
+                  Dismiss
+                </button>
+              </div>
+            </div>
+          )}
           {entries.length === 0 ? (
             <div className="info-callout">
               {tabLoading ? 'Loading organization expenses from Google Sheet Registry…' : 'No expense claims match this filter yet.'}
@@ -987,14 +1050,47 @@ export function AdminConsole({
                       ) : null}
                       <button
                         className="btn btn-secondary"
+                        disabled={aiCheckingId === r.reimbursementId || aiBatchRunning}
                         style={{ minHeight: 32, padding: '4px 8px', fontSize: 12 }}
                         onClick={async () => {
-                          await webApi.adminRunAiCheck(r.reimbursementId);
-                          setMsg(`OCR check executed for ${r.reimbursementId}`);
-                          await refreshTab('ENTRIES');
+                          setAiCheckingId(r.reimbursementId);
+                          setAiCheckResultBanner(null);
+                          try {
+                            const resp = await webApi.adminRunAiCheck(r.reimbursementId);
+                            const res = (resp.result || {}) as Record<string, unknown>;
+                            const chkStatus = String(res.amountCheck || 'CHECKED');
+                            const billAmt = res.billAmount !== null && res.billAmount !== undefined && res.billAmount !== ''
+                              ? `₹${Number(res.billAmount).toFixed(2)}`
+                              : 'Unreadable';
+                            const entAmt = `₹${Number(res.enteredAmount ?? r.enteredAmount ?? 0).toFixed(2)}`;
+                            const prov = [res.provider, res.model].filter(Boolean).join(' • ');
+                            const merch = res.merchant ? ` • Merchant: ${String(res.merchant)}` : '';
+                            const noteTxt = res.notes ? ` (${String(res.notes)})` : '';
+                            const summary = `${r.reimbursementId}: Entered ${entAmt} vs Receipt ${billAmt} -> ${chkStatus}${prov ? ` via ${prov}` : ''}${merch}${noteTxt}`;
+                            setAiCheckResultBanner({
+                              title: `AI Check: ${chkStatus}`,
+                              detail: summary,
+                              ok: chkStatus === 'MATCH',
+                              sheetUrl: String(res.sheetUrl || r.sheetUrl || ''),
+                              driveUrl: String(res.driveUrl || (r.driveUrl ? r.driveUrl.split(/[\s\n,]+/)[0] : '')),
+                            });
+                            setMsg(summary);
+                            await refreshTab('ENTRIES');
+                          } catch (e) {
+                            const errMsg = e instanceof Error ? e.message : 'AI Check failed.';
+                            setAiCheckResultBanner({
+                              title: `AI Check Failed (${r.reimbursementId})`,
+                              detail: errMsg,
+                              ok: false,
+                              sheetUrl: r.sheetUrl || '',
+                              driveUrl: r.driveUrl ? r.driveUrl.split(/[\s\n,]+/)[0] : '',
+                            });
+                          } finally {
+                            setAiCheckingId(null);
+                          }
                         }}
                       >
-                        <Sparkles size={13} /> AI Check
+                        <Sparkles size={13} /> {aiCheckingId === r.reimbursementId ? 'Checking…' : 'AI Check'}
                       </button>
                     </td>
                   </tr>

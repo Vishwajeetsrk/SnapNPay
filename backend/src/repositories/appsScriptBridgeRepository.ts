@@ -21,6 +21,7 @@ const DROPDOWN_CACHE_TTL_MS = 300_000;
 const BRANDING_CACHE_TTL_MS = 120_000;
 const RECORDS_CACHE_TTL_MS = 20_000;
 const AUDITS_CACHE_TTL_MS = 15_000;
+const HEALTH_CACHE_TTL_MS = 30_000;
 
 const BRIDGE_ROLES: Record<string, UserRole> = {
   ADMIN: 'ADMIN',
@@ -57,6 +58,7 @@ export class AppsScriptBridgeRepository extends MemoryRepository {
   private brandingCache: { branding: OrganizationBranding; expiresAt: number } | null = null;
   private recordsCache = new Map<string, { result: PaginatedResult<ExpenseRecord>; expiresAt: number }>();
   private auditsCache = new Map<string, { result: PaginatedResult<AuditLogRecord>; expiresAt: number }>();
+  private healthCache: { result: Record<string, unknown>; expiresAt: number } | null = null;
 
   constructor(bridgeUrl: string, sharedSecret: string, serviceActorEmail = '') {
     super();
@@ -649,7 +651,15 @@ export class AppsScriptBridgeRepository extends MemoryRepository {
   }
 
   async checkBridgeHealth(actorEmail?: string, full = false): Promise<Record<string, unknown>> {
-    return this.callBridge<Record<string, unknown>>('healthCheck', { full }, this.getServiceActor(actorEmail));
+    const now = Date.now();
+    if (!full && this.healthCache && this.healthCache.expiresAt > now) {
+      return this.healthCache.result;
+    }
+    const result = await this.callBridge<Record<string, unknown>>('healthCheck', { full }, this.getServiceActor(actorEmail));
+    if (!full) {
+      this.healthCache = { result, expiresAt: now + HEALTH_CACHE_TTL_MS };
+    }
+    return result;
   }
 
   async repairSheets(actorEmail: string, options: Record<string, unknown> = {}): Promise<Record<string, unknown>> {
@@ -766,6 +776,36 @@ export class AppsScriptBridgeRepository extends MemoryRepository {
     return this.callBridge<Record<string, unknown>>(
       'aiTraceReimbursement',
       { reimbursementId: id },
+      this.getServiceActor(actorEmail)
+    );
+  }
+
+  async aiReadBillForOcr(actorEmail: string, reimbursementId: string): Promise<Record<string, unknown>> {
+    return this.callBridge<Record<string, unknown>>(
+      'aiReadBillForOcr',
+      { reimbursementId },
+      this.getServiceActor(actorEmail)
+    );
+  }
+
+  async aiApplyOcrCheck(
+    actorEmail: string,
+    payload: {
+      reimbursementId: string;
+      billAmount: number | null;
+      amountCheck: string;
+      provider: string;
+      confidence: number;
+      merchant?: string;
+      notes?: string;
+      detail?: string;
+    }
+  ): Promise<Record<string, unknown>> {
+    this.recordsCache.clear();
+    this.auditsCache.clear();
+    return this.callBridge<Record<string, unknown>>(
+      'aiApplyOcrCheck',
+      payload,
       this.getServiceActor(actorEmail)
     );
   }

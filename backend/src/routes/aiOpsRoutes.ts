@@ -3,7 +3,7 @@ import { z } from 'zod';
 import type { BackendEnv } from '../config/env.ts';
 import type { IDataRepository } from '../repositories/types.ts';
 import { ValidationError } from '../services/validationService.ts';
-import { AiOpsStore } from '../services/aiOpsStore.ts';
+import { AiOpsStore, PROVIDER_MODEL_CATALOG } from '../services/aiOpsStore.ts';
 import { AiOrchestrator } from '../services/aiOrchestrator.ts';
 import {
   assertAiAdmin,
@@ -74,16 +74,27 @@ export async function handleAiOpsRoute(params: {
   assertAiAdmin(user, snap.permissions);
 
   if (method === 'GET' && path === '/api/admin/ai/overview') {
-    const tools = buildScopedTools(env, repo, snap.ignoredErrorCodes);
+    const tools = buildScopedTools(env, repo, snap.ignoredErrorCodes, { router: ai.router, store: ai.store });
+    const withTimeout = <T>(p: Promise<T>, ms: number, fallback: T): Promise<T> =>
+      Promise.race([p, new Promise<T>((resolve) => setTimeout(() => resolve(fallback), ms))]);
     const [errorCenter, systemCheck] = await Promise.all([
-      tools['error_center.summary'].execute(user, {}).catch(() => ({ openCount: 0, mismatchCount: 0, errors: [] })),
-      runSystemCheckMatrix({ env, repo, actorEmail: user.email, providers: snap.providers }),
+      withTimeout(
+        tools['error_center.summary'].execute(user, {}).catch(() => ({ openCount: 0, mismatchCount: 0, errors: [] })),
+        7500,
+        { openCount: 0, mismatchCount: 0, errors: [], timedOut: true }
+      ),
+      withTimeout(
+        runSystemCheckMatrix({ env, repo, actorEmail: user.email, providers: snap.providers }),
+        7500,
+        []
+      ),
     ]);
     respond(
       200,
       {
         ok: true,
         ...snap,
+        modelCatalog: PROVIDER_MODEL_CATALOG,
         errorCenter,
         systemCheck,
       },
@@ -186,6 +197,14 @@ export async function handleAiOpsRoute(params: {
     }
   }
 
+  const provModelsMatch = path.match(/^\/api\/admin\/ai\/providers\/(CLAUDE|GEMINI|OPENAI|OPENROUTER)\/models$/i);
+  if (method === 'GET' && provModelsMatch) {
+    const provider = provModelsMatch[1].toUpperCase() as AiProviderId;
+    const catalogRes = await ai.router.listAvailableModels(user.email, provider);
+    respond(200, { ok: true, ...catalogRes }, 'no-store');
+    return true;
+  }
+
   const provTestMatch = path.match(/^\/api\/admin\/ai\/providers\/(CLAUDE|GEMINI|OPENAI|OPENROUTER)\/test$/i);
   if (method === 'POST' && provTestMatch) {
     const provider = provTestMatch[1].toUpperCase() as AiProviderId;
@@ -247,7 +266,7 @@ export async function handleAiOpsRoute(params: {
   if (method === 'POST' && toolMatch) {
     const toolName = decodeURIComponent(toolMatch[1]);
     const body = await readJsonBody(req);
-    const tools = buildScopedTools(env, repo, snap.ignoredErrorCodes);
+    const tools = buildScopedTools(env, repo, snap.ignoredErrorCodes, { router: ai.router, store: ai.store });
     const tool = tools[toolName];
     if (!tool) {
       respond(404, { ok: false, errorCode: 'SNP-AI-TOOL-404', message: `Tool ${toolName} is not registered.` });

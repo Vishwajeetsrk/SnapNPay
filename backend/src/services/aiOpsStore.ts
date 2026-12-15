@@ -14,12 +14,64 @@ import type {
   AiApprovalRequest,
   AiBudgetSettings,
   AiMemoryItem,
+  AiModelOption,
   AiPermissionMatrix,
   AiProviderConfig,
   AiProviderId,
   AiUsageRecord,
   EncryptedSecretEnvelope,
 } from '../types/aiOps.ts';
+
+export const PROVIDER_MODEL_CATALOG: Record<AiProviderId, AiModelOption[]> = {
+  CLAUDE: [
+    { id: 'claude-sonnet-4-20250514', label: 'Claude Sonnet 4 (Recommended)', tier: 'BALANCED', supportsVision: true },
+    { id: 'claude-opus-4-20250514', label: 'Claude Opus 4 (Deepest Reasoning)', tier: 'PREMIUM', supportsVision: true },
+    { id: 'claude-3-7-sonnet-latest', label: 'Claude 3.7 Sonnet (Extended Thinking)', tier: 'BALANCED', supportsVision: true },
+    { id: 'claude-3-5-sonnet-latest', label: 'Claude 3.5 Sonnet v2', tier: 'BALANCED', supportsVision: true },
+    { id: 'claude-3-5-haiku-latest', label: 'Claude 3.5 Haiku (Fast)', tier: 'FAST', supportsVision: false },
+  ],
+  GEMINI: [
+    { id: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash (Fast + Vision OCR)', tier: 'FAST', supportsVision: true },
+    { id: 'gemini-2.5-pro', label: 'Gemini 2.5 Pro (Complex Analysis + Vision)', tier: 'PREMIUM', supportsVision: true },
+    { id: 'gemini-2.5-flash-lite', label: 'Gemini 2.5 Flash-Lite (Ultra Fast)', tier: 'FAST', supportsVision: true },
+    { id: 'gemini-2.0-flash', label: 'Gemini 2.0 Flash (Vision + OCR)', tier: 'FAST', supportsVision: true },
+    { id: 'gemini-1.5-pro', label: 'Gemini 1.5 Pro', tier: 'BALANCED', supportsVision: true },
+  ],
+  OPENAI: [
+    { id: 'gpt-4o-mini', label: 'GPT-4o Mini (Fast + Vision)', tier: 'FAST', supportsVision: true },
+    { id: 'gpt-4o', label: 'GPT-4o (Flagship + Vision)', tier: 'BALANCED', supportsVision: true },
+    { id: 'gpt-4.1', label: 'GPT-4.1 (Coding & Ops)', tier: 'PREMIUM', supportsVision: true },
+    { id: 'gpt-4.1-mini', label: 'GPT-4.1 Mini', tier: 'FAST', supportsVision: true },
+    { id: 'o4-mini', label: 'o4-mini (Reasoning + Vision)', tier: 'REASONING', supportsVision: true },
+    { id: 'o3-mini', label: 'o3-mini (Reasoning)', tier: 'REASONING', supportsVision: false },
+  ],
+  OPENROUTER: [
+    { id: 'openrouter/auto', label: 'OpenRouter Auto Router', tier: 'AUTO', supportsVision: true },
+    { id: 'anthropic/claude-sonnet-4', label: 'Anthropic: Claude Sonnet 4', tier: 'BALANCED', supportsVision: true },
+    { id: 'anthropic/claude-opus-4', label: 'Anthropic: Claude Opus 4', tier: 'PREMIUM', supportsVision: true },
+    { id: 'google/gemini-2.5-flash', label: 'Google: Gemini 2.5 Flash', tier: 'FAST', supportsVision: true },
+    { id: 'google/gemini-2.5-pro', label: 'Google: Gemini 2.5 Pro', tier: 'PREMIUM', supportsVision: true },
+    { id: 'openai/gpt-4o-mini', label: 'OpenAI: GPT-4o Mini', tier: 'FAST', supportsVision: true },
+    { id: 'openai/gpt-4o', label: 'OpenAI: GPT-4o', tier: 'BALANCED', supportsVision: true },
+    { id: 'deepseek/deepseek-r1', label: 'DeepSeek R1 (Reasoning)', tier: 'REASONING', supportsVision: false },
+    { id: 'meta-llama/llama-3.3-70b-instruct', label: 'Meta: Llama 3.3 70B Instruct', tier: 'BALANCED', supportsVision: false },
+    { id: 'qwen/qwen-2.5-vl-72b-instruct', label: 'Qwen 2.5 VL 72B (Vision)', tier: 'VISION', supportsVision: true },
+  ],
+};
+
+const LEGACY_DEFAULT_ALLOWED_MODELS = [
+  'claude-sonnet-4-20250514',
+  'claude-3-5-haiku-latest',
+  'gemini-2.5-flash',
+  'gemini-2.5-pro',
+  'gpt-4o-mini',
+  'openai/gpt-4o-mini',
+];
+
+function isLegacyDefaultModelAllowlist(list: unknown): boolean {
+  if (!Array.isArray(list) || list.length !== LEGACY_DEFAULT_ALLOWED_MODELS.length) return false;
+  return LEGACY_DEFAULT_ALLOWED_MODELS.every((m) => list.includes(m));
+}
 
 export interface PersistedAiOpsState {
   secrets: Partial<Record<AiProviderId, EncryptedSecretEnvelope>>;
@@ -41,14 +93,7 @@ export const DEFAULT_AI_BUDGET: AiBudgetSettings = {
   maxToolCallsPerRun: 8,
   autoFallback: false,
   allowedProviders: ['CLAUDE', 'GEMINI', 'OPENAI', 'OPENROUTER'],
-  allowedModels: [
-    'claude-sonnet-4-20250514',
-    'claude-3-5-haiku-latest',
-    'gemini-2.5-flash',
-    'gemini-2.5-pro',
-    'gpt-4o-mini',
-    'openai/gpt-4o-mini',
-  ],
+  allowedModels: [],
   preferredProvider: 'CLAUDE',
 };
 
@@ -175,7 +220,15 @@ export class AiOpsStore {
       this.state.permissions = { ...DEFAULT_AI_PERMISSIONS, ...raw.permissions };
     }
     if (raw.budget) {
-      this.state.budget = { ...DEFAULT_AI_BUDGET, ...raw.budget };
+      this.state.budget = {
+        ...DEFAULT_AI_BUDGET,
+        ...raw.budget,
+        allowedModels: isLegacyDefaultModelAllowlist(raw.budget.allowedModels)
+          ? []
+          : Array.isArray(raw.budget.allowedModels)
+            ? raw.budget.allowedModels
+            : [],
+      };
     }
     if (Array.isArray(raw.usage)) this.state.usage = raw.usage.slice(-180);
     if (Array.isArray(raw.approvals)) this.state.approvals = raw.approvals.slice(0, 120);

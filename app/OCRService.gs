@@ -124,14 +124,18 @@ function extractReceiptInlineData_(uploadedBill) {
 }
 
 function callGeminiFlashGenerate_(apiKey, body) {
-  const models = ['gemini-3-flash-preview', 'gemini-flash-latest'];
+  const cleanKey = String(apiKey || '').trim();
+  const models = ['gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-flash-latest'];
   let lastResponse = null;
   for (let i = 0; i < models.length; i++) {
     const endpoint = 'https://generativelanguage.googleapis.com/v1beta/models/' +
-      models[i] + ':generateContent?key=' + encodeURIComponent(apiKey);
+      models[i] + ':generateContent';
     lastResponse = UrlFetchApp.fetch(endpoint, {
       method: 'post',
       contentType: 'application/json',
+      headers: {
+        'x-goog-api-key': cleanKey
+      },
       muteHttpExceptions: true,
       payload: JSON.stringify(body)
     });

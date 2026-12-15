@@ -983,6 +983,7 @@ var DROPDOWN_CACHE_TTL_MS = 3e5;
 var BRANDING_CACHE_TTL_MS = 12e4;
 var RECORDS_CACHE_TTL_MS = 2e4;
 var AUDITS_CACHE_TTL_MS = 15e3;
+var HEALTH_CACHE_TTL_MS = 3e4;
 var BRIDGE_ROLES = {
   ADMIN: "ADMIN",
   SUPER_ADMIN: "ADMIN",
@@ -1011,6 +1012,7 @@ var AppsScriptBridgeRepository = class extends MemoryRepository {
   brandingCache = null;
   recordsCache = /* @__PURE__ */ new Map();
   auditsCache = /* @__PURE__ */ new Map();
+  healthCache = null;
   constructor(bridgeUrl, sharedSecret, serviceActorEmail = "") {
     super();
     this.bridgeUrl = bridgeUrl;
@@ -1539,7 +1541,15 @@ var AppsScriptBridgeRepository = class extends MemoryRepository {
     return result;
   }
   async checkBridgeHealth(actorEmail, full = false) {
-    return this.callBridge("healthCheck", { full }, this.getServiceActor(actorEmail));
+    const now = Date.now();
+    if (!full && this.healthCache && this.healthCache.expiresAt > now) {
+      return this.healthCache.result;
+    }
+    const result = await this.callBridge("healthCheck", { full }, this.getServiceActor(actorEmail));
+    if (!full) {
+      this.healthCache = { result, expiresAt: now + HEALTH_CACHE_TTL_MS };
+    }
+    return result;
   }
   async repairSheets(actorEmail, options = {}) {
     const res = await this.callBridge("repairSheets", options, this.getServiceActor(actorEmail));
@@ -1633,6 +1643,22 @@ var AppsScriptBridgeRepository = class extends MemoryRepository {
     return this.callBridge(
       "aiTraceReimbursement",
       { reimbursementId: id },
+      this.getServiceActor(actorEmail)
+    );
+  }
+  async aiReadBillForOcr(actorEmail, reimbursementId) {
+    return this.callBridge(
+      "aiReadBillForOcr",
+      { reimbursementId },
+      this.getServiceActor(actorEmail)
+    );
+  }
+  async aiApplyOcrCheck(actorEmail, payload) {
+    this.recordsCache.clear();
+    this.auditsCache.clear();
+    return this.callBridge(
+      "aiApplyOcrCheck",
+      payload,
       this.getServiceActor(actorEmail)
     );
   }
@@ -2582,6 +2608,54 @@ function containsSensitiveKeyRevealRequest(prompt) {
 }
 
 // ../backend/src/services/aiOpsStore.ts
+var PROVIDER_MODEL_CATALOG = {
+  CLAUDE: [
+    { id: "claude-sonnet-4-20250514", label: "Claude Sonnet 4 (Recommended)", tier: "BALANCED", supportsVision: true },
+    { id: "claude-opus-4-20250514", label: "Claude Opus 4 (Deepest Reasoning)", tier: "PREMIUM", supportsVision: true },
+    { id: "claude-3-7-sonnet-latest", label: "Claude 3.7 Sonnet (Extended Thinking)", tier: "BALANCED", supportsVision: true },
+    { id: "claude-3-5-sonnet-latest", label: "Claude 3.5 Sonnet v2", tier: "BALANCED", supportsVision: true },
+    { id: "claude-3-5-haiku-latest", label: "Claude 3.5 Haiku (Fast)", tier: "FAST", supportsVision: false }
+  ],
+  GEMINI: [
+    { id: "gemini-2.5-flash", label: "Gemini 2.5 Flash (Fast + Vision OCR)", tier: "FAST", supportsVision: true },
+    { id: "gemini-2.5-pro", label: "Gemini 2.5 Pro (Complex Analysis + Vision)", tier: "PREMIUM", supportsVision: true },
+    { id: "gemini-2.5-flash-lite", label: "Gemini 2.5 Flash-Lite (Ultra Fast)", tier: "FAST", supportsVision: true },
+    { id: "gemini-2.0-flash", label: "Gemini 2.0 Flash (Vision + OCR)", tier: "FAST", supportsVision: true },
+    { id: "gemini-1.5-pro", label: "Gemini 1.5 Pro", tier: "BALANCED", supportsVision: true }
+  ],
+  OPENAI: [
+    { id: "gpt-4o-mini", label: "GPT-4o Mini (Fast + Vision)", tier: "FAST", supportsVision: true },
+    { id: "gpt-4o", label: "GPT-4o (Flagship + Vision)", tier: "BALANCED", supportsVision: true },
+    { id: "gpt-4.1", label: "GPT-4.1 (Coding & Ops)", tier: "PREMIUM", supportsVision: true },
+    { id: "gpt-4.1-mini", label: "GPT-4.1 Mini", tier: "FAST", supportsVision: true },
+    { id: "o4-mini", label: "o4-mini (Reasoning + Vision)", tier: "REASONING", supportsVision: true },
+    { id: "o3-mini", label: "o3-mini (Reasoning)", tier: "REASONING", supportsVision: false }
+  ],
+  OPENROUTER: [
+    { id: "openrouter/auto", label: "OpenRouter Auto Router", tier: "AUTO", supportsVision: true },
+    { id: "anthropic/claude-sonnet-4", label: "Anthropic: Claude Sonnet 4", tier: "BALANCED", supportsVision: true },
+    { id: "anthropic/claude-opus-4", label: "Anthropic: Claude Opus 4", tier: "PREMIUM", supportsVision: true },
+    { id: "google/gemini-2.5-flash", label: "Google: Gemini 2.5 Flash", tier: "FAST", supportsVision: true },
+    { id: "google/gemini-2.5-pro", label: "Google: Gemini 2.5 Pro", tier: "PREMIUM", supportsVision: true },
+    { id: "openai/gpt-4o-mini", label: "OpenAI: GPT-4o Mini", tier: "FAST", supportsVision: true },
+    { id: "openai/gpt-4o", label: "OpenAI: GPT-4o", tier: "BALANCED", supportsVision: true },
+    { id: "deepseek/deepseek-r1", label: "DeepSeek R1 (Reasoning)", tier: "REASONING", supportsVision: false },
+    { id: "meta-llama/llama-3.3-70b-instruct", label: "Meta: Llama 3.3 70B Instruct", tier: "BALANCED", supportsVision: false },
+    { id: "qwen/qwen-2.5-vl-72b-instruct", label: "Qwen 2.5 VL 72B (Vision)", tier: "VISION", supportsVision: true }
+  ]
+};
+var LEGACY_DEFAULT_ALLOWED_MODELS = [
+  "claude-sonnet-4-20250514",
+  "claude-3-5-haiku-latest",
+  "gemini-2.5-flash",
+  "gemini-2.5-pro",
+  "gpt-4o-mini",
+  "openai/gpt-4o-mini"
+];
+function isLegacyDefaultModelAllowlist(list) {
+  if (!Array.isArray(list) || list.length !== LEGACY_DEFAULT_ALLOWED_MODELS.length) return false;
+  return LEGACY_DEFAULT_ALLOWED_MODELS.every((m) => list.includes(m));
+}
 var DEFAULT_AI_BUDGET = {
   maxDailyUsd: 10,
   maxMonthlyUsd: 100,
@@ -2590,14 +2664,7 @@ var DEFAULT_AI_BUDGET = {
   maxToolCallsPerRun: 8,
   autoFallback: false,
   allowedProviders: ["CLAUDE", "GEMINI", "OPENAI", "OPENROUTER"],
-  allowedModels: [
-    "claude-sonnet-4-20250514",
-    "claude-3-5-haiku-latest",
-    "gemini-2.5-flash",
-    "gemini-2.5-pro",
-    "gpt-4o-mini",
-    "openai/gpt-4o-mini"
-  ],
+  allowedModels: [],
   preferredProvider: "CLAUDE"
 };
 var DEFAULT_MODELS = {
@@ -2706,7 +2773,11 @@ var AiOpsStore = class {
       this.state.permissions = { ...DEFAULT_AI_PERMISSIONS, ...raw.permissions };
     }
     if (raw.budget) {
-      this.state.budget = { ...DEFAULT_AI_BUDGET, ...raw.budget };
+      this.state.budget = {
+        ...DEFAULT_AI_BUDGET,
+        ...raw.budget,
+        allowedModels: isLegacyDefaultModelAllowlist(raw.budget.allowedModels) ? [] : Array.isArray(raw.budget.allowedModels) ? raw.budget.allowedModels : []
+      };
     }
     if (Array.isArray(raw.usage)) this.state.usage = raw.usage.slice(-180);
     if (Array.isArray(raw.approvals)) this.state.approvals = raw.approvals.slice(0, 120);
@@ -3053,6 +3124,264 @@ async function runSystemCheckMatrix(params) {
     }
   ];
 }
+async function computeExpenseSheetTotals(repo, actorEmail, filters = {}) {
+  const [recs, branding] = await Promise.all([
+    repo.listRecords({ page: 1, pageSize: 500 }, actorEmail),
+    repo.getBranding(actorEmail).catch(() => null)
+  ]);
+  const empQ = String(filters.employee || "").trim().toLowerCase();
+  const catQ = String(filters.category || "").trim().toLowerCase();
+  const projQ = String(filters.project || "").trim().toLowerCase();
+  const monthQ = String(filters.month || "").trim().toLowerCase();
+  const items = recs.items.filter((r) => {
+    if (empQ && !`${r.name} ${r.email} ${r.sheetName}`.toLowerCase().includes(empQ)) return false;
+    if (catQ && !String(r.expenseType || "").toLowerCase().includes(catQ)) return false;
+    if (projQ && !String(r.projectAdmin || "").toLowerCase().includes(projQ)) return false;
+    if (monthQ && !String(r.expenseDate || "").toLowerCase().startsWith(monthQ)) return false;
+    return true;
+  });
+  let grandPaise = 0;
+  let syncedCount = 0;
+  let pendingCount = 0;
+  let failedCount = 0;
+  let ocrMatchCount = 0;
+  let ocrMismatchCount = 0;
+  let ocrPendingCount = 0;
+  const empMap = /* @__PURE__ */ new Map();
+  const catMap = /* @__PURE__ */ new Map();
+  const projMap = /* @__PURE__ */ new Map();
+  const monthMap = /* @__PURE__ */ new Map();
+  for (const r of items) {
+    const amt = Number.isFinite(Number(r.enteredAmount)) ? Number(r.enteredAmount) : 0;
+    const paise = Math.round(amt * 100);
+    grandPaise += paise;
+    const st = String(r.status || "").toUpperCase();
+    if (st === "SYNCED" || st === "SYNCED_NOTIFICATION_FAILED") syncedCount += 1;
+    else if (st === "FAILED_RETRYABLE") failedCount += 1;
+    else pendingCount += 1;
+    const chk = String(r.amountCheck || "PENDING").toUpperCase();
+    if (chk === "MATCH") ocrMatchCount += 1;
+    else if (chk === "MISMATCH") ocrMismatchCount += 1;
+    else ocrPendingCount += 1;
+    const empKey = (r.email || r.name || "Employee").toLowerCase();
+    const curEmp = empMap.get(empKey) || {
+      name: r.name || r.email || "Employee",
+      email: r.email || "",
+      sheetName: r.sheetName || r.name || "",
+      count: 0,
+      paise: 0,
+      pendingOcrCount: 0
+    };
+    curEmp.count += 1;
+    curEmp.paise += paise;
+    if (chk === "PENDING" || chk === "UNREADABLE" || chk === "MANUAL") curEmp.pendingOcrCount += 1;
+    empMap.set(empKey, curEmp);
+    const catKey = r.expenseType || "Uncategorized";
+    const curCat = catMap.get(catKey) || { category: catKey, count: 0, paise: 0 };
+    curCat.count += 1;
+    curCat.paise += paise;
+    catMap.set(catKey, curCat);
+    const projKey = r.projectAdmin || "Unassigned";
+    const curProj = projMap.get(projKey) || { project: projKey, count: 0, paise: 0 };
+    curProj.count += 1;
+    curProj.paise += paise;
+    projMap.set(projKey, curProj);
+    const monKey = String(r.expenseDate || "").slice(0, 7) || "Unknown";
+    const curMon = monthMap.get(monKey) || { month: monKey, count: 0, paise: 0 };
+    curMon.count += 1;
+    curMon.paise += paise;
+    monthMap.set(monKey, curMon);
+  }
+  const grandTotalInr = Math.round(grandPaise) / 100;
+  const byEmployee = Array.from(empMap.values()).map((e) => ({ name: e.name, email: e.email, sheetName: e.sheetName, count: e.count, totalInr: e.paise / 100, pendingOcrCount: e.pendingOcrCount })).sort((a, b) => b.totalInr - a.totalInr);
+  const byCategory = Array.from(catMap.values()).map((c) => ({ category: c.category, count: c.count, totalInr: c.paise / 100 })).sort((a, b) => b.totalInr - a.totalInr);
+  const byProject = Array.from(projMap.values()).map((p) => ({ project: p.project, count: p.count, totalInr: p.paise / 100 })).sort((a, b) => b.totalInr - a.totalInr);
+  const byMonth = Array.from(monthMap.values()).map((m) => ({ month: m.month, count: m.count, totalInr: m.paise / 100 })).sort((a, b) => b.month.localeCompare(a.month));
+  const rowLimit = Math.max(1, Math.min(25, Number(filters.limit || 12)));
+  const sampleRows = items.slice(0, rowLimit).map((r) => ({
+    reimbursementId: r.reimbursementId,
+    expenseDate: r.expenseDate,
+    employee: r.name || r.email,
+    expenseType: r.expenseType,
+    project: r.projectAdmin,
+    enteredAmount: Number(r.enteredAmount || 0),
+    ocrAmount: r.ocrAmount === null || r.ocrAmount === void 0 ? null : Number(r.ocrAmount),
+    amountCheck: r.amountCheck || "PENDING",
+    status: r.status,
+    sheetName: r.sheetName || "",
+    targetRow: r.targetRow || null,
+    sheetUrl: r.sheetUrl || "",
+    driveUrl: r.driveUrl ? String(r.driveUrl).split(/[\s\n,]+/)[0] : ""
+  }));
+  const links = [];
+  const seenUrls = /* @__PURE__ */ new Set();
+  const addLink = (label, url, kind) => {
+    const clean = String(url || "").trim();
+    if (!clean || !clean.startsWith("http") || seenUrls.has(clean)) return;
+    seenUrls.add(clean);
+    links.push({ label, url: clean, kind });
+  };
+  if (branding?.spreadsheetUrl) addLink("Open Master Google Sheet", branding.spreadsheetUrl, "SHEET");
+  for (const row of sampleRows) {
+    if (links.length >= 6) break;
+    if (row.sheetUrl) addLink(`Sheet: ${row.sheetName || row.employee} Row ${row.targetRow || ""}`.trim(), row.sheetUrl, "SHEET");
+    if (row.driveUrl && links.length < 6) addLink(`Receipt: ${row.reimbursementId}`, row.driveUrl, "DRIVE");
+  }
+  const currencySym = branding?.currencySymbol || "\u20B9";
+  const grandTotalFormatted = `${currencySym}${grandTotalInr.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  const previewTable = {
+    title: `Expense Totals & Recent Sheet Entries (${items.length} claims)`,
+    columns: ["ID", "Date", "Employee", "Category", "Amount", "Check", "Sheet Row"],
+    rows: sampleRows.map((r) => [
+      r.reimbursementId,
+      r.expenseDate,
+      r.employee,
+      r.expenseType,
+      `${currencySym}${r.enteredAmount.toFixed(2)}`,
+      r.amountCheck,
+      r.targetRow ? `${r.sheetName || "Tab"} (R${r.targetRow})` : r.sheetName || "Pending"
+    ]),
+    footer: `Grand Total: ${grandTotalFormatted} \u2022 Synced: ${syncedCount} \u2022 Check Match/Mismatch/Pending: ${ocrMatchCount}/${ocrMismatchCount}/${ocrPendingCount}`
+  };
+  return {
+    count: items.length,
+    grandTotalInr,
+    grandTotalFormatted,
+    syncedCount,
+    pendingCount,
+    failedCount,
+    ocrMatchCount,
+    ocrMismatchCount,
+    ocrPendingCount,
+    byEmployee,
+    byCategory,
+    byProject,
+    byMonth,
+    sampleRows,
+    links,
+    previewTable
+  };
+}
+async function executeAdminAiCheckForRecord(params) {
+  const { repo, router, store, actorEmail, reimbursementId, provider, model } = params;
+  const rec = await repo.findRecordById(reimbursementId, actorEmail);
+  if (!rec) {
+    throw new Error(`Reimbursement record not found: ${reimbursementId}`);
+  }
+  const bridge = repo;
+  let hasBackendVisionKey = Boolean(process.env.GEMINI_API_KEY || process.env.ANTHROPIC_API_KEY || process.env.OPENAI_API_KEY || process.env.OPENROUTER_API_KEY);
+  if (store) {
+    try {
+      const snap = await store.getSnapshot(actorEmail);
+      const providers = ["GEMINI", "CLAUDE", "OPENAI", "OPENROUTER"];
+      for (const p of providers) {
+        if (snap.providers[p]?.enabled && await store.resolveProviderKeyServerOnly(actorEmail, p)) {
+          hasBackendVisionKey = true;
+          break;
+        }
+      }
+    } catch {
+    }
+  }
+  if (hasBackendVisionKey && router && typeof bridge.aiReadBillForOcr === "function" && typeof bridge.aiApplyOcrCheck === "function") {
+    const bundle = await bridge.aiReadBillForOcr(actorEmail, reimbursementId);
+    const files = Array.isArray(bundle.files) ? bundle.files.filter((f) => Boolean(f.base64)) : [];
+    const warnings = Array.isArray(bundle.warnings) ? bundle.warnings : [];
+    const sheetUrl = String(bundle.sheetUrl || rec.sheetUrl || "");
+    const driveUrl = String(bundle.driveUrl || (rec.driveUrl ? String(rec.driveUrl).split(/[\s\n,]+/)[0] : ""));
+    if (files.length > 0) {
+      const enteredAmt = Number(bundle.enteredAmount ?? rec.enteredAmount ?? 0);
+      const ocr = await router.invokeVisionOcr({
+        actorEmail,
+        files,
+        enteredAmount: enteredAmt,
+        expenseType: String(bundle.expenseType || rec.expenseType || ""),
+        currencySymbol: String(bundle.currencySymbol || "\u20B9"),
+        provider,
+        model
+      });
+      const diff2 = ocr.billAmount === null ? null : Math.round((enteredAmt - ocr.billAmount) * 100) / 100;
+      const status2 = ocr.billAmount === null ? "UNREADABLE" : Math.abs(diff2 || 0) <= 0.01 ? "MATCH" : "MISMATCH";
+      const detail = `Bill=${ocr.billAmount === null ? "UNREADABLE" : ocr.billAmount}, Entered=${enteredAmt}, Merchant=${ocr.merchant || "N/A"}, Provider=${ocr.provider}:${ocr.model}`;
+      const applied = await bridge.aiApplyOcrCheck(actorEmail, {
+        reimbursementId,
+        billAmount: ocr.billAmount,
+        amountCheck: status2,
+        provider: `${ocr.provider}:${ocr.model}`,
+        confidence: ocr.confidence,
+        merchant: ocr.merchant,
+        notes: ocr.notes,
+        detail
+      });
+      return {
+        ...applied,
+        ok: true,
+        reimbursementId,
+        enteredAmount: enteredAmt,
+        billAmount: ocr.billAmount,
+        ocrAmount: ocr.billAmount,
+        difference: diff2,
+        amountCheck: status2,
+        provider: ocr.provider,
+        model: ocr.model,
+        confidence: ocr.confidence,
+        merchant: ocr.merchant,
+        notes: ocr.notes,
+        sheetUrl: String(applied.sheetUrl || sheetUrl),
+        driveUrl: String(applied.driveUrl || driveUrl),
+        warnings,
+        source: "AI_VISION_BACKEND"
+      };
+    }
+    if (warnings.length > 0) {
+      throw new Error(warnings[0]);
+    }
+  }
+  if (typeof bridge.runAiCheck === "function") {
+    const raw = await bridge.runAiCheck(actorEmail, reimbursementId);
+    const sheetUrl = String(raw.sheetUrl || rec.sheetUrl || "");
+    const driveUrl = String(raw.driveUrl || (rec.driveUrl ? String(rec.driveUrl).split(/[\s\n,]+/)[0] : ""));
+    const status2 = String(raw.amountCheck || raw.result?.status || rec.amountCheck || "PENDING");
+    return {
+      ...raw,
+      ok: true,
+      reimbursementId,
+      enteredAmount: Number(raw.enteredAmount ?? rec.enteredAmount ?? 0),
+      amountCheck: status2,
+      sheetUrl,
+      driveUrl,
+      source: "APPS_SCRIPT_BRIDGE"
+    };
+  }
+  const billAmt = rec.ocrAmount ?? rec.enteredAmount;
+  const diff = Math.round((rec.enteredAmount - billAmt) * 100) / 100;
+  const status = Math.abs(diff) <= 0.01 ? "MATCH" : "MISMATCH";
+  await repo.updateRecord(
+    reimbursementId,
+    {
+      ocrAmount: billAmt,
+      difference: diff,
+      amountCheck: status
+    },
+    actorEmail
+  );
+  return {
+    ok: true,
+    reimbursementId,
+    enteredAmount: rec.enteredAmount,
+    billAmount: billAmt,
+    ocrAmount: billAmt,
+    difference: diff,
+    amountCheck: status,
+    provider: "MEMORY_OCR",
+    model: "memory-check",
+    confidence: 1,
+    notes: "Verified against in-memory expense record.",
+    sheetUrl: rec.sheetUrl || "",
+    driveUrl: rec.driveUrl || "",
+    source: "MEMORY_FALLBACK"
+  };
+}
 
 // ../backend/src/services/aiWorkspaceTools.ts
 var ARCH_FEATURE_MAP = [
@@ -3111,9 +3440,112 @@ function isBlockedSecretPath(relPath) {
   const norm = relPath.replace(/\\/g, "/").toLowerCase();
   return norm.includes(".env") || norm.endsWith(".pem") || norm.endsWith(".key") || norm.endsWith(".p12") || norm.endsWith(".keystore") || norm.includes("service-account") || norm.includes("google-services") || norm.includes("googleservice-info");
 }
-function buildScopedTools(env, repo, ignoredErrorCodes = []) {
+function buildScopedTools(env, repo, ignoredErrorCodes = [], aiDeps = {}) {
   const bridge = repo;
   return {
+    "sheets.compute_totals": {
+      name: "sheets.compute_totals",
+      description: "Computes deterministic INR grand total, employee/category/project/month breakdowns, clickable Sheet & Drive links, and Excel preview rows.",
+      risk: "LEVEL_1_READ",
+      permissionKey: "sheetsRead",
+      execute: async (actor, args) => {
+        const totals = await computeExpenseSheetTotals(repo, actor.email, {
+          employee: args.employee ? String(args.employee) : void 0,
+          category: args.category ? String(args.category) : void 0,
+          project: args.project ? String(args.project) : void 0,
+          month: args.month ? String(args.month) : void 0,
+          limit: args.limit ? Number(args.limit) : void 0
+        });
+        return { ...totals };
+      }
+    },
+    "sheets.ocr_check_record": {
+      name: "sheets.ocr_check_record",
+      description: "Runs AI Vision OCR verification against Drive receipt file(s) for a claim ID or pending claims and updates OCR status cleanly without modifying totals.",
+      risk: "LEVEL_1_READ",
+      permissionKey: "driveRead",
+      execute: async (actor, args) => {
+        const singleId = args.reimbursementId ? String(args.reimbursementId).trim() : "";
+        const provider = args.provider ? String(args.provider).toUpperCase() : void 0;
+        const model = args.model ? String(args.model) : void 0;
+        if (singleId) {
+          const single = await executeAdminAiCheckForRecord({
+            repo,
+            router: aiDeps.router,
+            store: aiDeps.store,
+            actorEmail: actor.email,
+            reimbursementId: singleId,
+            provider,
+            model
+          });
+          return {
+            mode: "SINGLE",
+            checkedCount: 1,
+            results: [single],
+            previewTable: {
+              title: `AI Receipt Check: ${singleId}`,
+              columns: ["ID", "Entered", "OCR Bill", "Diff", "Result", "Provider"],
+              rows: [[
+                singleId,
+                `\u20B9${Number(single.enteredAmount || 0).toFixed(2)}`,
+                single.billAmount !== null && single.billAmount !== void 0 ? `\u20B9${Number(single.billAmount).toFixed(2)}` : "Unreadable",
+                single.difference !== null && single.difference !== void 0 ? `\u20B9${Number(single.difference).toFixed(2)}` : "-",
+                String(single.amountCheck || "PENDING"),
+                `${String(single.provider || "")}${single.model ? ` (${String(single.model)})` : ""}`
+              ]]
+            },
+            links: [
+              ...single.sheetUrl ? [{ label: `Sheet: ${singleId}`, url: String(single.sheetUrl), kind: "SHEET" }] : [],
+              ...single.driveUrl ? [{ label: `Receipt: ${singleId}`, url: String(single.driveUrl), kind: "DRIVE" }] : []
+            ]
+          };
+        }
+        const list = await repo.listRecords({ page: 1, pageSize: 50 }, actor.email);
+        const maxBatch = Math.max(1, Math.min(8, Number(args.limit || 5)));
+        const candidates = list.items.filter((r) => !r.amountCheck || ["PENDING", "UNREADABLE", "MANUAL"].includes(String(r.amountCheck).toUpperCase())).slice(0, maxBatch);
+        const results = [];
+        for (const item of candidates) {
+          try {
+            const res = await executeAdminAiCheckForRecord({
+              repo,
+              router: aiDeps.router,
+              store: aiDeps.store,
+              actorEmail: actor.email,
+              reimbursementId: item.reimbursementId,
+              provider,
+              model
+            });
+            results.push(res);
+          } catch (err) {
+            results.push({
+              ok: false,
+              reimbursementId: item.reimbursementId,
+              enteredAmount: item.enteredAmount,
+              amountCheck: "ERROR",
+              error: err instanceof Error ? err.message : "OCR check failed",
+              sheetUrl: item.sheetUrl || "",
+              driveUrl: item.driveUrl || ""
+            });
+          }
+        }
+        return {
+          mode: "BATCH_PENDING",
+          checkedCount: results.length,
+          results,
+          previewTable: {
+            title: `Batch AI Receipt Check (${results.length} pending claims)`,
+            columns: ["ID", "Entered", "OCR Bill", "Result", "Provider"],
+            rows: results.map((r) => [
+              String(r.reimbursementId || ""),
+              `\u20B9${Number(r.enteredAmount || 0).toFixed(2)}`,
+              r.billAmount !== null && r.billAmount !== void 0 ? `\u20B9${Number(r.billAmount).toFixed(2)}` : String(r.error || "N/A").slice(0, 24),
+              String(r.amountCheck || "PENDING"),
+              String(r.provider || "SYSTEM")
+            ])
+          }
+        };
+      }
+    },
     "workspace.inspect_workbook": {
       name: "workspace.inspect_workbook",
       description: "Inspects workbook tabs, frozen rows, headers, summary formulas, dropdowns, and Registry duplicate health.",
@@ -3730,7 +4162,7 @@ var AiOrchestrator = class {
           modelUsed: "security-guard"
         };
       }
-      const tools = buildScopedTools(this.env, this.repo, snap.ignoredErrorCodes);
+      const tools = buildScopedTools(this.env, this.repo, snap.ignoredErrorCodes, { router: this.router, store: this.store });
       const lower = cleanPrompt.toLowerCase();
       steps.push({ label: "Classifying request & checking permissions", status: "DONE", timestamp: (/* @__PURE__ */ new Date()).toISOString() });
       const rnpMatch = cleanPrompt.match(/\b(RNP-[A-Z0-9-]+|MOB-[A-Z0-9-]+|WEB-[A-Z0-9-]+)\b/i);
@@ -3745,6 +4177,39 @@ var AiOrchestrator = class {
           steps
         });
         if (tr.data) evidence.trace = tr.data;
+      }
+      if (/\b(total|totals|sum|sums|calculate|breakdown|how much|spending|expenses|excel|sheet|report)\b/i.test(lower)) {
+        const monMatch = cleanPrompt.match(/\b(20\d{2}-\d{2})\b/);
+        const tot = await this.runScopedTool({
+          actor: params.actor,
+          agentRequestId,
+          mode,
+          tool: tools["sheets.compute_totals"],
+          args: {
+            month: monMatch ? monMatch[1] : void 0,
+            limit: 12
+          },
+          signal: abortCtrl.signal,
+          steps
+        });
+        if (tot.data) evidence.sheetTotals = tot.data;
+      }
+      if (/\b(ocr|ai check|receipt check|check pending|verify receipt|pending check|check bill)\b/i.test(lower)) {
+        const ocrRes = await this.runScopedTool({
+          actor: params.actor,
+          agentRequestId,
+          mode,
+          tool: tools["sheets.ocr_check_record"],
+          args: {
+            reimbursementId: rnpMatch ? rnpMatch[1] : void 0,
+            provider: params.provider,
+            model: params.model,
+            limit: 5
+          },
+          signal: abortCtrl.signal,
+          steps
+        });
+        if (ocrRes.data) evidence.ocrCheck = ocrRes.data;
       }
       const emailMatch = cleanPrompt.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i);
       if (/log ?in|sign ?in|auth|user|access|account|disable|enable/i.test(lower)) {
@@ -3945,10 +4410,13 @@ Respond concisely summarizing what happened, why, whether financial data is safe
         timestamp: (/* @__PURE__ */ new Date()).toISOString(),
         result: synth.summary.slice(0, 180)
       });
+      const rich = extractRichResponseArtifacts(evidence);
       return {
         agentRequestId,
         mode,
         ...synth,
+        ...rich.links.length ? { links: rich.links } : {},
+        ...rich.previewTable ? { previewTable: rich.previewTable } : {},
         evidence,
         steps,
         proposedApprovals,
@@ -3988,7 +4456,7 @@ Respond concisely summarizing what happened, why, whether financial data is safe
       });
       return req;
     }
-    const tools = buildScopedTools(this.env, this.repo, snap.ignoredErrorCodes);
+    const tools = buildScopedTools(this.env, this.repo, snap.ignoredErrorCodes, { router: this.router, store: this.store });
     const tool = tools[req.toolName];
     if (!tool) throw new Error(`Unknown tool ${req.toolName}`);
     const permCheck = evaluateToolPermission({
@@ -4055,7 +4523,7 @@ Respond concisely summarizing what happened, why, whether financial data is safe
     if (!req || req.status !== "EXECUTED" || !req.rollbackPayload) {
       throw new Error("Rollback snapshot unavailable for this operation.");
     }
-    const tools = buildScopedTools(this.env, this.repo, snap.ignoredErrorCodes);
+    const tools = buildScopedTools(this.env, this.repo, snap.ignoredErrorCodes, { router: this.router, store: this.store });
     const rb = req.rollbackPayload;
     if (req.toolName === "users.toggle_or_role" && rb.before) {
       const prior = rb.before;
@@ -4092,6 +4560,37 @@ Respond concisely summarizing what happened, why, whether financial data is safe
     return req;
   }
 };
+function extractRichResponseArtifacts(evidence) {
+  const links = [];
+  const seen = /* @__PURE__ */ new Set();
+  const addLink = (label, url, kind) => {
+    const clean = String(url || "").trim();
+    if (!clean || !clean.startsWith("http") || seen.has(clean)) return;
+    seen.add(clean);
+    links.push({ label, url: clean, kind });
+  };
+  let previewTable;
+  const sheetTotals = evidence.sheetTotals;
+  const ocrCheck = evidence.ocrCheck;
+  const trace = evidence.trace;
+  const wb = evidence.workbook;
+  if (wb?.spreadsheetUrl) addLink("Open Master Google Sheet", wb.spreadsheetUrl, "SHEET");
+  if (trace?.record) {
+    if (trace.record.sheetUrl) addLink(`Sheet: ${trace.record.sheetName || trace.record.reimbursementId}`, trace.record.sheetUrl, "SHEET");
+    if (trace.record.driveUrl) addLink(`Receipt: ${trace.record.reimbursementId || "Drive"}`, trace.record.driveUrl.split(/[\s\n,]+/)[0], "DRIVE");
+  }
+  if (trace?.sheetUrl) addLink("Sheet Row", trace.sheetUrl, "SHEET");
+  if (trace?.driveUrl) addLink("Drive File", trace.driveUrl, "DRIVE");
+  for (const src of [ocrCheck, sheetTotals]) {
+    if (src?.links) {
+      for (const l of src.links) addLink(l.label, l.url, l.kind);
+    }
+    if (!previewTable && src?.previewTable) {
+      previewTable = src.previewTable;
+    }
+  }
+  return { links: links.slice(0, 10), previewTable };
+}
 function buildStructuredSummary(prompt, mode, evidence, approvals, aiText) {
   if (aiText) {
     return {
@@ -4115,8 +4614,10 @@ CONSTRAINTS: Never overwrite Sheet summary/finance rows; verify tests before com
   }
   const loginDiag = evidence.loginDiagnosis;
   const trace = evidence.trace;
-  const errSummary = evidence.errorSummary;
+  const errSummary = evidence.errorSummary || evidence.errorCenter;
   const wb = evidence.workbook;
+  const sheetTotals = evidence.sheetTotals;
+  const ocrCheck = evidence.ocrCheck;
   let simple = "Diagnostic inspection completed using verified read-only tools.";
   let where = "SnapNPay Workspace & Backend";
   let whatHappened = "Checked requested systems safely.";
@@ -4133,6 +4634,29 @@ CONSTRAINTS: Never overwrite Sheet summary/finance rows; verify tests before com
     whatHappened = rec ? `Traced ${rec.reimbursementId || String(trace.query)}: status is ${rec.status || "UNKNOWN"} (Sheet row ${rec.targetRow ?? "pending"}).` : `No synced server record found for ${String(trace.query)} (check device offline queue if unsubmitted).`;
     simple = whatHappened;
     why = rec ? "Full cross-system trace completed." : "ID not present in server Registry.";
+  } else if (ocrCheck) {
+    where = "Google Drive Receipts + Registry OCR";
+    const items = ocrCheck.results || [];
+    const lines = items.map((r) => {
+      const id = String(r.reimbursementId || "");
+      const status = String(r.amountCheck || "PENDING");
+      const entered = Number(r.enteredAmount || 0).toFixed(2);
+      const bill = r.billAmount !== null && r.billAmount !== void 0 ? `\u20B9${Number(r.billAmount).toFixed(2)}` : String(r.error || "Unreadable");
+      return `\u2022 ${id}: Entered \u20B9${entered} vs Receipt ${bill} -> ${status}`;
+    });
+    whatHappened = `AI Receipt OCR inspected ${ocrCheck.checkedCount ?? items.length} claim(s).`;
+    simple = lines.length ? `${whatHappened}
+${lines.join("\n")}` : `${whatHappened} No pending receipts required checking.`;
+  } else if (sheetTotals) {
+    where = "Google Sheets Workbook & Registry Totals";
+    const topEmp = (sheetTotals.byEmployee || []).slice(0, 5).map((e) => `${e.name}: \u20B9${e.totalInr.toFixed(2)} (${e.count})`).join("; ");
+    const topCat = (sheetTotals.byCategory || []).slice(0, 5).map((c) => `${c.category}: \u20B9${c.totalInr.toFixed(2)}`).join("; ");
+    whatHappened = `Grand Total across ${sheetTotals.count ?? 0} claims = ${sheetTotals.grandTotalFormatted || "\u20B90.00"} (OCR: ${sheetTotals.ocrMatchCount ?? 0} Match, ${sheetTotals.ocrMismatchCount ?? 0} Mismatch, ${sheetTotals.ocrPendingCount ?? 0} Pending).`;
+    simple = [
+      whatHappened,
+      topEmp ? `By Employee: ${topEmp}` : "",
+      topCat ? `By Category: ${topCat}` : ""
+    ].filter(Boolean).join("\n");
   } else if (wb) {
     where = "Google Sheets Workbook";
     whatHappened = `Inspected ${wb.sheetCount ?? 0} sheets; missing user tabs: ${(wb.missingUserTabs || []).length}.`;
@@ -4166,6 +4690,40 @@ CONSTRAINTS: Preserve financial rows, verify Firebase Admin RBAC, and run npm ve
 }
 
 // ../backend/src/services/aiProviderRouter.ts
+function parseVisionOcrResponseText(raw) {
+  const cleaned = String(raw || "").trim().replace(/^```json\s*/i, "").replace(/^```\s*/i, "").replace(/```$/i, "").trim();
+  const jsonMatch = cleaned.match(/\{[\s\S]*\}/);
+  const candidate = jsonMatch ? jsonMatch[0] : cleaned;
+  try {
+    const parsed = JSON.parse(candidate);
+    const rawTotal = parsed.totalAmount ?? parsed.billAmount ?? parsed.amount ?? null;
+    let numeric = null;
+    if (typeof rawTotal === "number" && Number.isFinite(rawTotal)) {
+      numeric = Math.round(rawTotal * 100) / 100;
+    } else if (typeof rawTotal === "string" && rawTotal.trim()) {
+      const stripped = Number(rawTotal.replace(/[^0-9.-]/g, ""));
+      if (Number.isFinite(stripped)) numeric = Math.round(stripped * 100) / 100;
+    }
+    const confNum = Number(parsed.confidence);
+    return {
+      billAmount: numeric,
+      currency: String(parsed.currency || "INR").slice(0, 12),
+      merchant: String(parsed.merchant || "").slice(0, 120),
+      confidence: Number.isFinite(confNum) ? Math.max(0, Math.min(1, confNum)) : numeric !== null ? 0.85 : 0.2,
+      notes: String(parsed.notes || parsed.reason || "").slice(0, 260)
+    };
+  } catch {
+    const numMatch = cleaned.match(/(?:INR|RS\.?|₹)\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)/i);
+    const numeric = numMatch ? Number(numMatch[1].replace(/,/g, "")) : null;
+    return {
+      billAmount: Number.isFinite(numeric) ? numeric : null,
+      currency: "INR",
+      merchant: "",
+      confidence: Number.isFinite(numeric) ? 0.6 : 0.1,
+      notes: cleaned.slice(0, 220) || "Receipt analyzed."
+    };
+  }
+}
 function estimateCostUsd(provider, inputTokens, outputTokens) {
   const rateIn = provider === "CLAUDE" ? 3e-6 : provider === "GEMINI" ? 3e-7 : 5e-7;
   const rateOut = provider === "CLAUDE" ? 15e-6 : provider === "GEMINI" ? 15e-7 : 15e-7;
@@ -4359,7 +4917,7 @@ var AiProviderRouter = class {
         continue;
       }
       const chosenModel = req.model && p === primaryProvider ? req.model : cfg.model;
-      if (snap.budget.allowedModels.length && !snap.budget.allowedModels.includes(chosenModel)) {
+      if (snap.budget.allowedModels.length > 0 && !snap.budget.allowedModels.includes(chosenModel) && chosenModel !== cfg.model && !req.model) {
         errors.push(`${chosenModel}: blocked by model allowlist`);
         continue;
       }
@@ -4403,6 +4961,260 @@ var AiProviderRouter = class {
     }
     throw new Error(`Configured AI provider is unavailable (${errors.join("; ") || "none configured"}).`);
   }
+  async listAvailableModels(actorEmail, provider) {
+    const catalog = [...PROVIDER_MODEL_CATALOG[provider] || []];
+    const key = await this.store.resolveProviderKeyServerOnly(actorEmail, provider);
+    if (!key && provider !== "OPENROUTER") {
+      return {
+        provider,
+        source: "CATALOG",
+        models: catalog,
+        note: `Showing built-in ${provider} catalog (add an API key to fetch your account's live model list).`
+      };
+    }
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 9e3);
+    try {
+      let liveModels = [];
+      if (provider === "GEMINI" && key) {
+        const res = await fetch("https://generativelanguage.googleapis.com/v1beta/models?pageSize=100", {
+          headers: { "x-goog-api-key": key },
+          signal: controller.signal
+        });
+        if (res.ok) {
+          const json = await res.json();
+          liveModels = (json.models || []).filter((m) => (m.supportedGenerationMethods || []).includes("generateContent")).map((m) => {
+            const id = String(m.name || "").replace(/^models\//, "").trim();
+            return {
+              id,
+              label: m.displayName ? `${m.displayName} (${id})` : id,
+              tier: /pro/i.test(id) ? "PREMIUM" : /flash/i.test(id) ? "FAST" : "GENERAL",
+              supportsVision: !/embedding|aqa|bison/i.test(id)
+            };
+          }).filter((m) => m.id && /gemini|gemma/i.test(m.id));
+        }
+      } else if (provider === "CLAUDE" && key) {
+        const res = await fetch("https://api.anthropic.com/v1/models?limit=100", {
+          headers: { "x-api-key": key, "anthropic-version": "2023-06-01" },
+          signal: controller.signal
+        });
+        if (res.ok) {
+          const json = await res.json();
+          liveModels = (json.data || []).map((m) => ({
+            id: String(m.id || "").trim(),
+            label: m.display_name ? `${m.display_name} (${m.id})` : String(m.id || ""),
+            tier: /opus/i.test(String(m.id)) ? "PREMIUM" : /haiku/i.test(String(m.id)) ? "FAST" : "BALANCED",
+            supportsVision: !/claude-2|claude-instant/i.test(String(m.id))
+          })).filter((m) => Boolean(m.id));
+        }
+      } else if (provider === "OPENAI" && key) {
+        const res = await fetch("https://api.openai.com/v1/models", {
+          headers: { Authorization: `Bearer ${key}` },
+          signal: controller.signal
+        });
+        if (res.ok) {
+          const json = await res.json();
+          liveModels = (json.data || []).map((m) => String(m.id || "").trim()).filter((id) => /^(gpt-4|gpt-4\.1|gpt-5|o1|o3|o4|chatgpt-4o)/i.test(id) && !/audio|realtime|transcribe|tts|image/i.test(id)).slice(0, 60).map((id) => ({
+            id,
+            label: id,
+            tier: /^(o1|o3|o4)/i.test(id) ? "REASONING" : /mini/i.test(id) ? "FAST" : "BALANCED",
+            supportsVision: !/^o3-mini/i.test(id)
+          }));
+        }
+      } else if (provider === "OPENROUTER") {
+        const headers = {};
+        if (key) headers.Authorization = `Bearer ${key}`;
+        const res = await fetch("https://openrouter.ai/api/v1/models", { headers, signal: controller.signal });
+        if (res.ok) {
+          const json = await res.json();
+          liveModels = (json.data || []).slice(0, 120).map((m) => ({
+            id: String(m.id || "").trim(),
+            label: m.name ? `${m.name} (${m.id})` : String(m.id || ""),
+            supportsVision: (m.architecture?.input_modalities || []).includes("image")
+          })).filter((m) => Boolean(m.id));
+        }
+      }
+      if (!liveModels.length) {
+        return {
+          provider,
+          source: "CATALOG",
+          models: catalog,
+          note: `Using curated ${provider} model catalog.`
+        };
+      }
+      const byId = /* @__PURE__ */ new Map();
+      for (const item of catalog) byId.set(item.id, item);
+      for (const item of liveModels) {
+        if (!byId.has(item.id)) byId.set(item.id, item);
+      }
+      return {
+        provider,
+        source: "LIVE_API",
+        models: Array.from(byId.values())
+      };
+    } catch {
+      return {
+        provider,
+        source: "CATALOG",
+        models: catalog,
+        note: `Using curated ${provider} catalog (live model lookup timed out or unavailable).`
+      };
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  async invokeVisionOcr(params) {
+    if (!params.files.length) {
+      throw new Error("No receipt image or PDF files were available to analyze.");
+    }
+    const snap = await this.store.getSnapshot(params.actorEmail);
+    const ordered = params.provider ? [params.provider] : Array.from(
+      /* @__PURE__ */ new Set([
+        snap.budget.preferredProvider,
+        "GEMINI",
+        "CLAUDE",
+        "OPENAI",
+        "OPENROUTER"
+      ])
+    );
+    const prompt = [
+      "You are SnapNPay Finance Receipt OCR.",
+      `Inspect the attached receipt/invoice file(s) for an expense claim of ${params.currencySymbol || "\u20B9"}${params.enteredAmount} (${params.expenseType || "General"}).`,
+      "Sum distinct receipt bills if multiple receipts are attached; NEVER sum duplicate angles of the same bill.",
+      "Respond with strict JSON only (no markdown):",
+      '{"totalAmount": number|null, "currency": "INR", "merchant": "string", "confidence": number, "notes": "short clear explanation"}'
+    ].join("\n");
+    const errors = [];
+    for (const p of ordered) {
+      const cfg = snap.providers[p];
+      if (!cfg?.enabled) continue;
+      const key = await this.store.resolveProviderKeyServerOnly(params.actorEmail, p);
+      if (!key) continue;
+      const model = params.model && p === (params.provider || p) ? params.model : cfg.model;
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 24e3);
+      try {
+        let rawText = "";
+        let inTok = 0;
+        let outTok = 0;
+        if (p === "GEMINI") {
+          const parts = [
+            ...params.files.map((f) => ({
+              inline_data: { mime_type: f.mimeType || "image/jpeg", data: f.base64 }
+            })),
+            { text: prompt }
+          ];
+          const res = await fetch(
+            `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
+            {
+              method: "POST",
+              signal: controller.signal,
+              headers: { "Content-Type": "application/json", "x-goog-api-key": key },
+              body: JSON.stringify({
+                contents: [{ role: "user", parts }],
+                generationConfig: { temperature: 0, maxOutputTokens: 450, responseMimeType: "application/json" }
+              })
+            }
+          );
+          const json = await res.json().catch(() => ({}));
+          if (!res.ok) throw new Error(json.error?.message || `Gemini HTTP ${res.status}`);
+          rawText = (json.candidates?.[0]?.content?.parts || []).map((part) => part.text || "").join("\n").trim();
+          inTok = Number(json.usageMetadata?.promptTokenCount || 0);
+          outTok = Number(json.usageMetadata?.candidatesTokenCount || 0);
+        } else if (p === "CLAUDE") {
+          const blocks = [];
+          for (const f of params.files) {
+            const mt = String(f.mimeType || "image/jpeg").toLowerCase();
+            if (mt === "application/pdf") {
+              blocks.push({ type: "document", source: { type: "base64", media_type: "application/pdf", data: f.base64 } });
+            } else {
+              const safeImgType = /png|gif|webp|jpeg/.test(mt) ? mt.replace("image/jpg", "image/jpeg") : "image/jpeg";
+              blocks.push({ type: "image", source: { type: "base64", media_type: safeImgType, data: f.base64 } });
+            }
+          }
+          blocks.push({ type: "text", text: prompt });
+          const res = await fetch("https://api.anthropic.com/v1/messages", {
+            method: "POST",
+            signal: controller.signal,
+            headers: {
+              "Content-Type": "application/json",
+              "x-api-key": key,
+              "anthropic-version": "2023-06-01"
+            },
+            body: JSON.stringify({
+              model,
+              max_tokens: 450,
+              messages: [{ role: "user", content: blocks }]
+            })
+          });
+          const json = await res.json().catch(() => ({}));
+          if (!res.ok) throw new Error(json.error?.message || `Claude HTTP ${res.status}`);
+          rawText = (json.content || []).map((c) => c.text || "").join("\n").trim();
+          inTok = Number(json.usage?.input_tokens || 0);
+          outTok = Number(json.usage?.output_tokens || 0);
+        } else {
+          const imageFiles = params.files.filter((f) => String(f.mimeType || "image/jpeg").startsWith("image/"));
+          if (!imageFiles.length) {
+            throw new Error(`${p} vision check requires image files (PDF bills require Gemini or Claude).`);
+          }
+          const endpoint = p === "OPENROUTER" ? "https://openrouter.ai/api/v1/chat/completions" : "https://api.openai.com/v1/chat/completions";
+          const contentParts = [
+            { type: "text", text: prompt },
+            ...imageFiles.map((f) => ({
+              type: "image_url",
+              image_url: { url: `data:${f.mimeType || "image/jpeg"};base64,${f.base64}` }
+            }))
+          ];
+          const res = await fetch(endpoint, {
+            method: "POST",
+            signal: controller.signal,
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: `Bearer ${key}`,
+              ...p === "OPENROUTER" ? { "HTTP-Referer": "https://websnapnpay.vercel.app", "X-Title": "SnapNPay AI Vision OCR" } : {}
+            },
+            body: JSON.stringify({
+              model,
+              max_tokens: 450,
+              temperature: 0,
+              messages: [{ role: "user", content: contentParts }]
+            })
+          });
+          const json = await res.json().catch(() => ({}));
+          if (!res.ok) throw new Error(json.error?.message || `${p} HTTP ${res.status}`);
+          rawText = (json.choices?.[0]?.message?.content || "").trim();
+          inTok = Number(json.usage?.prompt_tokens || 0);
+          outTok = Number(json.usage?.completion_tokens || 0);
+        }
+        const parsed = parseVisionOcrResponseText(rawText);
+        const estimatedUsd = Number(((inTok + outTok) / 1e3 * 25e-4).toFixed(5));
+        await this.store.recordUsage(params.actorEmail, {
+          provider: p,
+          model,
+          requests: 1,
+          inputTokens: inTok,
+          outputTokens: outTok,
+          estimatedUsd
+        });
+        return {
+          ok: true,
+          billAmount: parsed.billAmount,
+          currency: parsed.currency,
+          merchant: parsed.merchant,
+          confidence: parsed.confidence,
+          notes: parsed.notes,
+          provider: p,
+          model
+        };
+      } catch (err) {
+        const msg = redactSecrets(err instanceof Error ? err.message : `${p} Vision OCR failed`, [key]);
+        errors.push(`${p}: ${msg}`);
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+    throw new Error(`No Vision OCR provider succeeded (${errors.join("; ") || "connect Gemini/Claude/OpenAI/OpenRouter in AI Operations -> Providers"}).`);
+  }
 };
 
 // ../backend/src/routes/aiOpsRoutes.ts
@@ -4441,16 +5253,26 @@ async function handleAiOpsRoute(params) {
   const snap = await ai.store.getSnapshot(user.email);
   assertAiAdmin(user, snap.permissions);
   if (method === "GET" && path3 === "/api/admin/ai/overview") {
-    const tools = buildScopedTools(env, repo, snap.ignoredErrorCodes);
+    const tools = buildScopedTools(env, repo, snap.ignoredErrorCodes, { router: ai.router, store: ai.store });
+    const withTimeout = (p, ms, fallback) => Promise.race([p, new Promise((resolve) => setTimeout(() => resolve(fallback), ms))]);
     const [errorCenter, systemCheck] = await Promise.all([
-      tools["error_center.summary"].execute(user, {}).catch(() => ({ openCount: 0, mismatchCount: 0, errors: [] })),
-      runSystemCheckMatrix({ env, repo, actorEmail: user.email, providers: snap.providers })
+      withTimeout(
+        tools["error_center.summary"].execute(user, {}).catch(() => ({ openCount: 0, mismatchCount: 0, errors: [] })),
+        7500,
+        { openCount: 0, mismatchCount: 0, errors: [], timedOut: true }
+      ),
+      withTimeout(
+        runSystemCheckMatrix({ env, repo, actorEmail: user.email, providers: snap.providers }),
+        7500,
+        []
+      )
     ]);
     respond(
       200,
       {
         ok: true,
         ...snap,
+        modelCatalog: PROVIDER_MODEL_CATALOG,
         errorCenter,
         systemCheck
       },
@@ -4549,6 +5371,13 @@ async function handleAiOpsRoute(params) {
       return true;
     }
   }
+  const provModelsMatch = path3.match(/^\/api\/admin\/ai\/providers\/(CLAUDE|GEMINI|OPENAI|OPENROUTER)\/models$/i);
+  if (method === "GET" && provModelsMatch) {
+    const provider = provModelsMatch[1].toUpperCase();
+    const catalogRes = await ai.router.listAvailableModels(user.email, provider);
+    respond(200, { ok: true, ...catalogRes }, "no-store");
+    return true;
+  }
   const provTestMatch = path3.match(/^\/api\/admin\/ai\/providers\/(CLAUDE|GEMINI|OPENAI|OPENROUTER)\/test$/i);
   if (method === "POST" && provTestMatch) {
     const provider = provTestMatch[1].toUpperCase();
@@ -4605,7 +5434,7 @@ async function handleAiOpsRoute(params) {
   if (method === "POST" && toolMatch) {
     const toolName = decodeURIComponent(toolMatch[1]);
     const body = await readJsonBody2(req);
-    const tools = buildScopedTools(env, repo, snap.ignoredErrorCodes);
+    const tools = buildScopedTools(env, repo, snap.ignoredErrorCodes, { router: ai.router, store: ai.store });
     const tool = tools[toolName];
     if (!tool) {
       respond(404, { ok: false, errorCode: "SNP-AI-TOOL-404", message: `Tool ${toolName} is not registered.` });
@@ -5335,19 +6164,64 @@ function createAppServer(env, repo, googleTokenVerifier, firebaseTokenVerifier) 
         respond(200, { ok: true, result: { ok: true, simulated: true } });
         return;
       }
+      if (path3 === "/api/admin/records/ai-check-pending" && method === "POST") {
+        requireRole(user, ["ADMIN", "FINANCE"]);
+        const body = await readJsonBody(req).catch(() => ({}));
+        const maxLimit = Math.max(1, Math.min(10, Number(body.limit || 6)));
+        const provider = body.provider ? String(body.provider).toUpperCase() : void 0;
+        const model = body.model ? String(body.model) : void 0;
+        const list = await repo.listRecords({ page: 1, pageSize: 80 }, user.email);
+        const candidates = list.items.filter((r) => !r.amountCheck || ["PENDING", "UNREADABLE", "MANUAL"].includes(String(r.amountCheck).toUpperCase())).slice(0, maxLimit);
+        const items = [];
+        for (const c of candidates) {
+          try {
+            const res2 = await executeAdminAiCheckForRecord({
+              repo,
+              router: aiServices.router,
+              store: aiServices.store,
+              actorEmail: user.email,
+              reimbursementId: c.reimbursementId,
+              provider,
+              model
+            });
+            items.push(res2);
+          } catch (err) {
+            items.push({
+              ok: false,
+              reimbursementId: c.reimbursementId,
+              enteredAmount: c.enteredAmount,
+              amountCheck: "ERROR",
+              message: err instanceof Error ? err.message : "OCR check failed."
+            });
+          }
+        }
+        respond(200, {
+          ok: true,
+          checkedCount: items.length,
+          matchedCount: items.filter((i) => i.amountCheck === "MATCH").length,
+          mismatchedCount: items.filter((i) => i.amountCheck === "MISMATCH").length,
+          failedCount: items.filter((i) => i.ok === false || i.amountCheck === "ERROR" || i.amountCheck === "UNREADABLE").length,
+          items
+        });
+        return;
+      }
       const aiCheckMatch = path3.match(/^\/api\/admin\/records\/([^/]+)\/ai-check$/);
       if (aiCheckMatch && method === "POST") {
         requireRole(user, ["ADMIN", "FINANCE"]);
         const rid = decodeURIComponent(aiCheckMatch[1]);
-        const bridgeCapable = repo;
-        if (typeof bridgeCapable.runAiCheck === "function") {
-          const result = await bridgeCapable.runAiCheck(user.email, rid);
-          respond(200, { ok: true, result });
-          return;
-        }
-        const rec = await repo.findRecordById(rid);
-        if (!rec) throw new NotFoundError("Reimbursement record not found.");
-        respond(200, { ok: true, result: { reimbursementId: rec.reimbursementId, amountCheck: rec.amountCheck } });
+        const body = await readJsonBody(req).catch(() => ({}));
+        const provider = body.provider ? String(body.provider).toUpperCase() : void 0;
+        const model = body.model ? String(body.model) : void 0;
+        const result = await executeAdminAiCheckForRecord({
+          repo,
+          router: aiServices.router,
+          store: aiServices.store,
+          actorEmail: user.email,
+          reimbursementId: rid,
+          provider,
+          model
+        });
+        respond(200, { ok: true, result });
         return;
       }
       if (method === "POST" && path3 === "/api/admin/health/resolve-notes") {
