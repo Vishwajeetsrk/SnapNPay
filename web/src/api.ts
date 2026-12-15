@@ -61,6 +61,8 @@ export interface WebExpenseRecord {
   amountCheck: string;
   status: string;
   comments: string;
+  commentFileId?: string;
+  commentUrl?: string;
   driveUrl: string;
   gpayUrl: string;
   targetRow: number | null;
@@ -188,10 +190,11 @@ export const webApi = {
     request<{ report: { totalRecords: number; totalAmount: number; byCategory: Record<string, { count: number; amount: number }> } }>(
       '/api/reports'
     ),
-  listRecords: (params: { query?: string; status?: string; page?: number; pageSize?: number }) => {
+  listRecords: (params: { query?: string; status?: string; page?: number; pageSize?: number; refresh?: boolean }) => {
     const qs = new URLSearchParams();
     if (params.query) qs.set('query', params.query);
     if (params.status) qs.set('status', params.status);
+    if (params.refresh) qs.set('refresh', '1');
     qs.set('page', String(params.page || 1));
     qs.set('pageSize', String(params.pageSize || 20));
     return request<{ items: WebExpenseRecord[]; total: number; totalPages: number }>(`/api/records?${qs.toString()}`);
@@ -270,11 +273,18 @@ export const webApi = {
     request<{ health: { status: string; driver?: string; categories: Array<{ name: string; status: string; detail: string }> } }>(
       '/api/admin/health'
     ),
-  adminFixDuplicates: () =>
-    request<{ result: { ok: boolean; detachedCount: number; reSyncedCount: number; failedCount: number } }>(
-      '/api/admin/duplicates/fix',
-      { method: 'POST', body: JSON.stringify({}) }
-    ),
+  adminFixDuplicates: (opts: { dryRun?: boolean } = {}) =>
+    request<{
+      result: {
+        ok: boolean;
+        detachedCount: number;
+        reSyncedCount: number;
+        failedCount: number;
+        removedCount?: number;
+        duplicateGroupCount?: number;
+        removedIds?: string[];
+      };
+    }>('/api/admin/duplicates/fix', { method: 'POST', body: JSON.stringify(opts) }),
   adminRunAiCheck: (id: string, opts: { provider?: string; model?: string } = {}) =>
     request<{ result: Record<string, unknown> }>(`/api/admin/records/${encodeURIComponent(id)}/ai-check`, {
       method: 'POST',

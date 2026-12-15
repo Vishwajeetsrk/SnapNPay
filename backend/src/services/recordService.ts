@@ -78,6 +78,32 @@ export class RecordService {
 
     const valid = validateExpensePayload(rawInput, activeMap, branding);
 
+    // Semantic duplicate guard for non-bridge repositories when distinct clientRequestIds share identical claim content
+    if (!Boolean(rawInput.allowDuplicate) && this.repo.driverName !== 'apps_script') {
+      const prior = await this.repo.listRecords({ page: 1, pageSize: 100, userId: user.userId }, user.email);
+      const detLower = valid.expenseDetails.trim().toLowerCase();
+      const firstBillId = String(rawInput.driveFileId || '').split(/[\s\n,]+/).map((s) => s.trim()).filter(Boolean)[0] || '';
+      const semanticDup = prior.items.find((r) => {
+        const st = String(r.status || '').toUpperCase();
+        if (st !== 'SYNCED' && st !== 'SYNCED_NOTIFICATION_FAILED' && st !== 'NEEDS_JUSTIFICATION') return false;
+        if (r.expenseDate !== valid.expenseDate) return false;
+        if (Math.round((r.enteredAmount || 0) * 100) !== Math.round(valid.enteredAmount * 100)) return false;
+        if (r.expenseType.trim().toLowerCase() !== valid.expenseType.trim().toLowerCase()) return false;
+        if (r.location.trim().toLowerCase() !== valid.location.trim().toLowerCase()) return false;
+        const rFirstBill = String(r.driveFileId || '').split(/[\s\n,]+/).map((s) => s.trim()).filter(Boolean)[0] || '';
+        const sameBill = Boolean(firstBillId && rFirstBill && firstBillId === rFirstBill);
+        const sameDet = String(r.expenseDetails || '').trim().toLowerCase() === detLower;
+        return sameBill || sameDet;
+      });
+      if (semanticDup) {
+        return {
+          duplicate: true,
+          record: semanticDup,
+          emailNotificationStatus: semanticDup.emailNotificationStatus || 'SKIPPED',
+        };
+      }
+    }
+
     const gpayUrl = String(rawInput.gpayUrl || '').trim();
     if (branding.gpayPolicy === 'ALWAYS_REQUIRED' && !gpayUrl) {
       throw new ValidationError('Payment proof screenshot is required by organization policy.');
@@ -297,7 +323,10 @@ export class RecordService {
     const list = await this.listForUser(user, { page: 1, pageSize: 200 });
     const notes = await this.repo.listNotifications(user.userId);
     const docs = await this.repo.listDocuments(isPrivilegedRole(user.role) ? {} : { userId: user.userId });
-    const items = list.items;
+    const items = list.items.filter((r) => {
+      const st = String(r.status || '').toUpperCase();
+      return st !== 'DUPLICATE_REMOVED' && st !== 'DELETED_IN_SHEET';
+    });
     const byCategory: Record<string, { count: number; amount: number }> = {};
     for (const r of items) {
       if (!byCategory[r.expenseType]) byCategory[r.expenseType] = { count: 0, amount: 0 };

@@ -8,6 +8,7 @@ import { mobileApi } from '../../api/client';
 import { mobileExtendedApi } from '../../api/extendedClient';
 import { Card, PrimaryButton, ProfileBadge } from '../../components/UiComponents';
 import { DEFAULT_MOBILE_THEME as T } from '../../constants/theme';
+import { cacheBootstrapConfig } from '../../services/offlineQueue';
 import { sendFirebasePasswordReset } from '../../services/firebaseAuth';
 
 export function ProfileScreen({ onSignedOut }: { onSignedOut: () => Promise<void> }) {
@@ -39,22 +40,51 @@ export function ProfileScreen({ onSignedOut }: { onSignedOut: () => Promise<void
     setAvatarUrl(user.avatarUrl || '');
   }, [user]);
 
+  async function persistProfileUpdate(nextName: string, nextAvatar: string, silentAlert = false) {
+    setSaveBusy(true);
+    try {
+      const res = await mobileExtendedApi.updateProfile({
+        name: nextName.trim(),
+        avatarUrl: nextAvatar.trim(),
+      });
+      const currentBoot = qc.getQueryData<{ user: typeof user; branding: typeof brand; lists: unknown[] }>(['bootstrap']);
+      if (currentBoot && res.user) {
+        const nextBoot = { ...currentBoot, user: res.user };
+        qc.setQueryData(['bootstrap'], nextBoot);
+        void cacheBootstrapConfig(nextBoot, currentBoot.branding?.configVersion || '');
+      }
+      await qc.invalidateQueries({ queryKey: ['bootstrap'] });
+      if (!silentAlert) {
+        Alert.alert('Profile Saved ✓', 'Your photo and display name updated across Android, iOS, and Web.');
+      }
+    } catch (err) {
+      Alert.alert('Save Failed', err instanceof Error ? err.message : String(err));
+    } finally {
+      setSaveBusy(false);
+    }
+  }
+
   async function pickAvatarPhoto(source: 'camera' | 'gallery') {
     try {
       const opts = {
         mediaType: 'photo' as const,
-        width: 220,
-        height: 220,
+        width: 148,
+        height: 148,
         cropping: true,
         cropperCircleOverlay: true,
         includeBase64: true,
-        compressImageQuality: 0.72,
+        compressImageQuality: 0.56,
       };
       const img = source === 'camera' ? await ImagePicker.openCamera(opts) : await ImagePicker.openPicker(opts);
       if (!img || Array.isArray(img) || !img.data) return;
       const mime = img.mime || 'image/jpeg';
       const dataUrl = `data:${mime};base64,${img.data}`;
+      if (dataUrl.length > 46_000) {
+        Alert.alert('Image Too Large', 'Please crop closer or select a smaller image (max ~35 KB compressed).');
+        return;
+      }
       setAvatarUrl(dataUrl);
+      await persistProfileUpdate(name || user?.name || 'User', dataUrl);
     } catch (err) {
       const code = (err as { code?: string })?.code;
       if (code !== 'E_PICKER_CANCELLED') {
@@ -64,19 +94,7 @@ export function ProfileScreen({ onSignedOut }: { onSignedOut: () => Promise<void
   }
 
   async function handleSaveProfile() {
-    setSaveBusy(true);
-    try {
-      await mobileExtendedApi.updateProfile({
-        name: name.trim(),
-        avatarUrl: avatarUrl.trim(),
-      });
-      await qc.invalidateQueries({ queryKey: ['bootstrap'] });
-      Alert.alert('Profile Saved ✓', 'Your photo and display name updated across Android, iOS, and Web.');
-    } catch (err) {
-      Alert.alert('Save Failed', err instanceof Error ? err.message : String(err));
-    } finally {
-      setSaveBusy(false);
-    }
+    await persistProfileUpdate(name, avatarUrl);
   }
 
   async function handlePasswordReset() {

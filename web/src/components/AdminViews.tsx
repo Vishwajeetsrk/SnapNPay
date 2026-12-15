@@ -26,6 +26,7 @@ import {
   type WebUser,
 } from '../api';
 import { AiOperationsView } from './AiOperationsView';
+import { DriveAttachmentStrip } from './DriveAttachmentStrip';
 import { readWebCache, writeWebCache } from '../cache';
 import {
   extendedWebApi,
@@ -948,6 +949,30 @@ export function AdminConsole({
               </select>
               <button
                 type="button"
+                className="btn btn-secondary"
+                disabled={busyAction === 'dedup' || aiBatchRunning}
+                onClick={async () => {
+                  setBusyAction('dedup');
+                  setAiCheckResultBanner(null);
+                  try {
+                    const res = await webApi.adminFixDuplicates({ dryRun: false });
+                    const r = res.result;
+                    const summary = `Smart Deduplicate finished: Removed ${r.removedCount ?? 0} duplicate claim(s), Detached ${r.detachedCount ?? 0} row conflict(s), Re-synced ${r.reSyncedCount ?? 0}.`;
+                    setAiCheckResultBanner({ title: 'Auto-Deduplicate Complete', detail: summary, ok: true });
+                    setMsg(summary);
+                    await refreshTab('ENTRIES');
+                  } catch (e) {
+                    const m = e instanceof Error ? e.message : 'Smart deduplicate failed.';
+                    setAiCheckResultBanner({ title: 'Deduplicate Failed', detail: m, ok: false });
+                  } finally {
+                    setBusyAction('');
+                  }
+                }}
+              >
+                {busyAction === 'dedup' ? 'Removing Duplicates…' : 'Remove Duplicates'}
+              </button>
+              <button
+                type="button"
                 className="btn btn-primary"
                 disabled={aiBatchRunning}
                 onClick={async () => {
@@ -1010,6 +1035,14 @@ export function AdminConsole({
                     <td>
                       <strong>{r.reimbursementId}</strong>
                       <div style={{ fontSize: 12, color: 'var(--muted)' }}>{r.expenseDate} • {r.expenseType} • {r.location}</div>
+                      <DriveAttachmentStrip
+                        driveUrl={r.driveUrl}
+                        gpayUrl={r.gpayUrl}
+                        commentUrl={r.commentUrl}
+                        comments={r.comments}
+                        compact
+                        maxItems={3}
+                      />
                     </td>
                     <td>
                       <strong>{r.name || r.email}</strong>
@@ -1167,13 +1200,23 @@ export function AdminConsole({
               </button>
               <button
                 className="btn btn-primary"
+                disabled={busyAction === 'dedup_health'}
                 onClick={async () => {
-                  const res = await webApi.adminFixDuplicates();
-                  setMsg(`Detached ${res.result.detachedCount}, Re-synced ${res.result.reSyncedCount}`);
-                  await refreshTab('HEALTH', false);
+                  setBusyAction('dedup_health');
+                  setErr('');
+                  try {
+                    const res = await webApi.adminFixDuplicates({ dryRun: false });
+                    const r = res.result;
+                    setMsg(`Removed ${r.removedCount ?? 0} duplicate(s), Detached ${r.detachedCount ?? 0}, Re-synced ${r.reSyncedCount ?? 0}.`);
+                    await refreshTab('HEALTH', false);
+                  } catch (e) {
+                    setErr(e instanceof Error ? e.message : 'Unable to deduplicate.');
+                  } finally {
+                    setBusyAction('');
+                  }
                 }}
               >
-                Fix Row Duplicates
+                {busyAction === 'dedup_health' ? 'Scanning & Removing…' : 'Smart Scan & Remove Duplicates'}
               </button>
               <button
                 className="btn btn-secondary"

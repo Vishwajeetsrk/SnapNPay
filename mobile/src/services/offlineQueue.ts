@@ -95,8 +95,31 @@ export async function loadOfflineQueue(): Promise<QueuedExpenseSubmission[]> {
   }
 }
 
+function semanticQueueSignature(payload: Record<string, unknown>, attachments: LocalAttachmentDraft[] = []): string {
+  const amtPaise = Math.round(Number(payload.enteredAmount || 0) * 100);
+  const attSig = attachments.map((a) => `${a.kind}:${a.filename}:${a.fileSize}`).join('|');
+  return [
+    String(payload.expenseDate || '').trim(),
+    String(payload.expenseType || '').trim().toLowerCase(),
+    String(payload.location || '').trim().toLowerCase(),
+    String(amtPaise),
+    String(payload.expenseDetails || '').trim().toLowerCase(),
+    attSig,
+  ].join('::');
+}
+
 export async function enqueueOfflineSubmission(item: QueuedExpenseSubmission): Promise<QueuedExpenseSubmission[]> {
   const db = await getLocalDb();
+  const existing = await loadOfflineQueue();
+  const nextSig = semanticQueueSignature(item.payload || {}, item.attachments || []);
+  for (const old of existing) {
+    if (old.clientRequestId !== item.clientRequestId) {
+      const oldSig = semanticQueueSignature(old.payload || {}, old.attachments || []);
+      if (oldSig === nextSig) {
+        await db.executeSql(`DELETE FROM submission_queue WHERE client_request_id = ?;`, [old.clientRequestId]);
+      }
+    }
+  }
   const now = new Date().toISOString();
   await db.executeSql(
     `INSERT OR REPLACE INTO submission_queue
@@ -150,6 +173,53 @@ export async function updateQueuedSubmissionState(
 export async function removeQueuedSubmission(clientRequestId: string): Promise<void> {
   const db = await getLocalDb();
   await db.executeSql(`DELETE FROM submission_queue WHERE client_request_id = ?;`, [clientRequestId]);
+}
+
+export async function reconcileOfflineQueueWithRecords(
+  records: Array<{
+    clientRequestId?: string;
+    expenseDate?: string;
+    expenseType?: string;
+    location?: string;
+    enteredAmount?: number;
+    status?: string;
+  }>
+): Promise<number> {
+  if (!Array.isArray(records) || !records.length) return 0;
+  try {
+    const cur = await loadOfflineQueue();
+    if (!cur.length) return 0;
+    const syncedServer = records.filter((r) => {
+      const st = String(r.status || '').toUpperCase();
+      return st !== 'FAILED_RETRYABLE' && st !== 'DUPLICATE_REMOVED';
+    });
+    if (!syncedServer.length) return 0;
+    let pruned = 0;
+    const db = await getLocalDb();
+    for (const qItem of cur) {
+      const p = qItem.payload || {};
+      const pDate = String(p.expenseDate || '').trim();
+      const pType = String(p.expenseType || '').trim().toLowerCase();
+      const pLoc = String(p.location || '').trim().toLowerCase();
+      const pAmt = Math.round(Number(p.enteredAmount || 0) * 100);
+      const matched = syncedServer.some((srv) => {
+        if (qItem.clientRequestId && srv.clientRequestId === qItem.clientRequestId) return true;
+        return (
+          String(srv.expenseDate || '').trim() === pDate &&
+          Math.round(Number(srv.enteredAmount || 0) * 100) === pAmt &&
+          String(srv.expenseType || '').trim().toLowerCase() === pType &&
+          String(srv.location || '').trim().toLowerCase() === pLoc
+        );
+      });
+      if (matched) {
+        await db.executeSql(`DELETE FROM submission_queue WHERE client_request_id = ?;`, [qItem.clientRequestId]);
+        pruned += 1;
+      }
+    }
+    return pruned;
+  } catch {
+    return 0;
+  }
 }
 
 let flushLock = false;

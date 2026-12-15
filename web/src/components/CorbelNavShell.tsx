@@ -42,11 +42,19 @@ export function UserAvatarBubble({
   user: WebUserFull;
   size?: number;
 }) {
-  if (user.avatarUrl) {
+  const [imgFailed, setImgFailed] = useState(false);
+
+  useEffect(() => {
+    setImgFailed(false);
+  }, [user.avatarUrl]);
+
+  if (user.avatarUrl && !imgFailed) {
     return (
       <img
         src={user.avatarUrl}
         alt={user.name}
+        referrerPolicy="no-referrer"
+        onError={() => setImgFailed(true)}
         style={{
           width: size,
           height: size,

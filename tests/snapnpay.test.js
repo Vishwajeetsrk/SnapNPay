@@ -2061,3 +2061,111 @@ test('60. Bridge AI Operations tools enforce Admin RBAC, workbook read-back, tra
   assert.equal(getRes.ok, true, getRes.error);
   assert.equal(getRes.data.state.testCipher, 'enc_v1_blob');
 });
+
+test('Test 61: Excel row deletion sync removes deleted claims, heals shifted rows, and extracts commentUrl', () => {
+  const crypto = require('node:crypto');
+  const h = setupStandardEnvironment();
+  h.api.setConfigProperty_('BRIDGE_SHARED_SECRET', 'bridge-test-secret-61');
+  h.setActiveUser('');
+
+  const signCall = (action, payload, actorEmail) => {
+    const ts = Date.now();
+    const nonce = 'del-' + Math.random().toString(36).slice(2);
+    const canonical = `${ts}:${nonce}:${action}:${JSON.stringify(payload || {})}:${String(actorEmail || '').toLowerCase()}`;
+    const sig = crypto.createHmac('sha256', 'bridge-test-secret-61').update(canonical, 'utf8').digest('hex');
+    return { postData: { contents: JSON.stringify({ action, payload, actorEmail, ts, nonce, sig }) } };
+  };
+
+  // Upload two sample bills for alice@example.org
+  const up1 = JSON.parse(h.api.doPost(signCall('storeDocument', {
+    file: { originalFilename: 'bill1.jpg', mimeType: 'image/jpeg', base64Content: VALID_JPEG_DATAURL, kind: 'BILL' }
+  }, 'alice@example.org')).getContent());
+  assert.equal(up1.ok, true, up1.error);
+
+  const up2 = JSON.parse(h.api.doPost(signCall('storeDocument', {
+    file: { originalFilename: 'bill2.jpg', mimeType: 'image/jpeg', base64Content: VALID_JPEG_DATAURL, kind: 'BILL' }
+  }, 'alice@example.org')).getContent());
+  assert.equal(up2.ok, true, up2.error);
+
+  const c1 = JSON.parse(h.api.doPost(signCall('createRecord', {
+    clientRequestId: 'CLI-DEL-SYNC-1',
+    expenseDate: '2026-12-10',
+    expenseType: 'Food Allowance',
+    location: 'BLR',
+    cciName: 'BLR Office',
+    modeOfTransport: 'Local',
+    expenseDetails: 'Lunch with team',
+    projectAdmin: 'CAP',
+    enteredAmount: 180,
+    driveFileId: up1.data.driveFileId,
+    driveUrl: up1.data.driveUrl,
+    comments: 'team meal',
+    commentUrl: 'https://drive.google.com/open?id=1Xp29TcCmHwUpJecZx67p5NRVeQ7Z7F9w'
+  }, 'alice@example.org')).getContent());
+  assert.equal(c1.ok, true, c1.error);
+  const id1 = c1.data.reimbursementId;
+  const row1 = c1.data.targetRow;
+  assert.equal(c1.data.commentUrl, 'https://drive.google.com/open?id=1Xp29TcCmHwUpJecZx67p5NRVeQ7Z7F9w');
+
+  const c2 = JSON.parse(h.api.doPost(signCall('createRecord', {
+    clientRequestId: 'CLI-DEL-SYNC-2',
+    expenseDate: '2026-12-11',
+    expenseType: 'Accommodation',
+    location: 'HYD',
+    cciName: 'BLR Office',
+    modeOfTransport: 'App-based',
+    expenseDetails: 'Hotel stay',
+    projectAdmin: 'CAP',
+    enteredAmount: 560,
+    driveFileId: up2.data.driveFileId,
+    driveUrl: up2.data.driveUrl,
+    comments: 'stay note'
+  }, 'alice@example.org')).getContent());
+  assert.equal(c2.ok, true, c2.error);
+  const id2 = c2.data.reimbursementId;
+  const row2 = c2.data.targetRow;
+  assert.equal(row2, row1 + 1);
+
+  // Move Registry UpdatedAt back 60s so Excel sync grace window is active
+  const ss = h.api.getMainSpreadsheet_();
+  const regSh = ss.getSheetByName('SnapNPay_Registry');
+  const regHeaders = regSh.getRange(1, 1, 1, regSh.getLastColumn()).getValues()[0];
+  const updatedCol = regHeaders.indexOf('UpdatedAt') + 1;
+  const idCol = regHeaders.indexOf('ReimbursementId') + 1;
+  const oldIso = new Date(Date.now() - 60000).toISOString();
+  for (let r = 2; r <= regSh.getLastRow(); r++) {
+    const rid = String(regSh.getRange(r, idCol).getValue() || '');
+    if (rid === id1 || rid === id2) regSh.getRange(r, updatedCol).setValue(oldIso);
+  }
+
+  // Delete row1 from Alice's Sheet tab & shift row2 up into row1 slot (simulating Sheet "Delete Row")
+  const empSh = h.api.findSheetByNameCompat_(ss, 'Alice');
+  const empLastCol = empSh.getLastColumn();
+  const row2Vals = empSh.getRange(row2, 1, 1, empLastCol).getValues()[0];
+  const row2Notes = empSh.getRange(row2, 1, 1, empLastCol).getNotes()[0];
+  empSh.getRange(row1, 1, 1, empLastCol).setValues([row2Vals]);
+  for (let c = 0; c < empLastCol; c++) {
+    empSh.getRange(row1, c + 1).setNote(row2Notes[c] || '');
+    empSh.getRange(row2, c + 1).setNote('');
+  }
+  empSh.getRange(row2, 1, 1, empLastCol).clearContent();
+
+  // listRecords should automatically hide deleted id1, mark Registry DELETED_IN_SHEET, and heal id2 -> row1
+  const listRes = JSON.parse(h.api.doPost(signCall('listRecords', {}, 'alice@example.org')).getContent());
+  assert.equal(listRes.ok, true, listRes.error);
+  const items = listRes.data.items;
+  assert.equal(items.some((x) => x.reimbursementId === id1), false);
+  const kept = items.find((x) => x.reimbursementId === id2);
+  assert.ok(kept, 'Shifted second claim must still remain active');
+  assert.equal(kept.targetRow, row1, 'Shifted claim targetRow must self-heal from row2 to row1');
+
+  const regArchived = h.api.findRegistryById_(id1, ss);
+  assert.equal(regArchived.status, 'DELETED_IN_SHEET');
+
+  // Non-admin user cannot preview a Drive file they do not own
+  const deniedPreview = JSON.parse(h.api.doPost(signCall('getDriveFilePreview', {
+    fileId: up1.data.driveFileId
+  }, 'bob@example.org')).getContent());
+  assert.equal(deniedPreview.ok, false);
+  assert.match(deniedPreview.error, /SNP-AUTH-006/);
+});

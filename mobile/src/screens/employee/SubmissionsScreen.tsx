@@ -1,16 +1,24 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { FlatList, Pressable, RefreshControl, StyleSheet, Text, TextInput, View } from 'react-native';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Animated, Easing, FlatList, Pressable, RefreshControl, StyleSheet, Text, TextInput, View } from 'react-native';
+import Ionicons from 'react-native-vector-icons/Ionicons';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { mobileApi } from '../../api/client';
 import { mobileExtendedApi } from '../../api/extendedClient';
+import { DriveAttachmentStrip, stripCommentPhotoTag } from '../../components/DriveAttachmentStrip';
 import { Card, EmptyState, PrimaryButton, SkeletonCard, StatusBadge } from '../../components/UiComponents';
 import { DEFAULT_MOBILE_THEME as T } from '../../constants/theme';
 import type { MainStackParamList } from '../../navigation/types';
 import { type QueuedExpenseSubmission } from '../../services/offlineQueue';
 import { getTimelineStepsForLocalQueueItem } from '../../services/submissionState';
-import { flushOfflineQueue, loadOfflineQueue, readLocalFileSafe } from './syncHelpers';
+import {
+  flushOfflineQueue,
+  loadOfflineQueue,
+  readLocalFileSafe,
+  reconcileOfflineQueueWithRecords,
+  removeQueuedSubmission,
+} from './syncHelpers';
 
 const STATUS_FILTERS = ['', 'SYNCED', 'NEEDS_JUSTIFICATION', 'PROCESSING', 'FAILED_RETRYABLE'];
 
@@ -24,6 +32,8 @@ export function SubmissionsScreen() {
   const [localQueue, setLocalQueue] = useState<QueuedExpenseSubmission[]>([]);
   const [syncMsg, setSyncMsg] = useState('');
   const [syncing, setSyncing] = useState(false);
+  const [lastSyncedAt, setLastSyncedAt] = useState('');
+  const spinAnim = useRef(new Animated.Value(0)).current;
 
   const refreshQueue = useCallback(async () => {
     const q = await loadOfflineQueue();
@@ -39,16 +49,64 @@ export function SubmissionsScreen() {
     void refreshQueue();
   }, [refreshQueue]);
 
-  useFocusEffect(
-    useCallback(() => {
-      void refreshQueue();
-    }, [refreshQueue])
-  );
-
   const recordsQuery = useQuery({
     queryKey: ['records', debouncedQuery, statusFilter],
     queryFn: () => mobileApi.listRecords({ query: debouncedQuery, status: statusFilter, page: 1, pageSize: 25 }),
+    refetchInterval: 20_000,
   });
+
+  useEffect(() => {
+    if (!recordsQuery.data?.items) return;
+    setLastSyncedAt(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }));
+    void reconcileOfflineQueueWithRecords(recordsQuery.data.items).then((pruned) => {
+      if (pruned > 0) void refreshQueue();
+    });
+  }, [recordsQuery.data?.items, refreshQueue]);
+
+  useFocusEffect(
+    useCallback(() => {
+      void refreshQueue();
+      void recordsQuery.refetch();
+    }, [refreshQueue, recordsQuery])
+  );
+
+  const isSpinning = recordsQuery.isFetching || syncing;
+  useEffect(() => {
+    if (!isSpinning) {
+      spinAnim.setValue(0);
+      return;
+    }
+    const loop = Animated.loop(
+      Animated.timing(spinAnim, {
+        toValue: 1,
+        duration: 750,
+        easing: Easing.linear,
+        useNativeDriver: true,
+      })
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [isSpinning, spinAnim]);
+
+  const spinRotate = spinAnim.interpolate({
+    inputRange: [0, 1],
+    outputRange: ['0deg', '360deg'],
+  });
+
+  async function handleAnimatedRefresh() {
+    await refreshQueue();
+    const res = await recordsQuery.refetch();
+    if (res.data?.items) {
+      await reconcileOfflineQueueWithRecords(res.data.items);
+      await refreshQueue();
+    }
+  }
+
+  async function handleDiscardQueued(clientRequestId: string) {
+    await removeQueuedSubmission(clientRequestId);
+    await refreshQueue();
+    setSyncMsg('Removed local draft.');
+  }
 
   const filteredLocalItems = useMemo(() => {
     const qLower = debouncedQuery.toLowerCase();
@@ -121,6 +179,24 @@ export function SubmissionsScreen() {
             );
           })}
         </View>
+        <View style={styles.refreshBarRow}>
+          <View style={styles.livePill}>
+            <View style={styles.liveDot} />
+            <Text style={styles.livePillText}>
+              {isSpinning ? 'Syncing…' : lastSyncedAt ? `Live • ${lastSyncedAt}` : 'Real-Time Sync'}
+            </Text>
+          </View>
+          <Pressable
+            onPress={() => void handleAnimatedRefresh()}
+            disabled={isSpinning}
+            style={styles.refreshBtn}
+          >
+            <Animated.View style={{ transform: [{ rotate: spinRotate }] }}>
+              <Ionicons name="refresh" size={16} color={T.primary} />
+            </Animated.View>
+            <Text style={styles.refreshBtnText}>{isSpinning ? 'Refreshing…' : 'Refresh'}</Text>
+          </Pressable>
+        </View>
         {localQueue.length > 0 ? (
           <PrimaryButton
             label={`Submit Pending Offline (${localQueue.length})`}
@@ -149,10 +225,7 @@ export function SubmissionsScreen() {
           refreshControl={
             <RefreshControl
               refreshing={recordsQuery.isRefetching}
-              onRefresh={() => {
-                void refreshQueue();
-                void recordsQuery.refetch();
-              }}
+              onRefresh={() => void handleAnimatedRefresh()}
             />
           }
           ListHeaderComponent={
@@ -188,6 +261,20 @@ export function SubmissionsScreen() {
                         {qItem.lastError ? (
                           <Text style={styles.errLine}>[SNP-SUBMIT-001] {qItem.lastError}</Text>
                         ) : null}
+                        <View style={{ flexDirection: 'row', gap: 8, marginTop: 10 }}>
+                          <Pressable
+                            onPress={() => void handleSyncOffline()}
+                            style={{ paddingHorizontal: 12, paddingVertical: 7, borderRadius: 8, backgroundColor: T.primary }}
+                          >
+                            <Text style={{ color: '#FFF', fontWeight: '700', fontSize: 12 }}>Retry Sync</Text>
+                          </Pressable>
+                          <Pressable
+                            onPress={() => void handleDiscardQueued(qItem.clientRequestId)}
+                            style={{ paddingHorizontal: 12, paddingVertical: 7, borderRadius: 8, backgroundColor: '#FEF2F2', borderWidth: 1, borderColor: '#FCA5A5' }}
+                          >
+                            <Text style={{ color: '#991B1B', fontWeight: '700', fontSize: 12 }}>Discard</Text>
+                          </Pressable>
+                        </View>
                       </Card>
                     </Pressable>
                   );
@@ -200,27 +287,45 @@ export function SubmissionsScreen() {
               <EmptyState title="No expenses found" subtitle="Pull to refresh or tap New Expense." />
             )
           }
-          renderItem={({ item }) => (
-            <Pressable onPress={() => nav.navigate('SubmissionDetail', { id: item.reimbursementId })}>
-              <Card>
-                <View style={styles.row}>
-                  <Text style={styles.id}>{item.reimbursementId}</Text>
-                  <StatusBadge status={item.status} />
-                </View>
-                <Text style={styles.meta}>
-                  {item.name || item.email} • {item.expenseDate} • {item.expenseType} • {item.location}
-                  {item.targetRow ? ` • Row ${item.targetRow}` : ''}
-                </Text>
-                <Text style={styles.amount}>₹{item.enteredAmount.toFixed(2)}</Text>
-                {item.errorMessage ? (
-                  <Text style={styles.errLine}>
-                    {item.errorCode ? `[${item.errorCode}] ` : ''}
-                    {item.errorMessage}
+          renderItem={({ item }) => {
+            const stUpper = String(item.status || '').toUpperCase();
+            if (stUpper === 'DUPLICATE_REMOVED' || stUpper === 'DELETED_IN_SHEET') return null;
+            const cleanComment = stripCommentPhotoTag(item.comments);
+            return (
+              <Pressable onPress={() => nav.navigate('SubmissionDetail', { id: item.reimbursementId })}>
+                <Card>
+                  <View style={styles.row}>
+                    <Text style={styles.id}>{item.reimbursementId}</Text>
+                    <StatusBadge status={item.status} />
+                  </View>
+                  <Text style={styles.meta}>
+                    {item.name || item.email} • {item.expenseDate} • {item.expenseType} • {item.location}
+                    {item.targetRow ? ` • Row ${item.targetRow}` : ''}
                   </Text>
-                ) : null}
-              </Card>
-            </Pressable>
-          )}
+                  <Text style={styles.amount}>₹{item.enteredAmount.toFixed(2)}</Text>
+                  {cleanComment ? (
+                    <Text style={styles.meta} numberOfLines={2}>
+                      Comment: {cleanComment}
+                    </Text>
+                  ) : null}
+                  <DriveAttachmentStrip
+                    driveUrl={item.driveUrl}
+                    gpayUrl={item.gpayUrl}
+                    commentUrl={item.commentUrl}
+                    comments={item.comments}
+                    compact
+                    maxItems={4}
+                  />
+                  {item.errorMessage ? (
+                    <Text style={styles.errLine}>
+                      {item.errorCode ? `[${item.errorCode}] ` : ''}
+                      {item.errorMessage}
+                    </Text>
+                  ) : null}
+                </Card>
+              </Pressable>
+            );
+          }}
         />
       )}
     </View>
@@ -254,4 +359,30 @@ const styles = StyleSheet.create({
   meta: { fontSize: 13, color: T.muted },
   amount: { fontSize: 16, fontWeight: '800', color: T.primary, marginTop: 6 },
   errLine: { fontSize: 12, color: T.danger, marginTop: 6, fontWeight: '600' },
+  refreshBarRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 2 },
+  livePill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 999,
+    backgroundColor: '#ECFDF5',
+    borderWidth: 1,
+    borderColor: '#A7F3D0',
+  },
+  liveDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: '#16A34A' },
+  livePillText: { fontSize: 11.5, fontWeight: '700', color: '#166534' },
+  refreshBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: T.border,
+    backgroundColor: '#FFFFFF',
+  },
+  refreshBtnText: { fontSize: 12.5, fontWeight: '700', color: T.primary },
 });

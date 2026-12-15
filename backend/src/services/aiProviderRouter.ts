@@ -14,6 +14,11 @@ export interface VisionOcrResult {
   billAmount: number | null;
   currency: string;
   merchant: string;
+  invoiceNumber?: string;
+  billDate?: string;
+  taxAmount?: number | null;
+  lineItemsSummary?: string;
+  categoryHint?: string;
   confidence: number;
   notes: string;
   provider: AiProviderId;
@@ -24,6 +29,11 @@ function parseVisionOcrResponseText(raw: string): {
   billAmount: number | null;
   currency: string;
   merchant: string;
+  invoiceNumber?: string;
+  billDate?: string;
+  taxAmount?: number | null;
+  lineItemsSummary?: string;
+  categoryHint?: string;
   confidence: number;
   notes: string;
 } {
@@ -45,11 +55,24 @@ function parseVisionOcrResponseText(raw: string): {
       const stripped = Number(rawTotal.replace(/[^0-9.-]/g, ''));
       if (Number.isFinite(stripped)) numeric = Math.round(stripped * 100) / 100;
     }
+    const rawTax = parsed.taxAmount ?? null;
+    let numericTax: number | null = null;
+    if (typeof rawTax === 'number' && Number.isFinite(rawTax)) {
+      numericTax = Math.round(rawTax * 100) / 100;
+    } else if (typeof rawTax === 'string' && rawTax.trim()) {
+      const strippedTax = Number(rawTax.replace(/[^0-9.-]/g, ''));
+      if (Number.isFinite(strippedTax)) numericTax = Math.round(strippedTax * 100) / 100;
+    }
     const confNum = Number(parsed.confidence);
     return {
       billAmount: numeric,
       currency: String(parsed.currency || 'INR').slice(0, 12),
       merchant: String(parsed.merchant || '').slice(0, 120),
+      invoiceNumber: parsed.invoiceNumber ? String(parsed.invoiceNumber).slice(0, 60) : undefined,
+      billDate: parsed.billDate ? String(parsed.billDate).slice(0, 20) : undefined,
+      taxAmount: numericTax,
+      lineItemsSummary: parsed.lineItemsSummary ? String(parsed.lineItemsSummary).slice(0, 180) : undefined,
+      categoryHint: parsed.categoryHint ? String(parsed.categoryHint).slice(0, 60) : undefined,
       confidence: Number.isFinite(confNum) ? Math.max(0, Math.min(1, confNum)) : numeric !== null ? 0.85 : 0.2,
       notes: String(parsed.notes || parsed.reason || '').slice(0, 260),
     };
@@ -528,11 +551,11 @@ export class AiProviderRouter {
         );
 
     const prompt = [
-      'You are SnapNPay Finance Receipt OCR.',
-      `Inspect the attached receipt/invoice file(s) for an expense claim of ${params.currencySymbol || '₹'}${params.enteredAmount} (${params.expenseType || 'General'}).`,
-      'Sum distinct receipt bills if multiple receipts are attached; NEVER sum duplicate angles of the same bill.',
+      'You are SnapNPay Deep Finance Receipt & Invoice Auditor.',
+      `Carefully scan all text, line items, GST/tax, invoice numbers, merchant name, date, and grand total on the attached receipt/invoice file(s) for an expense claim of ${params.currencySymbol || '₹'}${params.enteredAmount} (${params.expenseType || 'General'}).`,
+      'Sum distinct receipt bills if multiple receipts are attached; NEVER sum duplicate photos of the same bill.',
       'Respond with strict JSON only (no markdown):',
-      '{"totalAmount": number|null, "currency": "INR", "merchant": "string", "confidence": number, "notes": "short clear explanation"}',
+      '{"totalAmount": number|null, "currency": "INR", "merchant": "string", "invoiceNumber": "string", "billDate": "YYYY-MM-DD|", "taxAmount": number|null, "categoryHint": "string", "lineItemsSummary": "short summary of items/charges", "confidence": number, "notes": "short clear verification explanation"}',
     ].join('\n');
 
     const errors: string[] = [];
@@ -670,6 +693,11 @@ export class AiProviderRouter {
           billAmount: parsed.billAmount,
           currency: parsed.currency,
           merchant: parsed.merchant,
+          invoiceNumber: parsed.invoiceNumber,
+          billDate: parsed.billDate,
+          taxAmount: parsed.taxAmount,
+          lineItemsSummary: parsed.lineItemsSummary,
+          categoryHint: parsed.categoryHint,
           confidence: parsed.confidence,
           notes: parsed.notes,
           provider: p,

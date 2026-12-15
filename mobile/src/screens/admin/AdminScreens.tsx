@@ -19,12 +19,12 @@ export function AdminDashboardScreen() {
 
   return (
     <ScrollView style={styles.root} contentContainerStyle={{ padding: 16 }}>
-      <Card title="Admin Control Center">
+      <Card title="Admin AI Agent & Control Center">
         <Text style={styles.meta}>
-          Changes made here update server config version ({boot.data?.branding.configVersion || '1'}) and propagate to Android, iOS, and Web automatically.
+          Tap AI Operations Center below to trace RNP IDs, calculate Sheet INR totals, run Vision OCR across Claude/Gemini/OpenAI/OpenRouter, and auto-clean duplicates. Changes sync automatically across Android, iOS &amp; Web (Config v{boot.data?.branding.configVersion || '1'}).
         </Text>
         <View style={{ gap: 10, marginTop: 14 }}>
-          <PrimaryButton label="AI Operations Center (Admin AI)" iconName="sparkles-outline" onPress={() => nav.navigate('AdminAiOps')} />
+          <PrimaryButton label="Open AI Operations Agent" iconName="sparkles-outline" onPress={() => nav.navigate('AdminAiOps')} />
           <PrimaryButton label="Users & Mappings" iconName="people-outline" variant="secondary" onPress={() => nav.navigate('AdminUsers')} />
           <PrimaryButton label="Dropdown Lists" iconName="list-outline" variant="secondary" onPress={() => nav.navigate('AdminLists')} />
           <PrimaryButton label="Organization Rules & Policy" iconName="business-outline" variant="secondary" onPress={() => nav.navigate('AdminOrganization')} />
@@ -602,9 +602,11 @@ export function AdminEmailsScreen() {
 
 export function AdminEntriesScreen() {
   const nav = useNavigation<NativeStackNavigationProp<MainStackParamList>>();
+  const qc = useQueryClient();
   const q = useQuery({ queryKey: ['adminRecords'], queryFn: () => mobileApi.listRecords({ page: 1, pageSize: 40 }) });
   const [aiCheckingId, setAiCheckingId] = useState<string | null>(null);
   const [batchRunning, setBatchRunning] = useState(false);
+  const [dedupRunning, setDedupRunning] = useState(false);
   const [banner, setBanner] = useState<{ title: string; detail: string; ok: boolean; sheetUrl?: string; driveUrl?: string } | null>(null);
 
   async function runSingleCheck(id: string) {
@@ -662,6 +664,31 @@ export function AdminEntriesScreen() {
     }
   }
 
+  async function runSmartDedup() {
+    setDedupRunning(true);
+    setBanner(null);
+    try {
+      const res = await mobileApi.adminFixDuplicates({ dryRun: false });
+      const r = res.result;
+      setBanner({
+        title: 'Smart Deduplicate Complete',
+        detail: `Removed ${r.removedCount ?? 0} duplicate claim(s), Detached ${r.detachedCount ?? 0} row conflict(s), Re-synced ${r.reSyncedCount ?? 0}.`,
+        ok: true,
+      });
+      await qc.invalidateQueries({ queryKey: ['records'] });
+      await qc.invalidateQueries({ queryKey: ['dashboard'] });
+      await q.refetch();
+    } catch (e) {
+      setBanner({
+        title: 'Deduplicate Failed',
+        detail: e instanceof Error ? e.message : 'Unable to deduplicate records.',
+        ok: false,
+      });
+    } finally {
+      setDedupRunning(false);
+    }
+  }
+
   return (
     <FlatList
       style={styles.root}
@@ -671,16 +698,23 @@ export function AdminEntriesScreen() {
       refreshControl={<RefreshControl refreshing={q.isRefetching} onRefresh={() => q.refetch()} />}
       ListHeaderComponent={
         <View style={{ marginBottom: 12 }}>
-          <Card title="AI Receipt Verification">
+          <Card title="AI Receipt Verification & Smart Dedup">
             <Text style={styles.meta}>
-              Claims start as PENDING when OCR Mode is MANUAL (0s delay on submit). Tap AI Check on any entry or scan all pending bills with your connected AI Vision model.
+              Claims start as PENDING when OCR Mode is MANUAL (0s delay on submit). Tap AI Check on any entry, scan pending bills, or auto-remove duplicate entries safely.
             </Text>
-            <View style={{ marginTop: 10 }}>
+            <View style={{ gap: 8, marginTop: 10 }}>
               <PrimaryButton
                 label={batchRunning ? 'Checking Pending Bills…' : 'AI Check Pending Receipts'}
                 iconName="sparkles-outline"
                 loading={batchRunning}
                 onPress={runBatchPending}
+              />
+              <PrimaryButton
+                label={dedupRunning ? 'Removing Duplicates…' : 'Auto-Scan & Remove Duplicates'}
+                iconName="construct-outline"
+                variant="secondary"
+                loading={dedupRunning}
+                onPress={runSmartDedup}
               />
             </View>
             {banner && (
@@ -806,9 +840,14 @@ export function AdminHealthScreen() {
   async function handleFixDuplicates() {
     setBusy(true);
     try {
-      const res = await mobileApi.adminFixDuplicates();
-      setStatusMsg(`Detached ${res.result.detachedCount}, Re-synced ${res.result.reSyncedCount}, Failed ${res.result.failedCount}`);
+      const res = await mobileApi.adminFixDuplicates({ dryRun: false });
+      const r = res.result;
+      setStatusMsg(
+        `Removed ${r.removedCount ?? 0} duplicate(s), Detached ${r.detachedCount ?? 0}, Re-synced ${r.reSyncedCount ?? 0}.`
+      );
       qc.invalidateQueries({ queryKey: ['adminHealth'] });
+      qc.invalidateQueries({ queryKey: ['adminRecords'] });
+      qc.invalidateQueries({ queryKey: ['records'] });
     } catch (err) {
       Alert.alert('Fix Failed', err instanceof Error ? err.message : String(err));
     } finally {
@@ -859,7 +898,7 @@ export function AdminHealthScreen() {
             }}
           />
           <PrimaryButton label="Create Missing Tabs & Repair Sheets" iconName="construct-outline" variant="secondary" loading={busy} onPress={handleRepairSheets} />
-          <PrimaryButton label="Verify & Fix Sheet Duplicates" iconName="build-outline" loading={busy} onPress={handleFixDuplicates} />
+          <PrimaryButton label="Smart Scan & Remove Duplicates" iconName="sparkles-outline" loading={busy} onPress={handleFixDuplicates} />
           {b?.spreadsheetUrl ? <PrimaryButton label="Open Google Sheet" iconName="grid-outline" variant="secondary" onPress={() => Linking.openURL(b.spreadsheetUrl!)} /> : null}
           {statusMsg ? <Text style={styles.meta}>{statusMsg}</Text> : null}
         </View>

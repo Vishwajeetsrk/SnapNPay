@@ -10,10 +10,10 @@ import { RootNavigator } from './navigation/RootNavigator';
 const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
-      staleTime: 120_000,
+      staleTime: 20_000,
       gcTime: 15 * 60_000,
       retry: 1,
-      refetchOnWindowFocus: false,
+      refetchOnWindowFocus: true,
     },
   },
 });

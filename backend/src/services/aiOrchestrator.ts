@@ -319,6 +319,36 @@ export class AiOrchestrator {
         if (ocrRes.data) evidence.ocrCheck = ocrRes.data;
       }
 
+      // 1d. Scan or cleanly propose safe removal of duplicate expense rows & content duplicates
+      if (/\b(duplicate|duplicates|dedup|deduplicate|repeated|twice)\b/i.test(lower)) {
+        const dupScan = await this.runScopedTool({
+          actor: params.actor,
+          agentRequestId,
+          mode,
+          tool: tools['sheets.deduplicate_scan'],
+          args: {},
+          signal: abortCtrl.signal,
+          steps,
+        });
+        if (dupScan.data) {
+          evidence.duplicates = dupScan.data;
+          const dupCount = Number(dupScan.data.duplicateGroupCount || 0);
+          if (dupCount > 0 && mode === 'FIX') {
+            const propDup = await this.runScopedTool({
+              actor: params.actor,
+              agentRequestId,
+              mode,
+              tool: tools['sheets.deduplicate_safe'],
+              args: {},
+              signal: abortCtrl.signal,
+              steps,
+            });
+            if (propDup.approval) proposedApprovals.push(propDup.approval);
+            if (propDup.data) evidence.deduplicated = propDup.data;
+          }
+        }
+      }
+
       // 2. Diagnose user login issue ("Why can't X log in?")
       const emailMatch = cleanPrompt.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i);
       if (/log ?in|sign ?in|auth|user|access|account|disable|enable/i.test(lower)) {
@@ -711,6 +741,7 @@ function extractRichResponseArtifacts(evidence: Record<string, unknown>): {
   let previewTable: AiPreviewTable | undefined;
   const sheetTotals = evidence.sheetTotals as { links?: AiResponseLink[]; previewTable?: AiPreviewTable } | undefined;
   const ocrCheck = evidence.ocrCheck as { links?: AiResponseLink[]; previewTable?: AiPreviewTable } | undefined;
+  const duplicates = evidence.duplicates as { links?: AiResponseLink[]; previewTable?: AiPreviewTable } | undefined;
   const trace = evidence.trace as {
     record?: { reimbursementId?: string; sheetUrl?: string; driveUrl?: string; sheetName?: string; targetRow?: number };
     driveUrl?: string;
@@ -726,7 +757,7 @@ function extractRichResponseArtifacts(evidence: Record<string, unknown>): {
   if (trace?.sheetUrl) addLink('Sheet Row', trace.sheetUrl, 'SHEET');
   if (trace?.driveUrl) addLink('Drive File', trace.driveUrl, 'DRIVE');
 
-  for (const src of [ocrCheck, sheetTotals]) {
+  for (const src of [ocrCheck, duplicates, sheetTotals]) {
     if (src?.links) {
       for (const l of src.links) addLink(l.label, l.url, l.kind);
     }
@@ -785,13 +816,25 @@ function buildStructuredSummary(
     checkedCount?: number;
     results?: Array<Record<string, unknown>>;
   } | undefined;
+  const dupEvidence = evidence.duplicates as {
+    duplicateGroupCount?: number;
+    contentDuplicates?: Array<{ keeperId?: string; amount?: number; duplicateIds?: string[] }>;
+  } | undefined;
 
   let simple = 'Diagnostic inspection completed using verified read-only tools.';
   let where = 'SnapNPay Workspace & Backend';
   let whatHappened = 'Checked requested systems safely.';
   let why = 'Configured external LLM provider key is not active yet, so deterministic operational diagnostics ran directly.';
 
-  if (loginDiag && loginDiag.email) {
+  if (dupEvidence && typeof dupEvidence.duplicateGroupCount === 'number') {
+    where = 'Google Sheets Workbook & SnapNPay_Registry';
+    const groups = dupEvidence.contentDuplicates || [];
+    const lines = groups.map((g) => `• Keeper ${g.keeperId || ''} (₹${Number(g.amount || 0).toFixed(2)}) -> Duplicate(s): ${(g.duplicateIds || []).join(', ')}`);
+    whatHappened = `Duplicate scan found ${dupEvidence.duplicateGroupCount} duplicate claim group(s).`;
+    simple = lines.length
+      ? `${whatHappened}\n${lines.join('\n')}`
+      : 'No duplicate claims found — every active expense row is unique.';
+  } else if (loginDiag && loginDiag.email) {
     const issues = (loginDiag.issues as string[]) || [];
     where = 'Firebase Auth + SnapNPay_Users';
     whatHappened = issues.length ? issues.join(' ') : `Account ${String(loginDiag.email)} is active and ready.`;

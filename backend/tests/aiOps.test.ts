@@ -407,6 +407,131 @@ test('AI Ops unrestricted multi-model catalog, Excel totals tool & AI check endp
     const batchJson = (await batch.json()) as { ok: boolean; checkedCount: number };
     assert.equal(batchJson.ok, true);
     assert.equal(typeof batchJson.checkedCount, 'number');
+
+    // Profile custom avatar update works cleanly (<48KB image) & returns updated user
+    const customImg = `data:image/png;base64,${Buffer.from('fake-png-avatar').toString('base64')}`;
+    const profRes = await fetch(`${baseUrl}/api/profile`, {
+      method: 'PATCH',
+      headers: { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'Vishwajeet Admin', avatarUrl: customImg }),
+    });
+    assert.equal(profRes.status, 200);
+    const profJson = (await profRes.json()) as { ok: boolean; user: { avatarUrl?: string; name: string } };
+    assert.equal(profJson.ok, true);
+    assert.equal(profJson.user.avatarUrl, customImg);
+
+    // Semantic duplicate detection catches second identical claim with distinct clientRequestId
+    await repo.createRecord({
+      reimbursementId: 'RNP-20261215-TEST02',
+      clientRequestId: 'CLI-TEST-02',
+      userId: 'admin@example.org',
+      name: 'Admin User',
+      email: 'admin@example.org',
+      expenseDate: '2026-12-15',
+      expenseType: 'Accommodation',
+      location: 'HYD',
+      cciName: 'BLR Office',
+      modeOfTransport: 'Bike',
+      projectAdmin: 'CAP',
+      expenseDetails: 'Hotel stay',
+      enteredAmount: 560,
+      ocrAmount: 560,
+      difference: 0,
+      amountCheck: 'MATCH',
+      comments: '',
+      driveFileId: 'drv-2',
+      driveUrl: 'https://drive.google.com/open?id=drv-2',
+      gpayFileId: '',
+      gpayUrl: '',
+      sheetName: 'Admin User',
+      targetRow: 9,
+      sheetUrl: 'https://docs.google.com/spreadsheets/d/sheet-1/edit#gid=1&range=A9',
+      status: 'SYNCED',
+      errorCode: '',
+      errorMessage: '',
+      retryCount: 0,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    });
+    const dupQuery = await fetch(`${baseUrl}/api/admin/ai/query`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ prompt: 'Scan and remove duplicate expenses', mode: 'FIX' }),
+    });
+    assert.equal(dupQuery.status, 200);
+    const dupQueryJson = (await dupQuery.json()) as {
+      ok: boolean;
+      result: {
+        evidence: { duplicates?: { duplicateGroupCount?: number } };
+        proposedApprovals: Array<{ toolName?: string }>;
+      };
+    };
+    assert.equal(dupQueryJson.ok, true);
+    assert.equal(dupQueryJson.result.evidence.duplicates?.duplicateGroupCount, 1);
+    assert.ok(dupQueryJson.result.proposedApprovals.length >= 1);
+
+    // Direct Admin smart deduplicate cleanup removes redundant duplicate
+    const dedupFix = await fetch(`${baseUrl}/api/admin/duplicates/fix`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ dryRun: false }),
+    });
+    assert.equal(dedupFix.status, 200);
+    const dedupFixJson = (await dedupFix.json()) as { ok: boolean; result: { removedCount: number } };
+    assert.equal(dedupFixJson.ok, true);
+    assert.equal(dedupFixJson.result.removedCount, 1);
+
+    // Deleted-in-Sheet record is excluded from dashboard totals & summary
+    await repo.createRecord({
+      reimbursementId: 'RNP-20261215-DEL001',
+      clientRequestId: 'CLI-DEL-001',
+      userId: 'admin@example.org',
+      email: 'admin@example.org',
+      name: 'Admin User',
+      expenseDate: '2026-12-15',
+      expenseType: 'Food Allowance',
+      location: 'BLR',
+      cciName: 'BLR Office',
+      modeOfTransport: 'Local',
+      expenseDetails: 'Deleted row in sheet',
+      projectAdmin: 'CAP',
+      enteredAmount: 999,
+      ocrAmount: 999,
+      difference: 0,
+      amountCheck: 'MATCH',
+      comments: 'test',
+      driveFileId: '1GIG7nifoehId0sDoiJHRatL_BD05HCLB',
+      driveUrl: 'https://drive.google.com/open?id=1GIG7nifoehId0sDoiJHRatL_BD05HCLB',
+      gpayFileId: '',
+      gpayUrl: '',
+      sheetName: 'Admin User',
+      targetRow: 99,
+      sheetUrl: '',
+      status: 'DELETED_IN_SHEET' as unknown as 'SYNCED',
+      errorCode: 'SNP-SHEET-DELETED',
+      errorMessage: 'Removed automatically after row deletion in Excel/Google Sheets.',
+      retryCount: 0,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    });
+    const dashAfterDel = await fetch(`${baseUrl}/api/dashboard`, {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    assert.equal(dashAfterDel.status, 200);
+    const dashJson = (await dashAfterDel.json()) as {
+      ok: boolean;
+      summary: { totalAmount: number; recentRecords: Array<{ reimbursementId: string }> };
+    };
+    assert.equal(dashJson.ok, true);
+    assert.ok(!dashJson.summary.recentRecords.some((r) => r.reimbursementId === 'RNP-20261215-DEL001'));
+
+    // Private Drive file preview endpoint enforces authentication & validates ID format
+    const unauthPreview = await fetch(`${baseUrl}/api/documents/file/1Xp29TcCmHwUpJecZx67p5NRVeQ7Z7F9w`);
+    assert.equal(unauthPreview.status, 401);
+    const badIdPreview = await fetch(`${baseUrl}/api/documents/file/bad`, {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    assert.equal(badIdPreview.status, 400);
   } finally {
     await new Promise<void>((r) => server.close(() => r()));
   }

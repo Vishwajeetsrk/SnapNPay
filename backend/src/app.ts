@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import http from 'node:http';
 import { loadEnv, type BackendEnv } from './config/env.ts';
 import { AuthError, authenticateRequest, isPrivilegedRole, requireRole } from './middleware/auth.ts';
@@ -424,6 +425,10 @@ export function createAppServer(
       }
 
       if (method === 'GET' && path === '/api/records') {
+        if (url.searchParams.get('refresh') === '1') {
+          const cacheCapable = repo as unknown as { clearRecordsCache?: () => void };
+          cacheCapable.clearRecordsCache?.();
+        }
         const result = await recordsSvc.listForUser(user, {
           query: url.searchParams.get('query') || '',
           status: url.searchParams.get('status') || '',
@@ -498,6 +503,7 @@ export function createAppServer(
         const kind = kindRaw === 'GPAY' || kindRaw === 'COMMENT' || kindRaw === 'REPORT' ? kindRaw : 'BILL';
 
         const validated = validateUploadedFile(filename, mimeType, base64Content, branding);
+        const fileHash = crypto.createHash('sha256').update(base64Content).digest('hex');
         const doc = await repo.storeDocument({
           userId: user.userId,
           actorEmail: user.email,
@@ -518,10 +524,69 @@ export function createAppServer(
           entityId: doc.documentId,
           oldStatus: '',
           newStatus: doc.status,
-          metadata: `${doc.originalFilename} (${doc.fileSize} bytes)`,
+          metadata: `${doc.originalFilename} (${doc.fileSize} bytes, sha256=${fileHash.slice(0, 12)})`,
           timestamp: new Date().toISOString(),
         });
-        respond(201, { ok: true, document: doc });
+        respond(201, { ok: true, document: { ...doc, fileHash } });
+        return;
+      }
+
+      const filePreviewMatch = path.match(/^\/api\/documents\/file\/([^/]+)$/);
+      if (method === 'GET' && filePreviewMatch) {
+        const fileId = decodeURIComponent(filePreviewMatch[1]).trim();
+        if (!/^[a-zA-Z0-9_-]{5,120}$/.test(fileId)) {
+          throw new ValidationError('Invalid Drive file ID.');
+        }
+        const bridgeCapable = repo as unknown as {
+          getDriveFilePreview?: (
+            actorEmail: string,
+            fileId: string
+          ) => Promise<{
+            ok: boolean;
+            fileId: string;
+            name: string;
+            mimeType: string;
+            sizeBytes: number;
+            isPdf: boolean;
+            tooLarge: boolean;
+            driveUrl: string;
+            base64?: string;
+          }>;
+        };
+        if (typeof bridgeCapable.getDriveFilePreview !== 'function') {
+          respond(404, { ok: false, errorCode: 'SNP-DOC-404', message: 'Preview is only available with Workspace Drive bridge.', requestId });
+          return;
+        }
+        const preview = await bridgeCapable.getDriveFilePreview(user.email, fileId);
+        if (url.searchParams.get('format') === 'json') {
+          respond(200, { ok: true, file: preview }, 'private, max-age=120');
+          return;
+        }
+        if (preview.tooLarge || !preview.base64) {
+          respond(413, {
+            ok: false,
+            errorCode: 'SNP-DOC-LARGE',
+            message: 'Attachment exceeds inline preview limit; open directly in Google Drive.',
+            driveUrl: preview.driveUrl,
+            isPdf: preview.isPdf,
+            name: preview.name,
+            requestId,
+          });
+          return;
+        }
+        const bin = Buffer.from(preview.base64, 'base64');
+        const safeFilename = String(preview.name || 'attachment').replace(/["\r\n]/g, '_');
+        res.writeHead(200, {
+          'Content-Type': preview.mimeType || 'application/octet-stream',
+          'Content-Length': String(bin.length),
+          'Content-Disposition': `inline; filename="${safeFilename}"`,
+          'Cache-Control': 'private, max-age=300',
+          'X-Content-Type-Options': 'nosniff',
+          'Cross-Origin-Resource-Policy': 'cross-origin',
+          'X-Request-Id': requestId,
+          ...cors,
+        });
+        res.end(bin);
         return;
       }
 
@@ -855,12 +920,52 @@ export function createAppServer(
       }
       if (method === 'POST' && path === '/api/admin/duplicates/fix') {
         requireRole(user, ['ADMIN', 'FINANCE']);
-        if (typeof (repo as unknown as { fixDuplicates?: (email: string) => Promise<Record<string, unknown>> }).fixDuplicates === 'function') {
-          const result = await (repo as unknown as { fixDuplicates: (email: string) => Promise<Record<string, unknown>> }).fixDuplicates(user.email);
+        const body = await readJsonBody(req).catch(() => ({} as Record<string, unknown>));
+        const bridgeCapable = repo as unknown as {
+          smartDeduplicate?: (email: string, options?: { dryRun?: boolean }) => Promise<Record<string, unknown>>;
+          fixDuplicates?: (email: string) => Promise<Record<string, unknown>>;
+        };
+        if (typeof bridgeCapable.smartDeduplicate === 'function') {
+          const result = await bridgeCapable.smartDeduplicate(user.email, { dryRun: Boolean(body.dryRun) });
           respond(200, { ok: true, result });
           return;
         }
-        respond(200, { ok: true, result: { ok: true, detachedCount: 0, reSyncedCount: 0, failedCount: 0 } });
+        if (typeof bridgeCapable.fixDuplicates === 'function') {
+          const result = await bridgeCapable.fixDuplicates(user.email);
+          respond(200, { ok: true, result });
+          return;
+        }
+        const recs = await repo.listRecords({ page: 1, pageSize: 200 }, user.email);
+        const seen = new Map<string, string>();
+        let removedCount = 0;
+        const removedIds: string[] = [];
+        for (const r of recs.items) {
+          if (String(r.status || '').toUpperCase() === 'DUPLICATE_REMOVED') continue;
+          const k = `${r.email}|${r.expenseDate}|${r.expenseType}|${r.location}|${Math.round(r.enteredAmount * 100)}|${String(r.expenseDetails || '').trim().toLowerCase()}`;
+          if (seen.has(k) && !body.dryRun) {
+            await repo.updateRecord(r.reimbursementId, {
+              targetRow: null,
+              errorCode: 'SNP-DUP-REMOVED',
+              errorMessage: `Auto-deduplicated; kept ${seen.get(k)}`,
+            });
+            removedIds.push(r.reimbursementId);
+            removedCount += 1;
+          } else if (!seen.has(k)) {
+            seen.set(k, r.reimbursementId);
+          }
+        }
+        respond(200, {
+          ok: true,
+          result: {
+            ok: true,
+            detachedCount: 0,
+            reSyncedCount: 0,
+            failedCount: 0,
+            removedCount,
+            removedIds,
+            dryRun: Boolean(body.dryRun),
+          },
+        });
         return;
       }
 

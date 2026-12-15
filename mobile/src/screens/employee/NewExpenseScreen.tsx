@@ -1245,10 +1245,14 @@ export function NewExpenseScreen() {
                 <Text style={styles.revRow}>{gpayFile.filename}</Text>
                 {gpayFile.localUri || gpayFile.base64Content ? (
                   <View style={[styles.reviewThumbBox, { marginTop: 6 }]}>
-                    <Image
-                      source={{ uri: gpayFile.localUri || `data:${gpayFile.mimeType};base64,${gpayFile.base64Content}` }}
-                      style={styles.reviewThumbImg}
-                    />
+                    {gpayFile.mimeType.startsWith('image/') ? (
+                      <Image
+                        source={{ uri: gpayFile.localUri || `data:${gpayFile.mimeType};base64,${gpayFile.base64Content}` }}
+                        style={styles.reviewThumbImg}
+                      />
+                    ) : (
+                      <Ionicons name="document-text-outline" size={24} color={T.primary} />
+                    )}
                   </View>
                 ) : null}
               </View>
@@ -1262,10 +1266,14 @@ export function NewExpenseScreen() {
               </Text>
               {commentFile && (commentFile.localUri || commentFile.base64Content) ? (
                 <View style={[styles.reviewThumbBox, { marginTop: 6 }]}>
-                  <Image
-                    source={{ uri: commentFile.localUri || `data:${commentFile.mimeType};base64,${commentFile.base64Content}` }}
-                    style={styles.reviewThumbImg}
-                  />
+                  {commentFile.mimeType.startsWith('image/') ? (
+                    <Image
+                      source={{ uri: commentFile.localUri || `data:${commentFile.mimeType};base64,${commentFile.base64Content}` }}
+                      style={styles.reviewThumbImg}
+                    />
+                  ) : (
+                    <Ionicons name="document-text-outline" size={24} color={T.primary} />
+                  )}
                 </View>
               ) : null}
             </View>

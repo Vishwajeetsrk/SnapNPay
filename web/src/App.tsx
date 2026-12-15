@@ -102,34 +102,40 @@ export function App() {
     }
   }, [hasToken, loadBootstrap]);
 
-  // Automatic config propagation across Web, Android, and iOS
+  // Real-time automatic sync across Web, Android, and iOS
   useEffect(() => {
     if (!hasToken) return;
-    const timer = window.setInterval(async () => {
+    const syncNow = async () => {
       try {
         const res = await webApi.getConfigVersion();
         if (res.version && configVersion && res.version !== configVersion) {
           void loadBootstrap();
         }
+        window.dispatchEvent(new CustomEvent('snapnpay:realtime-sync'));
       } catch {
         // Ignore transient offline intervals
       }
-    }, 30_000);
+    };
 
-    const onFocus = async () => {
-      try {
-        const res = await webApi.getConfigVersion();
-        if (res.version && configVersion && res.version !== configVersion) {
-          void loadBootstrap();
-        }
-      } catch {
-        // Ignore offline focus
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void syncNow();
       }
+    }, 20_000);
+
+    const onFocus = () => {
+      void syncNow();
+    };
+    const onOnline = () => {
+      void loadBootstrap();
+      void syncNow();
     };
     window.addEventListener('focus', onFocus);
+    window.addEventListener('online', onOnline);
     return () => {
       window.clearInterval(timer);
       window.removeEventListener('focus', onFocus);
+      window.removeEventListener('online', onOnline);
     };
   }, [hasToken, configVersion, loadBootstrap]);
 

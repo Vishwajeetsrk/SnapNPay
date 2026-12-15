@@ -44,6 +44,7 @@ import {
   type WebUserFull,
 } from '../extendedApi';
 import { UserAvatarBubble } from './CorbelNavShell';
+import { DriveAttachmentStrip, extractCommentPhotoUrls, stripCommentPhotoTag } from './DriveAttachmentStrip';
 import { sendWebPasswordReset } from '../firebase';
 
 const WEB_DRAFT_KEY = 'snapnpay_web_expense_draft_v3';
@@ -204,6 +205,11 @@ export function EmployeeDashboard({
 
   useEffect(() => {
     void load();
+    const onRealtime = () => {
+      void load();
+    };
+    window.addEventListener('snapnpay:realtime-sync', onRealtime);
+    return () => window.removeEventListener('snapnpay:realtime-sync', onRealtime);
   }, [user.email]);
 
   const sym = branding.currencySymbol || '₹';
@@ -1372,7 +1378,12 @@ export function NewExpenseView({
                           style={{ width: 72, height: 72, objectFit: 'cover', display: 'block' }}
                         />
                       </button>
-                    ) : null}
+                    ) : (
+                      <div className="thumb-card" style={{ marginTop: 4, width: 72, height: 72, alignItems: 'center', justifyContent: 'center', fontSize: 10, fontWeight: 700, color: 'var(--secondary)' }}>
+                        <FileText size={18} />
+                        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: '100%' }}>{gpay.filename}</span>
+                      </div>
+                    )}
                   </div>
                 ) : null}
 
@@ -1397,7 +1408,12 @@ export function NewExpenseView({
                           style={{ width: 72, height: 72, objectFit: 'cover', display: 'block' }}
                         />
                       </button>
-                    ) : null}
+                    ) : (
+                      <div className="thumb-card" style={{ marginTop: 4, width: 72, height: 72, alignItems: 'center', justifyContent: 'center', fontSize: 10, fontWeight: 700, color: 'var(--secondary)' }}>
+                        <FileText size={18} />
+                        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: '100%' }}>{commentPhoto.filename}</span>
+                      </div>
+                    )}
                   </div>
                 ) : null}
               </div>
@@ -1593,6 +1609,8 @@ export function SubmissionsView() {
   const [justifyingId, setJustifyingId] = useState<string | null>(null);
   const [note, setNote] = useState('');
   const [loading, setLoading] = useState(!cached);
+  const [refreshing, setRefreshing] = useState(false);
+  const [lastSyncedLabel, setLastSyncedLabel] = useState<string>('');
   const [err, setErr] = useState('');
 
   function reloadLocalQueue() {
@@ -1600,6 +1618,50 @@ export function SubmissionsView() {
       setLocalQueue(JSON.parse(window.localStorage.getItem(WEB_QUEUE_KEY) || '[]') as Array<Record<string, unknown>>);
     } catch {
       setLocalQueue([]);
+    }
+  }
+
+  function removeLocalWebItem(reqId: string) {
+    try {
+      const cur = JSON.parse(window.localStorage.getItem(WEB_QUEUE_KEY) || '[]') as Array<Record<string, unknown>>;
+      const next = cur.filter((x) => String(x.clientRequestId || '') !== reqId);
+      window.localStorage.setItem(WEB_QUEUE_KEY, JSON.stringify(next));
+      setLocalQueue(next);
+    } catch {
+      // Ignore
+    }
+  }
+
+  function reconcileLocalWebQueue(serverRows: WebExpenseRecordFull[]) {
+    if (!serverRows.length) return;
+    try {
+      const cur = JSON.parse(window.localStorage.getItem(WEB_QUEUE_KEY) || '[]') as Array<Record<string, unknown>>;
+      if (!cur.length) return;
+      const syncedSet = serverRows.filter((r) => String(r.status || '').toUpperCase() !== 'FAILED_RETRYABLE');
+      const next = cur.filter((qItem) => {
+        const reqId = String(qItem.clientRequestId || '').trim();
+        const p = (qItem.payload as Record<string, unknown>) || {};
+        const pDate = String(p.expenseDate || '').trim();
+        const pType = String(p.expenseType || '').trim().toLowerCase();
+        const pLoc = String(p.location || '').trim().toLowerCase();
+        const pAmt = Math.round(Number(p.enteredAmount || 0) * 100);
+        const alreadySynced = syncedSet.some((srv) => {
+          if (reqId && srv.clientRequestId === reqId) return true;
+          return (
+            srv.expenseDate === pDate &&
+            Math.round(Number(srv.enteredAmount || 0) * 100) === pAmt &&
+            String(srv.expenseType || '').trim().toLowerCase() === pType &&
+            String(srv.location || '').trim().toLowerCase() === pLoc
+          );
+        });
+        return !alreadySynced;
+      });
+      if (next.length !== cur.length) {
+        window.localStorage.setItem(WEB_QUEUE_KEY, JSON.stringify(next));
+        setLocalQueue(next);
+      }
+    } catch {
+      // Ignore
     }
   }
 
@@ -1659,24 +1721,35 @@ export function SubmissionsView() {
     }
   }
 
-  async function load() {
+  async function load(manualRefresh = false) {
     reloadLocalQueue();
-    if (!items.length) setLoading(true);
+    if (!items.length && !manualRefresh) setLoading(true);
+    setRefreshing(true);
     setErr('');
     try {
-      const res = await webApi.listRecords({ query, status, page: 1, pageSize: 30 });
-      const rows = res.items as WebExpenseRecordFull[];
+      const res = await webApi.listRecords({ query, status, page: 1, pageSize: 30, refresh: manualRefresh });
+      const rows = (res.items as WebExpenseRecordFull[]).filter(
+        (r) => !['DUPLICATE_REMOVED', 'DELETED_IN_SHEET'].includes(String(r.status || '').toUpperCase())
+      );
       setItems(rows);
+      reconcileLocalWebQueue(rows);
+      setLastSyncedLabel(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }));
       if (!query && !status) writeWebCache('my_submissions', rows);
     } catch (e) {
       setErr(e instanceof Error ? e.message : 'Unable to load submissions.');
     } finally {
       setLoading(false);
+      setRefreshing(false);
     }
   }
 
   useEffect(() => {
     void load();
+    const onRealtime = () => {
+      void load(true);
+    };
+    window.addEventListener('snapnpay:realtime-sync', onRealtime);
+    return () => window.removeEventListener('snapnpay:realtime-sync', onRealtime);
   }, [query, status]);
 
   return (
@@ -1700,8 +1773,12 @@ export function SubmissionsView() {
             <option value="PROCESSING">PROCESSING</option>
             <option value="FAILED_RETRYABLE">FAILED RETRYABLE</option>
           </select>
-          <button className="btn btn-secondary" onClick={() => void load()}>
-            <RefreshCw size={15} /> Refresh
+          <span className="live-sync-pill" title="Real-time auto-sync active">
+            <span className="live-dot-pulse" />
+            {refreshing ? 'Syncing…' : lastSyncedLabel ? `Live • ${lastSyncedLabel}` : 'Live Sync'}
+          </span>
+          <button type="button" className="btn btn-secondary" disabled={refreshing} onClick={() => void load(true)}>
+            <RefreshCw size={15} className={refreshing ? 'snp-spin' : ''} /> {refreshing ? 'Refreshing…' : 'Refresh'}
           </button>
         </div>
         {err ? <div className="badge badge-err" style={{ marginTop: 10 }}>{err}</div> : null}
@@ -1733,7 +1810,7 @@ export function SubmissionsView() {
             {qItem.lastError ? (
               <div className="badge badge-err" style={{ marginTop: 8 }}>[SNP-SUBMIT-001] {String(qItem.lastError)}</div>
             ) : null}
-            <div style={{ marginTop: 10 }}>
+            <div style={{ marginTop: 10, display: 'flex', gap: 8, flexWrap: 'wrap' }}>
               <button
                 type="button"
                 className="btn btn-primary"
@@ -1741,6 +1818,14 @@ export function SubmissionsView() {
                 onClick={() => void retryLocalWebItem(qItem)}
               >
                 {retryingId === reqId ? 'Retrying...' : 'Retry Now'}
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                disabled={retryingId === reqId}
+                onClick={() => removeLocalWebItem(reqId)}
+              >
+                Discard Draft
               </button>
             </div>
           </div>
@@ -1767,37 +1852,15 @@ export function SubmissionsView() {
               </div>
             </div>
             <p style={{ fontSize: 13.5, margin: '8px 0' }}>{r.expenseDetails}</p>
-            {r.driveUrl || r.commentUrl || r.gpayUrl ? (
-              <div className="thumb-strip">
-                {[r.driveUrl, r.gpayUrl, r.commentUrl]
-                  .flatMap((u) => String(u || '').split('\n'))
-                  .map((u) => u.trim())
-                  .filter(Boolean)
-                  .slice(0, 4)
-                  .map((url, idx) => {
-                    const m = url.match(/[?&]id=([a-zA-Z0-9_-]+)|\/d\/([a-zA-Z0-9_-]+)/);
-                    const fileId = m?.[1] || m?.[2] || '';
-                    if (!fileId) return null;
-                    return (
-                      <a key={`${fileId}-${idx}`} className="thumb-card" href={url} target="_blank" rel="noreferrer">
-                        <img
-                          className="thumb-img"
-                          src={`https://drive.google.com/thumbnail?id=${encodeURIComponent(fileId)}&sz=w320`}
-                          alt={`Attachment ${idx + 1}`}
-                          loading="lazy"
-                          onError={(e) => {
-                            const card = e.currentTarget.closest('.thumb-card') as HTMLElement | null;
-                            if (card) card.style.display = 'none';
-                          }}
-                        />
-                      </a>
-                    );
-                  })}
-              </div>
-            ) : null}
-            {r.comments ? (
-              <div style={{ fontSize: 12.5, color: 'var(--muted)', marginBottom: 6 }}>
-                <strong>Comment:</strong> {r.comments}
+            <DriveAttachmentStrip
+              driveUrl={r.driveUrl}
+              gpayUrl={r.gpayUrl}
+              commentUrl={r.commentUrl}
+              comments={r.comments}
+            />
+            {stripCommentPhotoTag(r.comments) ? (
+              <div style={{ fontSize: 12.5, color: 'var(--muted)', marginTop: 6, marginBottom: 6 }}>
+                <strong>Comment:</strong> {stripCommentPhotoTag(r.comments)}
               </div>
             ) : null}
             {r.errorMessage ? (
@@ -1822,8 +1885,13 @@ export function SubmissionsView() {
                   <CreditCard size={15} /> View Proof
                 </a>
               ) : null}
-              {r.commentUrl ? (
-                <a className="btn btn-secondary" href={r.commentUrl} target="_blank" rel="noreferrer">
+              {r.commentUrl || extractCommentPhotoUrls(r.comments).length ? (
+                <a
+                  className="btn btn-secondary"
+                  href={r.commentUrl || extractCommentPhotoUrls(r.comments)[0]}
+                  target="_blank"
+                  rel="noreferrer"
+                >
                   <Camera size={15} /> View Comment Photo
                 </a>
               ) : null}
@@ -1936,7 +2004,7 @@ async function compressProfileAvatar(file: File): Promise<string> {
     el.onerror = () => reject(new Error('Invalid image file.'));
     el.src = dataUrl;
   });
-  const size = 220;
+  const size = 156;
   const canvas = document.createElement('canvas');
   canvas.width = size;
   canvas.height = size;
@@ -1946,11 +2014,11 @@ async function compressProfileAvatar(file: File): Promise<string> {
   const sx = Math.max(0, (img.width - side) / 2);
   const sy = Math.max(0, (img.height - side) / 2);
   ctx.drawImage(img, sx, sy, side, side, 0, 0, size, size);
-  const out = canvas.toDataURL('image/jpeg', 0.78);
-  if (out.length > 44000) {
-    return canvas.toDataURL('image/jpeg', 0.58);
+  for (const q of [0.74, 0.58, 0.44, 0.32]) {
+    const out = canvas.toDataURL('image/jpeg', q);
+    if (out.length <= 36000) return out;
   }
-  return out;
+  return canvas.toDataURL('image/jpeg', 0.28);
 }
 
 export function ProfileView({
@@ -2031,10 +2099,21 @@ export function ProfileView({
                   const f = e.target.files?.[0];
                   if (!f) return;
                   setErr('');
+                  setMsg('');
+                  setBusy(true);
                   try {
-                    setAvatarUrl(await compressProfileAvatar(f));
+                    const compressed = await compressProfileAvatar(f);
+                    setAvatarUrl(compressed);
+                    const res = await extendedWebApi.updateProfile({
+                      name: name.trim() || user.name,
+                      avatarUrl: compressed,
+                    });
+                    onProfileUpdated?.(res.user);
+                    setMsg('Photo uploaded & synced across Web, Android, and iOS.');
                   } catch (ex) {
-                    setErr(ex instanceof Error ? ex.message : 'Photo error.');
+                    setErr(ex instanceof Error ? ex.message : 'Photo upload error.');
+                  } finally {
+                    setBusy(false);
                   }
                 }}
               />

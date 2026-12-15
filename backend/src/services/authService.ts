@@ -126,9 +126,20 @@ export class AuthService {
     if (!user || !user.active) {
       throw new AuthError(403, 'SNP-AUTH-004', 'Access Denied: Only users created and authorized by Admin can access SnapNPay.');
     }
-    if (avatarPicture && avatarPicture !== user.avatarUrl) {
+    const hasCustomUploadedAvatar = Boolean(
+      user.avatarUrl &&
+      !/^https:\/\/[^/]*?(googleusercontent\.com|ggpht\.com)\//i.test(user.avatarUrl)
+    );
+    if (avatarPicture && !hasCustomUploadedAvatar && avatarPicture !== user.avatarUrl) {
       try {
-        user = await this.repo.upsertUser({ ...user, avatarUrl: avatarPicture });
+        const profileCapable = this.repo as unknown as {
+          updateUserProfile?: (email: string, patch: { avatarUrl?: string }) => Promise<UserRecord>;
+        };
+        if (typeof profileCapable.updateUserProfile === 'function') {
+          user = await profileCapable.updateUserProfile(user.email, { avatarUrl: avatarPicture });
+        } else {
+          user = await this.repo.upsertUser({ ...user, avatarUrl: avatarPicture });
+        }
       } catch (err) {
         console.warn('[AuthService] Avatar sync skipped:', err instanceof Error ? err.message : err);
       }

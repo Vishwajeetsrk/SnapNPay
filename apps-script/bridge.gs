@@ -79,7 +79,9 @@ const BRIDGE_ALLOWED_ACTIONS_ = {
   aiOpsStateGet: true,
   aiOpsStatePut: true,
   aiReadBillForOcr: true,
-  aiApplyOcrCheck: true
+  aiApplyOcrCheck: true,
+  smartDeduplicate: true,
+  getDriveFilePreview: true
 };
 
 function formatBridgeIsoDate_(value, tz) {
@@ -93,12 +95,19 @@ function formatBridgeIsoDate_(value, tz) {
   return isNaN(parsed.getTime()) ? raw.slice(0, 10) : Utilities.formatDate(parsed, tz || 'Asia/Kolkata', 'yyyy-MM-dd');
 }
 
+function extractCommentPhotoUrl_(comments) {
+  const raw = String(comments || '');
+  const match = raw.match(/\[Photo:\s*(https?:\/\/[^\]\s]+)\]/i);
+  return match ? String(match[1] || '').trim() : '';
+}
+
 function normalizeBridgeRecord_(rec, ss, runtime) {
   if (!rec) return null;
   const tz = (runtime && runtime.app && runtime.app.timezone) || 'Asia/Kolkata';
   const toIsoStr = function(v) {
     return v instanceof Date ? v.toISOString() : String(v || '');
   };
+  const commentUrl = String(rec.commentUrl || '').trim() || extractCommentPhotoUrl_(rec.comments);
   return Object.assign({}, rec, {
     userId: normalizeEmail_(rec.userId || rec.email),
     email: normalizeEmail_(rec.email),
@@ -106,6 +115,7 @@ function normalizeBridgeRecord_(rec, ss, runtime) {
     expenseDate: formatBridgeIsoDate_(rec.expenseDate, tz),
     enteredAmount: Number(rec.enteredAmount || 0),
     retryCount: Number(rec.retryCount || 0),
+    commentUrl: commentUrl,
     createdAt: toIsoStr(rec.createdAt),
     updatedAt: toIsoStr(rec.updatedAt)
   });
@@ -243,6 +253,104 @@ function bridgeListAuditRecords_(filters, page, pageSize, ss) {
  * session (`requireAdmin_()`), so the bridge reads the registry directly and
  * applies the same filters/paging to the already-normalised record shape.
  */
+function getEmployeeSheetRnpIndex_(ss, sheetName, cache, minDataRow) {
+  const key = String(sheetName || '').trim().toLowerCase();
+  if (!key) return null;
+  if (cache[key]) return cache[key];
+
+  const sh = typeof findSheetByNameCompat_ === 'function'
+    ? findSheetByNameCompat_(ss, sheetName)
+    : (ss && typeof ss.getSheetByName === 'function' ? ss.getSheetByName(sheetName) : null);
+  if (!sh) {
+    cache[key] = { sheetExists: false };
+    return cache[key];
+  }
+
+  const lastRow = sh.getLastRow();
+  const lastCol = Math.max(1, sh.getLastColumn());
+  const startDataRow = Math.max(4, Number(minDataRow || 4));
+
+  if (lastRow < startDataRow) {
+    cache[key] = {
+      sheetExists: true,
+      sheetName: sh.getName(),
+      lastRow: lastRow,
+      rnpToRow: {},
+      rowEmptyMap: {},
+      hasAnyRnpMarker: false
+    };
+    return cache[key];
+  }
+
+  const row1Vals = sh.getRange(1, 1, 1, lastCol).getValues()[0];
+  const row2Vals = sh.getRange(2, 1, 1, lastCol).getValues()[0];
+  const row1Map = typeof buildHeaderIndexMap_ === 'function' ? buildHeaderIndexMap_(row1Vals) : {};
+  const headerMap = typeof buildHeaderIndexMap_ === 'function' ? buildHeaderIndexMap_(row2Vals) : {};
+  const primaryEnd = typeof getPrimaryEndColumn_ === 'function'
+    ? Math.max(1, Math.min(lastCol, getPrimaryEndColumn_(headerMap, row1Map, 2) || Math.min(14, lastCol)))
+    : Math.min(14, lastCol);
+
+  const range = sh.getRange(1, 1, lastRow, primaryEnd);
+  const values = range.getValues();
+  const notes = typeof range.getNotes === 'function' ? range.getNotes() : [];
+  const rnpPattern = /(RNP-\d{8}-[A-F0-9]{6,12})/i;
+  const rnpToRow = {};
+  const rowEmptyMap = {};
+  let hasAnyRnpMarker = false;
+
+  const dateColIdx = headerMap && headerMap['date'] ? (headerMap['date'] - 1) : 0;
+  const amtColIdx = headerMap && (headerMap['amount inr'] || headerMap['amount'])
+    ? ((headerMap['amount inr'] || headerMap['amount']) - 1)
+    : -1;
+  const typeColIdx = headerMap && headerMap['type of expense'] ? (headerMap['type of expense'] - 1) : -1;
+
+  for (let idx = startDataRow - 1; idx < values.length; idx++) {
+    const rowNum = idx + 1;
+    const rowVals = values[idx] || [];
+    const rowNotes = notes[idx] || [];
+    let rowAllEmpty = true;
+    let foundId = '';
+
+    for (let c = 0; c < primaryEnd; c++) {
+      const valStr = String(rowVals[c] === undefined || rowVals[c] === null ? '' : rowVals[c]).trim();
+      const noteStr = String(rowNotes[c] === undefined || rowNotes[c] === null ? '' : rowNotes[c]).trim();
+      if (valStr) rowAllEmpty = false;
+      if (!foundId && noteStr) {
+        const mNote = noteStr.match(rnpPattern);
+        if (mNote) foundId = String(mNote[1]).toUpperCase();
+      }
+      if (!foundId && valStr) {
+        const mVal = valStr.match(rnpPattern);
+        if (mVal) foundId = String(mVal[1]).toUpperCase();
+      }
+    }
+
+    const coreEmpty = (dateColIdx >= 0 && typeColIdx >= 0 && amtColIdx >= 0)
+      ? (!String(rowVals[dateColIdx] || '').trim() &&
+        !String(rowVals[typeColIdx] || '').trim() &&
+        !String(rowVals[amtColIdx] || '').trim())
+      : rowAllEmpty;
+    rowEmptyMap[rowNum] = rowAllEmpty || coreEmpty;
+
+    if (foundId) {
+      hasAnyRnpMarker = true;
+      if (!rnpToRow[foundId]) {
+        rnpToRow[foundId] = rowNum;
+      }
+    }
+  }
+
+  cache[key] = {
+    sheetExists: true,
+    sheetName: sh.getName(),
+    lastRow: lastRow,
+    rnpToRow: rnpToRow,
+    rowEmptyMap: rowEmptyMap,
+    hasAnyRnpMarker: hasAnyRnpMarker
+  };
+  return cache[key];
+}
+
 function bridgeListRegistryRecords_(filters, page, pageSize, ss) {
   const f = filters || {};
   const size = Math.max(1, Math.min(100, Number(pageSize || 20)));
@@ -253,15 +361,94 @@ function bridgeListRegistryRecords_(filters, page, pageSize, ss) {
   const dateTo = String(f.dateTo || '').trim();
   const owner = String(f.email || f.userId || '').trim().toLowerCase();
 
-  const tz = (getRuntimeSettings_(ss).app.timezone) || 'Asia/Kolkata';
+  const runtime = getRuntimeSettings_(ss);
+  const tz = (runtime.app.timezone) || 'Asia/Kolkata';
+  const minDataRow = Math.max(4, Number(runtime.app.minEmployeeDataRow || 4));
   const toIsoDate = function(value) {
     return formatBridgeIsoDate_(value, tz);
   };
 
   const all = listRegistryRecords_(null, 0, ss);
-  const matched = all.filter(function(rec) {
+  const sheetIndexCache = {};
+  const rowHealPatches = [];
+  const deletedArchiveIds = [];
+  const nowMs = Date.now();
+  const activeRecords = [];
+
+  for (let i = 0; i < all.length; i++) {
+    let rec = all[i];
+    const recStatus = String(rec.status || '').toUpperCase();
+    const isArchived = recStatus === 'DUPLICATE_REMOVED' || recStatus === 'DELETED_IN_SHEET';
+
+    if (!isArchived && (recStatus === 'SYNCED' || recStatus === 'SYNCED_NOTIFICATION_FAILED' || recStatus === 'NEEDS_JUSTIFICATION')) {
+      const targetRow = Number(rec.targetRow || 0);
+      const updatedMs = rec.updatedAt ? new Date(rec.updatedAt).getTime() : 0;
+      const gracePassed = !updatedMs || isNaN(updatedMs) || (nowMs - updatedMs >= 15000);
+      if (rec.sheetName && targetRow >= minDataRow && gracePassed) {
+        const idx = getEmployeeSheetRnpIndex_(ss, rec.sheetName, sheetIndexCache, minDataRow);
+        if (idx && idx.sheetExists) {
+          const rnpUpper = String(rec.reimbursementId || '').trim().toUpperCase();
+          const actualRow = idx.rnpToRow[rnpUpper];
+          if (actualRow) {
+            if (actualRow !== targetRow) {
+              rec = Object.assign({}, rec, {
+                targetRow: actualRow,
+                sheetUrl: bridgeBuildRecordSheetUrl_(ss, rec.sheetName, actualRow)
+              });
+              rowHealPatches.push({ id: rec.reimbursementId, targetRow: actualRow });
+            }
+          } else if (targetRow > idx.lastRow || idx.rowEmptyMap[targetRow] || idx.hasAnyRnpMarker) {
+            deletedArchiveIds.push({
+              reimbursementId: rec.reimbursementId,
+              sheetName: rec.sheetName,
+              oldRow: targetRow,
+              oldStatus: recStatus
+            });
+            continue;
+          }
+        }
+      }
+    }
+
+    activeRecords.push(rec);
+  }
+
+  if (rowHealPatches.length || deletedArchiveIds.length) {
+    try {
+      withScriptLock_(function() {
+        for (let h = 0; h < rowHealPatches.length; h++) {
+          updateRegistryById_(rowHealPatches[h].id, { TargetRow: rowHealPatches[h].targetRow }, ss);
+        }
+        for (let d = 0; d < deletedArchiveIds.length; d++) {
+          const item = deletedArchiveIds[d];
+          updateRegistryById_(item.reimbursementId, {
+            TargetRow: '',
+            Status: 'DELETED_IN_SHEET',
+            ErrorCode: 'SNP-SHEET-DELETED',
+            ErrorMessage: 'Removed automatically after row deletion in Excel/Google Sheets.'
+          }, ss);
+          appendAudit_(
+            item.reimbursementId,
+            owner || 'system@snapnpay',
+            'EXCEL_ROW_DELETED',
+            item.oldStatus,
+            'DELETED_IN_SHEET',
+            'Row ' + item.oldRow + ' on "' + item.sheetName + '" was deleted in Excel/Google Sheets.',
+            ss
+          );
+        }
+        if (typeof invalidateAllSnapNPayCaches_ === 'function') invalidateAllSnapNPayCaches_();
+      });
+    } catch (syncErr) {
+      // Non-fatal cleanup retry on next list poll
+    }
+  }
+
+  const matched = activeRecords.filter(function(rec) {
     if (owner && normalizeEmail_(rec.email) !== owner) return false;
-    if (status && String(rec.status || '').toUpperCase() !== status) return false;
+    const recSt = String(rec.status || '').toUpperCase();
+    if (!status && (recSt === 'DUPLICATE_REMOVED' || recSt === 'DELETED_IN_SHEET')) return false;
+    if (status && recSt !== status) return false;
     if (category && String(rec.expenseType || '').trim().toLowerCase() !== category) return false;
     const day = toIsoDate(rec.expenseDate);
     if (dateFrom && day && day < dateFrom) return false;
@@ -357,10 +544,11 @@ function doPost(e) {
       if (nextAvatar && !/^https:\/\//i.test(nextAvatar) && !/^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(nextAvatar)) {
         throw new Error('SNP-VALID-001: Avatar must be an https:// URL or safe PNG/JPG image.');
       }
-      if (nextAvatar.length > 120000) {
-        throw new Error('SNP-VALID-001: Profile photo exceeds 90 KB limit. Choose a smaller image.');
+      if (nextAvatar.length > 48000) {
+        throw new Error('SNP-VALID-001: Profile photo exceeds cell limit (~36 KB compressed). Please pick a cropped photo.');
       }
       upsertUserRecord_(actor.email, Object.assign({}, target, { name: nextName, avatarUrl: nextAvatar }), ss);
+      if (typeof invalidateAllSnapNPayCaches_ === 'function') invalidateAllSnapNPayCaches_();
       const refreshed = getUserRecordByEmail_(actor.email, ss);
       return bridgeJsonResponse_({
         ok: true,
@@ -826,6 +1014,15 @@ function doPost(e) {
       return bridgeJsonResponse_({ ok: true, data: bridgeAiApplyOcrCheck_(actor, payload || {}, runtime, ss) });
     }
 
+    if (action === 'smartDeduplicate') {
+      requireBridgeAdmin_(actor, runtime);
+      return bridgeJsonResponse_({ ok: true, data: bridgeSmartDeduplicateRecords_(actor, payload || {}, runtime, ss) });
+    }
+
+    if (action === 'getDriveFilePreview') {
+      return bridgeJsonResponse_({ ok: true, data: bridgeGetDriveFilePreview_(actor, payload || {}, runtime, ss) });
+    }
+
     return bridgeJsonResponse_({ ok: false, errorCode: 'SNP-BRIDGE-ACTION', error: 'Unsupported bridge action: ' + action });
   } catch (err) {
     const msg = err && err.message ? String(err.message) : String(err);
@@ -863,7 +1060,41 @@ function bridgeCreateRecordForUser_(user, raw, runtime, ss) {
     if (clientRequestId) {
       const existing = findRegistryByClientRequestId_(clientRequestId, ss);
       if (existing && (existing.status === 'SYNCED' || existing.status === 'SYNCED_NOTIFICATION_FAILED' || existing.status === 'NEEDS_JUSTIFICATION')) {
-        return normalizeBridgeRecord_(existing, ss, runtime);
+        return Object.assign({}, normalizeBridgeRecord_(existing, ss, runtime), { duplicate: true });
+      }
+    }
+
+    // Intelligent semantic & bill duplicate protection across different draft IDs
+    const allowDuplicate = Boolean(raw.allowDuplicate);
+    if (!allowDuplicate && typeof listRegistryRecords_ === 'function') {
+      const tz = (runtime && runtime.app && runtime.app.timezone) || 'Asia/Kolkata';
+      const incomingDate = formatBridgeIsoDate_(valid.date, tz);
+      const incomingAmt = Math.round(Number(valid.amount || 0) * 100);
+      const incomingType = String(valid.expenseType || '').trim().toLowerCase();
+      const incomingLoc = String(valid.location || '').trim().toLowerCase();
+      const incomingDet = String(valid.expenseDetails || '').trim().toLowerCase();
+      const incomingFirstBill = String(raw.driveFileId || '').split(/[\s\n,]+/).map(function(s) { return s.trim(); }).filter(Boolean)[0] || '';
+      const priorList = listRegistryRecords_(function(r) {
+        return normalizeEmail_(r.email) === normalizeEmail_(user.email);
+      }, 80, ss);
+      const semanticMatch = priorList.find(function(r) {
+        const st = String(r.status || '').toUpperCase();
+        if (st !== 'SYNCED' && st !== 'SYNCED_NOTIFICATION_FAILED' && st !== 'NEEDS_JUSTIFICATION') return false;
+        const rDate = formatBridgeIsoDate_(r.expenseDate, tz);
+        const rAmt = Math.round(Number(r.enteredAmount || 0) * 100);
+        if (rDate !== incomingDate || rAmt !== incomingAmt) return false;
+        if (String(r.expenseType || '').trim().toLowerCase() !== incomingType) return false;
+        if (String(r.location || '').trim().toLowerCase() !== incomingLoc) return false;
+        const rFirstBill = String(r.driveFileId || '').split(/[\s\n,]+/).map(function(s) { return s.trim(); }).filter(Boolean)[0] || '';
+        const sameBill = Boolean(incomingFirstBill && rFirstBill && incomingFirstBill === rFirstBill);
+        const sameDetails = String(r.expenseDetails || '').trim().toLowerCase() === incomingDet;
+        return sameBill || sameDetails;
+      });
+      if (semanticMatch) {
+        return Object.assign({}, normalizeBridgeRecord_(semanticMatch, ss, runtime), {
+          duplicate: true,
+          duplicateReason: 'SEMANTIC_CONTENT_MATCH'
+        });
       }
     }
 
@@ -1518,15 +1749,15 @@ function bridgeAiTraceReimbursement_(payload, runtime, ss) {
 
 function bridgeBuildRecordSheetUrl_(ss, sheetName, targetRow) {
   try {
-    const base = ss ? ss.getUrl() : '';
+    const base = ss && typeof ss.getUrl === 'function' ? ss.getUrl() : '';
     if (!base) return '';
     const sheet = sheetName ? findSheetByNameCompat_(ss, sheetName) : null;
-    if (!sheet) return base;
+    if (!sheet || typeof sheet.getSheetId !== 'function') return base;
     const gid = sheet.getSheetId();
     const rowNum = Number(targetRow || 0);
     return base + '#gid=' + gid + (rowNum >= 1 ? '&range=A' + rowNum : '');
   } catch (e) {
-    return ss ? ss.getUrl() : '';
+    return (ss && typeof ss.getUrl === 'function') ? ss.getUrl() : '';
   }
 }
 
@@ -1649,6 +1880,136 @@ function bridgeAiApplyOcrCheck_(actor, payload, runtime, ss) {
   });
 }
 
+function bridgeSmartDeduplicateRecords_(actor, payload, runtime, ss) {
+  const dryRun = Boolean(payload && payload.dryRun);
+  const tz = (runtime && runtime.app && runtime.app.timezone) || 'Asia/Kolkata';
+  const minDataRow = Math.max(4, (runtime && runtime.app && Number(runtime.app.minEmployeeDataRow)) || 4);
+
+  return withScriptLock_(function() {
+    // 1. First repair any Sheet row-slot collisions safely
+    const slotRepair = (!dryRun && typeof fixRegistryDuplicatesAndResync_ === 'function')
+      ? fixRegistryDuplicatesAndResync_({ user: actor, spreadsheet: ss, runtime: runtime })
+      : (typeof verifyRegistryAgainstSheets === 'function' ? verifyRegistryAgainstSheets(ss) : { duplicates: [] });
+
+    // 2. Scan active synced claims for semantic content duplicates (same employee + date + category + location + amount + details)
+    const all = listRegistryRecords_(null, 0, ss);
+    const active = all.filter(function(r) {
+      const st = String(r.status || '').toUpperCase();
+      return st === 'SYNCED' || st === 'SYNCED_NOTIFICATION_FAILED' || st === 'NEEDS_JUSTIFICATION';
+    });
+
+    // Sort oldest first so earliest verified record stays as keeper
+    active.sort(function(a, b) {
+      return String(a.createdAt || '').localeCompare(String(b.createdAt || '')) ||
+        (Number(a.targetRow || 999999) - Number(b.targetRow || 999999));
+    });
+
+    const groups = {};
+    active.forEach(function(r) {
+      const key = [
+        normalizeEmail_(r.email),
+        formatBridgeIsoDate_(r.expenseDate, tz),
+        String(r.expenseType || '').trim().toLowerCase(),
+        String(r.location || '').trim().toLowerCase(),
+        String(Math.round(Number(r.enteredAmount || 0) * 100)),
+        String(r.expenseDetails || '').trim().toLowerCase()
+      ].join('|');
+      if (!groups[key]) groups[key] = [];
+      groups[key].push(r);
+    });
+
+    const contentDuplicates = [];
+    const removedIds = [];
+    const skippedIds = [];
+
+    Object.keys(groups).forEach(function(key) {
+      const arr = groups[key];
+      if (!arr || arr.length < 2) return;
+      const keeper = arr[0];
+      const extras = arr.slice(1);
+      contentDuplicates.push({
+        keeperId: keeper.reimbursementId,
+        keeperRow: keeper.targetRow || null,
+        employee: keeper.email,
+        expenseDate: formatBridgeIsoDate_(keeper.expenseDate, tz),
+        expenseType: keeper.expenseType,
+        amount: keeper.enteredAmount,
+        duplicateIds: extras.map(function(x) { return x.reimbursementId; })
+      });
+
+      if (dryRun) return;
+
+      extras.forEach(function(dup) {
+        const dupRow = Number(dup.targetRow || 0);
+        if (dup.sheetName && dupRow >= minDataRow) {
+          const sh = findSheetByNameCompat_(ss, dup.sheetName);
+          if (sh) {
+            const owner = typeof inspectEmployeeSheetRowOwner_ === 'function'
+              ? inspectEmployeeSheetRowOwner_(ss, dup.sheetName, dupRow)
+              : { sheetExists: true, rowEmpty: false, embeddedId: dup.reimbursementId };
+            const embedded = String(owner.embeddedId || '').trim().toUpperCase();
+            if (owner.sheetExists && (!embedded || embedded === dup.reimbursementId.toUpperCase())) {
+              const lastCol = Math.max(1, sh.getLastColumn());
+              const row1Map = buildHeaderIndexMap_(sh.getRange(1, 1, 1, lastCol).getValues()[0]);
+              const headerMap = buildHeaderIndexMap_(sh.getRange(2, 1, 1, lastCol).getValues()[0]);
+              const primaryEnd = typeof getPrimaryEndColumn_ === 'function'
+                ? getPrimaryEndColumn_(headerMap, row1Map, 2)
+                : Math.min(14, lastCol);
+              const range = sh.getRange(dupRow, 1, 1, primaryEnd);
+              const formulas = typeof range.getFormulas === 'function' ? range.getFormulas()[0] : [];
+              for (let c = 0; c < primaryEnd; c++) {
+                if (formulas && formulas[c] && String(formulas[c]).indexOf('=') === 0) continue;
+                sh.getRange(dupRow, c + 1).clearContent();
+                if (typeof sh.getRange(dupRow, c + 1).clearNote === 'function') {
+                  sh.getRange(dupRow, c + 1).clearNote();
+                }
+              }
+            } else {
+              skippedIds.push({
+                reimbursementId: dup.reimbursementId,
+                reason: 'Sheet row owner mismatch (' + embedded + ') — preserved for safety.'
+              });
+              return;
+            }
+          }
+        }
+
+        updateRegistryById_(dup.reimbursementId, {
+          TargetRow: '',
+          Status: 'DUPLICATE_REMOVED',
+          ErrorCode: 'SNP-DUP-REMOVED',
+          ErrorMessage: 'Auto-deduplicated; kept earliest claim ' + keeper.reimbursementId + (keeper.targetRow ? (' (Row ' + keeper.targetRow + ')') : '')
+        }, ss);
+        appendAudit_(
+          dup.reimbursementId,
+          actor.email,
+          'DUPLICATE_AUTO_REMOVED',
+          dup.status,
+          'DUPLICATE_REMOVED',
+          'Cleared duplicate row ' + dupRow + ' on "' + (dup.sheetName || '') + '"; kept ' + keeper.reimbursementId,
+          ss
+        );
+        removedIds.push(dup.reimbursementId);
+      });
+    });
+
+    if (typeof invalidateAllSnapNPayCaches_ === 'function' && !dryRun) invalidateAllSnapNPayCaches_();
+    return {
+      ok: true,
+      dryRun: dryRun,
+      slotRepair: slotRepair,
+      duplicateGroupCount: contentDuplicates.length,
+      contentDuplicates: contentDuplicates,
+      removedCount: removedIds.length,
+      removedIds: removedIds,
+      skippedIds: skippedIds,
+      detachedCount: Number((slotRepair && slotRepair.detachedCount) || 0),
+      reSyncedCount: Number((slotRepair && slotRepair.reSyncedCount) || 0),
+      failedCount: Number((slotRepair && slotRepair.failedCount) || 0)
+    };
+  });
+}
+
 function bridgeAiAdminCellPatch_(actor, payload, runtime, ss) {
   return withScriptLock_(function() {
     const reimbursementId = String(payload.reimbursementId || '').trim();
@@ -1718,4 +2079,80 @@ function bridgeAiOpsStatePut_(payload) {
     props.setProperty('SNP_AI_OPS_ENCRYPTED_STATE', serialized);
     return { ok: true, savedBytes: serialized.length };
   });
+}
+
+function bridgeExtractDriveFileId_(raw) {
+  const m = String(raw || '').match(/[?&]id=([a-zA-Z0-9_-]{10,})|\/d\/([a-zA-Z0-9_-]{10,})/);
+  return m ? (m[1] || m[2] || '') : '';
+}
+
+function bridgeRecordMentionsFileId_(rec, targetFileId) {
+  if (!rec) return false;
+  const hay = [rec.driveFileId, rec.driveUrl, rec.gpayFileId, rec.gpayUrl, rec.comments, rec.commentUrl].join('\n');
+  if (hay.indexOf(targetFileId) !== -1) return true;
+  const urls = hay.split(/[\s\n,]+/);
+  for (let i = 0; i < urls.length; i++) {
+    if (bridgeExtractDriveFileId_(urls[i]) === targetFileId) return true;
+  }
+  return false;
+}
+
+function bridgeGetDriveFilePreview_(actor, payload, runtime, ss) {
+  const rawFileId = String((payload && payload.fileId) || '').trim();
+  const fileId = /^[a-zA-Z0-9_-]{5,120}$/.test(rawFileId) ? rawFileId : bridgeExtractDriveFileId_(rawFileId);
+  if (!fileId) {
+    throw new Error('SNP-VALID-001: Invalid Drive file ID.');
+  }
+
+  const actorRole = String((actor && actor.role) || '').toUpperCase();
+  const isPrivileged = actorRole === 'ADMIN' || actorRole === 'FINANCE' || actorRole === 'MANAGER' || isAdmin_(actor, runtime);
+  const actorEmail = normalizeEmail_(actor && actor.email);
+
+  if (!isPrivileged) {
+    const all = listRegistryRecords_(null, 0, ss);
+    let owned = false;
+    for (let i = 0; i < all.length; i++) {
+      const rec = all[i];
+      if (normalizeEmail_(rec.email) === actorEmail && bridgeRecordMentionsFileId_(rec, fileId)) {
+        owned = true;
+        break;
+      }
+    }
+    if (!owned) {
+      throw new Error('SNP-AUTH-006: You are not authorized to preview this workspace attachment.');
+    }
+  }
+
+  const file = DriveApp.getFileById(fileId);
+  const blob = file.getBlob();
+  const name = String(file.getName() || 'attachment');
+  const mimeType = String(blob.getContentType() || 'application/octet-stream');
+  const rawBytes = blob.getBytes();
+  const sizeBytes = rawBytes ? rawBytes.length : 0;
+  const isPdf = mimeType.toLowerCase().indexOf('pdf') !== -1 || /\.pdf$/i.test(name);
+
+  if (!sizeBytes || sizeBytes > 4500000) {
+    return {
+      ok: true,
+      fileId: fileId,
+      name: name,
+      mimeType: mimeType,
+      sizeBytes: sizeBytes,
+      isPdf: isPdf,
+      tooLarge: true,
+      driveUrl: file.getUrl()
+    };
+  }
+
+  return {
+    ok: true,
+    fileId: fileId,
+    name: name,
+    mimeType: mimeType,
+    sizeBytes: sizeBytes,
+    isPdf: isPdf,
+    tooLarge: false,
+    driveUrl: file.getUrl(),
+    base64: Utilities.base64Encode(rawBytes)
+  };
 }

@@ -269,6 +269,8 @@ export async function computeExpenseSheetTotals(
   const monthQ = String(filters.month || '').trim().toLowerCase();
 
   const items = recs.items.filter((r) => {
+    const st = String(r.status || '').toUpperCase();
+    if (st === 'DUPLICATE_REMOVED' || st === 'DELETED_IN_SHEET') return false;
     if (empQ && !`${r.name} ${r.email} ${r.sheetName}`.toLowerCase().includes(empQ)) return false;
     if (catQ && !String(r.expenseType || '').toLowerCase().includes(catQ)) return false;
     if (projQ && !String(r.projectAdmin || '').toLowerCase().includes(projQ)) return false;
@@ -500,7 +502,7 @@ export async function executeAdminAiCheckForRecord(params: {
 
       const diff = ocr.billAmount === null ? null : Math.round((enteredAmt - ocr.billAmount) * 100) / 100;
       const status = ocr.billAmount === null ? 'UNREADABLE' : Math.abs(diff || 0) <= 0.01 ? 'MATCH' : 'MISMATCH';
-      const detail = `Bill=${ocr.billAmount === null ? 'UNREADABLE' : ocr.billAmount}, Entered=${enteredAmt}, Merchant=${ocr.merchant || 'N/A'}, Provider=${ocr.provider}:${ocr.model}`;
+      const detail = `Bill=${ocr.billAmount === null ? 'UNREADABLE' : ocr.billAmount}, Entered=${enteredAmt}, Merchant=${ocr.merchant || 'N/A'}${ocr.invoiceNumber ? `, Inv=${ocr.invoiceNumber}` : ''}${ocr.billDate ? `, Date=${ocr.billDate}` : ''}, Provider=${ocr.provider}:${ocr.model}`;
       const applied = await bridge.aiApplyOcrCheck(actorEmail, {
         reimbursementId,
         billAmount: ocr.billAmount,
@@ -508,7 +510,7 @@ export async function executeAdminAiCheckForRecord(params: {
         provider: `${ocr.provider}:${ocr.model}`,
         confidence: ocr.confidence,
         merchant: ocr.merchant,
-        notes: ocr.notes,
+        notes: [ocr.notes, ocr.lineItemsSummary ? `Items: ${ocr.lineItemsSummary}` : '', ocr.invoiceNumber ? `Inv#: ${ocr.invoiceNumber}` : ''].filter(Boolean).join(' • '),
         detail,
       });
       return {
@@ -524,6 +526,11 @@ export async function executeAdminAiCheckForRecord(params: {
         model: ocr.model,
         confidence: ocr.confidence,
         merchant: ocr.merchant,
+        invoiceNumber: ocr.invoiceNumber,
+        billDate: ocr.billDate,
+        taxAmount: ocr.taxAmount,
+        lineItemsSummary: ocr.lineItemsSummary,
+        categoryHint: ocr.categoryHint,
         notes: ocr.notes,
         sheetUrl: String(applied.sheetUrl || sheetUrl),
         driveUrl: String(applied.driveUrl || driveUrl),

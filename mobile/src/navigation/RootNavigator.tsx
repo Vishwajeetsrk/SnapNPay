@@ -508,24 +508,36 @@ export function RootNavigator() {
       // Safe fallback
     }
 
+    const performRealtimeRefresh = async () => {
+      try {
+        const ver = await mobileApi.getConfigVersion();
+        const cached = await loadCachedBootstrapConfig<{ branding: MobileBranding }>();
+        if (ver.version && cached?.version !== ver.version) {
+          void qc.invalidateQueries({ queryKey: ['bootstrap'] });
+          void qc.invalidateQueries({ queryKey: ['adminLists'] });
+        }
+        void qc.invalidateQueries({ queryKey: ['records'] });
+        void qc.invalidateQueries({ queryKey: ['dashboard'] });
+        void qc.invalidateQueries({ queryKey: ['notifications'] });
+      } catch {
+        // Offline or transient network pause
+      }
+    };
+
+    const fgTimer = setInterval(() => {
+      if (AppState.currentState === 'active') {
+        void performRealtimeRefresh();
+      }
+    }, 22_000);
+
     const appStateSub = AppState.addEventListener('change', (state) => {
       if (state === 'active') {
-        void (async () => {
-          try {
-            const ver = await mobileApi.getConfigVersion();
-            const cached = await loadCachedBootstrapConfig<{ branding: MobileBranding }>();
-            if (ver.version && cached?.version !== ver.version) {
-              qc.invalidateQueries({ queryKey: ['bootstrap'] });
-              qc.invalidateQueries({ queryKey: ['adminLists'] });
-            }
-          } catch {
-            // Offline
-          }
-        })();
+        void performRealtimeRefresh();
       }
     });
 
     return () => {
+      clearInterval(fgTimer);
       unsubToken();
       unsubFcm();
       unsubNet();
@@ -642,7 +654,19 @@ export function RootNavigator() {
               <MainStackNav.Screen name="AdminLists" component={AdminListsScreen} options={{ title: 'Manage Lists' }} />
               <MainStackNav.Screen name="AdminOrganization" component={AdminOrganizationScreen} options={{ title: 'Organization Rules' }} />
               <MainStackNav.Screen name="AdminEmails" component={AdminEmailsScreen} options={{ title: 'Email Templates' }} />
-              <MainStackNav.Screen name="AdminEntries" component={AdminEntriesScreen} options={{ title: 'All Entries' }} />
+              <MainStackNav.Screen
+                name="AdminEntries"
+                component={AdminEntriesScreen}
+                options={({ navigation }) => ({
+                  title: 'All Entries',
+                  headerRight: () => (
+                    <Pressable onPress={() => navigation.navigate('AdminAiOps')} style={{ flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 10, paddingVertical: 5, borderRadius: 999, backgroundColor: T.primary }}>
+                      <Ionicons name="sparkles" size={14} color="#FDBF08" />
+                      <Text style={{ color: '#FFFFFF', fontWeight: '700', fontSize: 12 }}>AI Agent</Text>
+                    </Pressable>
+                  ),
+                })}
+              />
               <MainStackNav.Screen name="AdminAudit" component={AdminAuditScreen} options={{ title: 'Audit Trail' }} />
               <MainStackNav.Screen name="AdminHealth" component={AdminHealthScreen} options={{ title: 'System Health' }} />
               <MainStackNav.Screen name="AdminAiOps" component={AiOperationsScreen} options={{ title: 'AI Operations Center' }} />

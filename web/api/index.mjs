@@ -1,4 +1,5 @@
 // ../backend/src/app.ts
+import crypto5 from "node:crypto";
 import http from "node:http";
 
 // ../backend/src/config/env.ts
@@ -981,7 +982,8 @@ var MemoryRepository = class {
 var USER_CACHE_TTL_MS = 6e4;
 var DROPDOWN_CACHE_TTL_MS = 3e5;
 var BRANDING_CACHE_TTL_MS = 12e4;
-var RECORDS_CACHE_TTL_MS = 2e4;
+var RECORDS_CACHE_TTL_MS = 5e3;
+var DRIVE_PREVIEW_CACHE_TTL_MS = 6e4;
 var AUDITS_CACHE_TTL_MS = 15e3;
 var HEALTH_CACHE_TTL_MS = 3e4;
 var BRIDGE_ROLES = {
@@ -1138,7 +1140,7 @@ var AppsScriptBridgeRepository = class extends MemoryRepository {
       gpayFileId: String(raw.gpayFileId || ""),
       gpayUrl: String(raw.gpayUrl || ""),
       commentFileId: String(raw.commentFileId || "") || void 0,
-      commentUrl: String(raw.commentUrl || "") || void 0,
+      commentUrl: String(raw.commentUrl || "").trim() || (String(raw.comments || "").match(/\[Photo:\s*(https?:\/\/[^\]\s]+)\]/i)?.[1] || void 0),
       errorCode: String(raw.errorCode || ""),
       errorMessage: String(raw.errorMessage || ""),
       retryCount: Number(raw.retryCount || 0),
@@ -1319,6 +1321,29 @@ var AppsScriptBridgeRepository = class extends MemoryRepository {
     this.auditsCache.clear();
     this.bootstrapCache.clear();
     this.dropdownCache.clear();
+  }
+  clearRecordsCache() {
+    this.recordsCache.clear();
+  }
+  drivePreviewCache = /* @__PURE__ */ new Map();
+  async getDriveFilePreview(actorEmail, fileId) {
+    const cleanActor = this.getServiceActor(actorEmail);
+    const cleanFileId = String(fileId || "").trim();
+    const cacheKey = `${cleanActor}:${cleanFileId}`;
+    const cached = this.drivePreviewCache.get(cacheKey);
+    if (cached && cached.expiresAt > Date.now()) {
+      return cached.data;
+    }
+    const data = await this.callBridge("getDriveFilePreview", { fileId: cleanFileId }, cleanActor);
+    if (this.drivePreviewCache.size >= 24) {
+      const oldestKey = this.drivePreviewCache.keys().next().value;
+      if (oldestKey) this.drivePreviewCache.delete(oldestKey);
+    }
+    this.drivePreviewCache.set(cacheKey, {
+      data,
+      expiresAt: Date.now() + DRIVE_PREVIEW_CACHE_TTL_MS
+    });
+    return data;
   }
   async listRecords(filter, actorEmail) {
     const actor = String(actorEmail || "").trim().toLowerCase() || (filter.userId && filter.userId.includes("@") ? filter.userId.trim().toLowerCase() : this.getServiceActor());
@@ -1577,6 +1602,13 @@ var AppsScriptBridgeRepository = class extends MemoryRepository {
     this.invalidateRecordCaches();
     return res;
   }
+  async smartDeduplicate(actorEmail, options = {}) {
+    const res = await this.callBridge("smartDeduplicate", options, actorEmail);
+    if (!options.dryRun) {
+      this.invalidateRecordCaches();
+    }
+    return res;
+  }
   async sendPasswordResetEmail(email, name, resetUrl) {
     return this.callBridge("sendPasswordResetEmail", { email, name, resetUrl }, this.getServiceActor(email));
   }
@@ -1590,6 +1622,7 @@ var AppsScriptBridgeRepository = class extends MemoryRepository {
       );
       this.userCache.delete(cleanActor);
       this.usersCache = null;
+      this.invalidateRecordCaches();
       const mapped = this.mapBridgeUser(raw);
       this.rememberUser(mapped);
       return mapped;
@@ -2136,9 +2169,17 @@ var AuthService = class {
     if (!user || !user.active) {
       throw new AuthError(403, "SNP-AUTH-004", "Access Denied: Only users created and authorized by Admin can access SnapNPay.");
     }
-    if (avatarPicture && avatarPicture !== user.avatarUrl) {
+    const hasCustomUploadedAvatar = Boolean(
+      user.avatarUrl && !/^https:\/\/[^/]*?(googleusercontent\.com|ggpht\.com)\//i.test(user.avatarUrl)
+    );
+    if (avatarPicture && !hasCustomUploadedAvatar && avatarPicture !== user.avatarUrl) {
       try {
-        user = await this.repo.upsertUser({ ...user, avatarUrl: avatarPicture });
+        const profileCapable = this.repo;
+        if (typeof profileCapable.updateUserProfile === "function") {
+          user = await profileCapable.updateUserProfile(user.email, { avatarUrl: avatarPicture });
+        } else {
+          user = await this.repo.upsertUser({ ...user, avatarUrl: avatarPicture });
+        }
       } catch (err) {
         console.warn("[AuthService] Avatar sync skipped:", err instanceof Error ? err.message : err);
       }
@@ -2214,6 +2255,30 @@ var RecordService = class {
       activeMap.get(k).add(opt.value.toLowerCase());
     }
     const valid = validateExpensePayload(rawInput, activeMap, branding);
+    if (!Boolean(rawInput.allowDuplicate) && this.repo.driverName !== "apps_script") {
+      const prior = await this.repo.listRecords({ page: 1, pageSize: 100, userId: user.userId }, user.email);
+      const detLower = valid.expenseDetails.trim().toLowerCase();
+      const firstBillId = String(rawInput.driveFileId || "").split(/[\s\n,]+/).map((s) => s.trim()).filter(Boolean)[0] || "";
+      const semanticDup = prior.items.find((r) => {
+        const st = String(r.status || "").toUpperCase();
+        if (st !== "SYNCED" && st !== "SYNCED_NOTIFICATION_FAILED" && st !== "NEEDS_JUSTIFICATION") return false;
+        if (r.expenseDate !== valid.expenseDate) return false;
+        if (Math.round((r.enteredAmount || 0) * 100) !== Math.round(valid.enteredAmount * 100)) return false;
+        if (r.expenseType.trim().toLowerCase() !== valid.expenseType.trim().toLowerCase()) return false;
+        if (r.location.trim().toLowerCase() !== valid.location.trim().toLowerCase()) return false;
+        const rFirstBill = String(r.driveFileId || "").split(/[\s\n,]+/).map((s) => s.trim()).filter(Boolean)[0] || "";
+        const sameBill = Boolean(firstBillId && rFirstBill && firstBillId === rFirstBill);
+        const sameDet = String(r.expenseDetails || "").trim().toLowerCase() === detLower;
+        return sameBill || sameDet;
+      });
+      if (semanticDup) {
+        return {
+          duplicate: true,
+          record: semanticDup,
+          emailNotificationStatus: semanticDup.emailNotificationStatus || "SKIPPED"
+        };
+      }
+    }
     const gpayUrl = String(rawInput.gpayUrl || "").trim();
     if (branding.gpayPolicy === "ALWAYS_REQUIRED" && !gpayUrl) {
       throw new ValidationError("Payment proof screenshot is required by organization policy.");
@@ -2415,7 +2480,10 @@ var RecordService = class {
     const list = await this.listForUser(user, { page: 1, pageSize: 200 });
     const notes = await this.repo.listNotifications(user.userId);
     const docs = await this.repo.listDocuments(isPrivilegedRole(user.role) ? {} : { userId: user.userId });
-    const items = list.items;
+    const items = list.items.filter((r) => {
+      const st = String(r.status || "").toUpperCase();
+      return st !== "DUPLICATE_REMOVED" && st !== "DELETED_IN_SHEET";
+    });
     const byCategory = {};
     for (const r of items) {
       if (!byCategory[r.expenseType]) byCategory[r.expenseType] = { count: 0, amount: 0 };
@@ -3134,6 +3202,8 @@ async function computeExpenseSheetTotals(repo, actorEmail, filters = {}) {
   const projQ = String(filters.project || "").trim().toLowerCase();
   const monthQ = String(filters.month || "").trim().toLowerCase();
   const items = recs.items.filter((r) => {
+    const st = String(r.status || "").toUpperCase();
+    if (st === "DUPLICATE_REMOVED" || st === "DELETED_IN_SHEET") return false;
     if (empQ && !`${r.name} ${r.email} ${r.sheetName}`.toLowerCase().includes(empQ)) return false;
     if (catQ && !String(r.expenseType || "").toLowerCase().includes(catQ)) return false;
     if (projQ && !String(r.projectAdmin || "").toLowerCase().includes(projQ)) return false;
@@ -3302,7 +3372,7 @@ async function executeAdminAiCheckForRecord(params) {
       });
       const diff2 = ocr.billAmount === null ? null : Math.round((enteredAmt - ocr.billAmount) * 100) / 100;
       const status2 = ocr.billAmount === null ? "UNREADABLE" : Math.abs(diff2 || 0) <= 0.01 ? "MATCH" : "MISMATCH";
-      const detail = `Bill=${ocr.billAmount === null ? "UNREADABLE" : ocr.billAmount}, Entered=${enteredAmt}, Merchant=${ocr.merchant || "N/A"}, Provider=${ocr.provider}:${ocr.model}`;
+      const detail = `Bill=${ocr.billAmount === null ? "UNREADABLE" : ocr.billAmount}, Entered=${enteredAmt}, Merchant=${ocr.merchant || "N/A"}${ocr.invoiceNumber ? `, Inv=${ocr.invoiceNumber}` : ""}${ocr.billDate ? `, Date=${ocr.billDate}` : ""}, Provider=${ocr.provider}:${ocr.model}`;
       const applied = await bridge.aiApplyOcrCheck(actorEmail, {
         reimbursementId,
         billAmount: ocr.billAmount,
@@ -3310,7 +3380,7 @@ async function executeAdminAiCheckForRecord(params) {
         provider: `${ocr.provider}:${ocr.model}`,
         confidence: ocr.confidence,
         merchant: ocr.merchant,
-        notes: ocr.notes,
+        notes: [ocr.notes, ocr.lineItemsSummary ? `Items: ${ocr.lineItemsSummary}` : "", ocr.invoiceNumber ? `Inv#: ${ocr.invoiceNumber}` : ""].filter(Boolean).join(" \u2022 "),
         detail
       });
       return {
@@ -3326,6 +3396,11 @@ async function executeAdminAiCheckForRecord(params) {
         model: ocr.model,
         confidence: ocr.confidence,
         merchant: ocr.merchant,
+        invoiceNumber: ocr.invoiceNumber,
+        billDate: ocr.billDate,
+        taxAmount: ocr.taxAmount,
+        lineItemsSummary: ocr.lineItemsSummary,
+        categoryHint: ocr.categoryHint,
         notes: ocr.notes,
         sheetUrl: String(applied.sheetUrl || sheetUrl),
         driveUrl: String(applied.driveUrl || driveUrl),
@@ -3443,6 +3518,89 @@ function isBlockedSecretPath(relPath) {
 function buildScopedTools(env, repo, ignoredErrorCodes = [], aiDeps = {}) {
   const bridge = repo;
   return {
+    "sheets.deduplicate_scan": {
+      name: "sheets.deduplicate_scan",
+      description: "Read-only scan for Sheet row-slot collisions and semantic duplicate claims (same employee, date, category, location, amount & details).",
+      risk: "LEVEL_1_READ",
+      permissionKey: "sheetsRead",
+      execute: async (actor) => {
+        if (typeof bridge.smartDeduplicate === "function") {
+          const scan = await bridge.smartDeduplicate(actor.email, { dryRun: true });
+          const groups2 = Array.isArray(scan.contentDuplicates) ? scan.contentDuplicates : [];
+          return {
+            ...scan,
+            previewTable: groups2.length ? {
+              title: `Detected Duplicate Expense Groups (${groups2.length})`,
+              columns: ["Keeper ID", "Row", "Employee", "Date", "Amount", "Duplicate ID(s)"],
+              rows: groups2.map((g) => [
+                String(g.keeperId || ""),
+                g.keeperRow ? `Row ${String(g.keeperRow)}` : "Pending",
+                String(g.employee || ""),
+                String(g.expenseDate || ""),
+                `\u20B9${Number(g.amount || 0).toFixed(2)}`,
+                Array.isArray(g.duplicateIds) ? g.duplicateIds.join(", ") : ""
+              ])
+            } : void 0
+          };
+        }
+        const recs = await repo.listRecords({ page: 1, pageSize: 200 }, actor.email);
+        const groups = /* @__PURE__ */ new Map();
+        for (const r of recs.items) {
+          if (String(r.status || "").toUpperCase() === "DUPLICATE_REMOVED") continue;
+          const k = `${r.email}|${r.expenseDate}|${r.expenseType}|${r.location}|${Math.round(r.enteredAmount * 100)}|${String(r.expenseDetails || "").trim().toLowerCase()}`;
+          const list = groups.get(k) || [];
+          list.push(r);
+          groups.set(k, list);
+        }
+        const contentDuplicates = Array.from(groups.values()).filter((arr) => arr.length > 1).map((arr) => ({
+          keeperId: arr[0].reimbursementId,
+          keeperRow: arr[0].targetRow || null,
+          employee: arr[0].email,
+          expenseDate: arr[0].expenseDate,
+          expenseType: arr[0].expenseType,
+          amount: arr[0].enteredAmount,
+          duplicateIds: arr.slice(1).map((x) => x.reimbursementId)
+        }));
+        return {
+          ok: true,
+          dryRun: true,
+          duplicateGroupCount: contentDuplicates.length,
+          contentDuplicates,
+          removedCount: 0
+        };
+      }
+    },
+    "sheets.deduplicate_safe": {
+      name: "sheets.deduplicate_safe",
+      description: "Safely removes confirmed duplicate claims (keeps earliest claim, clears non-formula duplicate row >= 4, archives Registry as DUPLICATE_REMOVED with Audit trail).",
+      risk: "LEVEL_2_SAFE_REPAIR",
+      permissionKey: "sheetsSafeRepair",
+      execute: async (actor) => {
+        if (typeof bridge.smartDeduplicate === "function") {
+          return bridge.smartDeduplicate(actor.email, { dryRun: false });
+        }
+        const recs = await repo.listRecords({ page: 1, pageSize: 200 }, actor.email);
+        const seen = /* @__PURE__ */ new Map();
+        let removedCount = 0;
+        const removedIds = [];
+        for (const r of recs.items) {
+          if (String(r.status || "").toUpperCase() === "DUPLICATE_REMOVED") continue;
+          const k = `${r.email}|${r.expenseDate}|${r.expenseType}|${r.location}|${Math.round(r.enteredAmount * 100)}|${String(r.expenseDetails || "").trim().toLowerCase()}`;
+          if (seen.has(k)) {
+            await repo.updateRecord(r.reimbursementId, {
+              targetRow: null,
+              errorCode: "SNP-DUP-REMOVED",
+              errorMessage: `Auto-deduplicated; kept ${seen.get(k)}`
+            });
+            removedIds.push(r.reimbursementId);
+            removedCount += 1;
+          } else {
+            seen.set(k, r.reimbursementId);
+          }
+        }
+        return { ok: true, dryRun: false, removedCount, removedIds };
+      }
+    },
     "sheets.compute_totals": {
       name: "sheets.compute_totals",
       description: "Computes deterministic INR grand total, employee/category/project/month breakdowns, clickable Sheet & Drive links, and Excel preview rows.",
@@ -4211,6 +4369,34 @@ var AiOrchestrator = class {
         });
         if (ocrRes.data) evidence.ocrCheck = ocrRes.data;
       }
+      if (/\b(duplicate|duplicates|dedup|deduplicate|repeated|twice)\b/i.test(lower)) {
+        const dupScan = await this.runScopedTool({
+          actor: params.actor,
+          agentRequestId,
+          mode,
+          tool: tools["sheets.deduplicate_scan"],
+          args: {},
+          signal: abortCtrl.signal,
+          steps
+        });
+        if (dupScan.data) {
+          evidence.duplicates = dupScan.data;
+          const dupCount = Number(dupScan.data.duplicateGroupCount || 0);
+          if (dupCount > 0 && mode === "FIX") {
+            const propDup = await this.runScopedTool({
+              actor: params.actor,
+              agentRequestId,
+              mode,
+              tool: tools["sheets.deduplicate_safe"],
+              args: {},
+              signal: abortCtrl.signal,
+              steps
+            });
+            if (propDup.approval) proposedApprovals.push(propDup.approval);
+            if (propDup.data) evidence.deduplicated = propDup.data;
+          }
+        }
+      }
       const emailMatch = cleanPrompt.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i);
       if (/log ?in|sign ?in|auth|user|access|account|disable|enable/i.test(lower)) {
         const res = await this.runScopedTool({
@@ -4572,6 +4758,7 @@ function extractRichResponseArtifacts(evidence) {
   let previewTable;
   const sheetTotals = evidence.sheetTotals;
   const ocrCheck = evidence.ocrCheck;
+  const duplicates = evidence.duplicates;
   const trace = evidence.trace;
   const wb = evidence.workbook;
   if (wb?.spreadsheetUrl) addLink("Open Master Google Sheet", wb.spreadsheetUrl, "SHEET");
@@ -4581,7 +4768,7 @@ function extractRichResponseArtifacts(evidence) {
   }
   if (trace?.sheetUrl) addLink("Sheet Row", trace.sheetUrl, "SHEET");
   if (trace?.driveUrl) addLink("Drive File", trace.driveUrl, "DRIVE");
-  for (const src of [ocrCheck, sheetTotals]) {
+  for (const src of [ocrCheck, duplicates, sheetTotals]) {
     if (src?.links) {
       for (const l of src.links) addLink(l.label, l.url, l.kind);
     }
@@ -4618,11 +4805,19 @@ CONSTRAINTS: Never overwrite Sheet summary/finance rows; verify tests before com
   const wb = evidence.workbook;
   const sheetTotals = evidence.sheetTotals;
   const ocrCheck = evidence.ocrCheck;
+  const dupEvidence = evidence.duplicates;
   let simple = "Diagnostic inspection completed using verified read-only tools.";
   let where = "SnapNPay Workspace & Backend";
   let whatHappened = "Checked requested systems safely.";
   let why = "Configured external LLM provider key is not active yet, so deterministic operational diagnostics ran directly.";
-  if (loginDiag && loginDiag.email) {
+  if (dupEvidence && typeof dupEvidence.duplicateGroupCount === "number") {
+    where = "Google Sheets Workbook & SnapNPay_Registry";
+    const groups = dupEvidence.contentDuplicates || [];
+    const lines = groups.map((g) => `\u2022 Keeper ${g.keeperId || ""} (\u20B9${Number(g.amount || 0).toFixed(2)}) -> Duplicate(s): ${(g.duplicateIds || []).join(", ")}`);
+    whatHappened = `Duplicate scan found ${dupEvidence.duplicateGroupCount} duplicate claim group(s).`;
+    simple = lines.length ? `${whatHappened}
+${lines.join("\n")}` : "No duplicate claims found \u2014 every active expense row is unique.";
+  } else if (loginDiag && loginDiag.email) {
     const issues = loginDiag.issues || [];
     where = "Firebase Auth + SnapNPay_Users";
     whatHappened = issues.length ? issues.join(" ") : `Account ${String(loginDiag.email)} is active and ready.`;
@@ -4704,11 +4899,24 @@ function parseVisionOcrResponseText(raw) {
       const stripped = Number(rawTotal.replace(/[^0-9.-]/g, ""));
       if (Number.isFinite(stripped)) numeric = Math.round(stripped * 100) / 100;
     }
+    const rawTax = parsed.taxAmount ?? null;
+    let numericTax = null;
+    if (typeof rawTax === "number" && Number.isFinite(rawTax)) {
+      numericTax = Math.round(rawTax * 100) / 100;
+    } else if (typeof rawTax === "string" && rawTax.trim()) {
+      const strippedTax = Number(rawTax.replace(/[^0-9.-]/g, ""));
+      if (Number.isFinite(strippedTax)) numericTax = Math.round(strippedTax * 100) / 100;
+    }
     const confNum = Number(parsed.confidence);
     return {
       billAmount: numeric,
       currency: String(parsed.currency || "INR").slice(0, 12),
       merchant: String(parsed.merchant || "").slice(0, 120),
+      invoiceNumber: parsed.invoiceNumber ? String(parsed.invoiceNumber).slice(0, 60) : void 0,
+      billDate: parsed.billDate ? String(parsed.billDate).slice(0, 20) : void 0,
+      taxAmount: numericTax,
+      lineItemsSummary: parsed.lineItemsSummary ? String(parsed.lineItemsSummary).slice(0, 180) : void 0,
+      categoryHint: parsed.categoryHint ? String(parsed.categoryHint).slice(0, 60) : void 0,
       confidence: Number.isFinite(confNum) ? Math.max(0, Math.min(1, confNum)) : numeric !== null ? 0.85 : 0.2,
       notes: String(parsed.notes || parsed.reason || "").slice(0, 260)
     };
@@ -5078,11 +5286,11 @@ var AiProviderRouter = class {
       ])
     );
     const prompt = [
-      "You are SnapNPay Finance Receipt OCR.",
-      `Inspect the attached receipt/invoice file(s) for an expense claim of ${params.currencySymbol || "\u20B9"}${params.enteredAmount} (${params.expenseType || "General"}).`,
-      "Sum distinct receipt bills if multiple receipts are attached; NEVER sum duplicate angles of the same bill.",
+      "You are SnapNPay Deep Finance Receipt & Invoice Auditor.",
+      `Carefully scan all text, line items, GST/tax, invoice numbers, merchant name, date, and grand total on the attached receipt/invoice file(s) for an expense claim of ${params.currencySymbol || "\u20B9"}${params.enteredAmount} (${params.expenseType || "General"}).`,
+      "Sum distinct receipt bills if multiple receipts are attached; NEVER sum duplicate photos of the same bill.",
       "Respond with strict JSON only (no markdown):",
-      '{"totalAmount": number|null, "currency": "INR", "merchant": "string", "confidence": number, "notes": "short clear explanation"}'
+      '{"totalAmount": number|null, "currency": "INR", "merchant": "string", "invoiceNumber": "string", "billDate": "YYYY-MM-DD|", "taxAmount": number|null, "categoryHint": "string", "lineItemsSummary": "short summary of items/charges", "confidence": number, "notes": "short clear verification explanation"}'
     ].join("\n");
     const errors = [];
     for (const p of ordered) {
@@ -5201,6 +5409,11 @@ var AiProviderRouter = class {
           billAmount: parsed.billAmount,
           currency: parsed.currency,
           merchant: parsed.merchant,
+          invoiceNumber: parsed.invoiceNumber,
+          billDate: parsed.billDate,
+          taxAmount: parsed.taxAmount,
+          lineItemsSummary: parsed.lineItemsSummary,
+          categoryHint: parsed.categoryHint,
           confidence: parsed.confidence,
           notes: parsed.notes,
           provider: p,
@@ -5848,6 +6061,10 @@ function createAppServer(env, repo, googleTokenVerifier, firebaseTokenVerifier) 
         return;
       }
       if (method === "GET" && path3 === "/api/records") {
+        if (url.searchParams.get("refresh") === "1") {
+          const cacheCapable = repo;
+          cacheCapable.clearRecordsCache?.();
+        }
         const result = await recordsSvc.listForUser(user, {
           query: url.searchParams.get("query") || "",
           status: url.searchParams.get("status") || "",
@@ -5916,6 +6133,7 @@ function createAppServer(env, repo, googleTokenVerifier, firebaseTokenVerifier) 
         const kindRaw = String(body.kind || "BILL").toUpperCase();
         const kind = kindRaw === "GPAY" || kindRaw === "COMMENT" || kindRaw === "REPORT" ? kindRaw : "BILL";
         const validated = validateUploadedFile(filename, mimeType, base64Content, branding);
+        const fileHash = crypto5.createHash("sha256").update(base64Content).digest("hex");
         const doc = await repo.storeDocument({
           userId: user.userId,
           actorEmail: user.email,
@@ -5936,10 +6154,53 @@ function createAppServer(env, repo, googleTokenVerifier, firebaseTokenVerifier) 
           entityId: doc.documentId,
           oldStatus: "",
           newStatus: doc.status,
-          metadata: `${doc.originalFilename} (${doc.fileSize} bytes)`,
+          metadata: `${doc.originalFilename} (${doc.fileSize} bytes, sha256=${fileHash.slice(0, 12)})`,
           timestamp: (/* @__PURE__ */ new Date()).toISOString()
         });
-        respond(201, { ok: true, document: doc });
+        respond(201, { ok: true, document: { ...doc, fileHash } });
+        return;
+      }
+      const filePreviewMatch = path3.match(/^\/api\/documents\/file\/([^/]+)$/);
+      if (method === "GET" && filePreviewMatch) {
+        const fileId = decodeURIComponent(filePreviewMatch[1]).trim();
+        if (!/^[a-zA-Z0-9_-]{5,120}$/.test(fileId)) {
+          throw new ValidationError("Invalid Drive file ID.");
+        }
+        const bridgeCapable = repo;
+        if (typeof bridgeCapable.getDriveFilePreview !== "function") {
+          respond(404, { ok: false, errorCode: "SNP-DOC-404", message: "Preview is only available with Workspace Drive bridge.", requestId });
+          return;
+        }
+        const preview = await bridgeCapable.getDriveFilePreview(user.email, fileId);
+        if (url.searchParams.get("format") === "json") {
+          respond(200, { ok: true, file: preview }, "private, max-age=120");
+          return;
+        }
+        if (preview.tooLarge || !preview.base64) {
+          respond(413, {
+            ok: false,
+            errorCode: "SNP-DOC-LARGE",
+            message: "Attachment exceeds inline preview limit; open directly in Google Drive.",
+            driveUrl: preview.driveUrl,
+            isPdf: preview.isPdf,
+            name: preview.name,
+            requestId
+          });
+          return;
+        }
+        const bin = Buffer.from(preview.base64, "base64");
+        const safeFilename = String(preview.name || "attachment").replace(/["\r\n]/g, "_");
+        res.writeHead(200, {
+          "Content-Type": preview.mimeType || "application/octet-stream",
+          "Content-Length": String(bin.length),
+          "Content-Disposition": `inline; filename="${safeFilename}"`,
+          "Cache-Control": "private, max-age=300",
+          "X-Content-Type-Options": "nosniff",
+          "Cross-Origin-Resource-Policy": "cross-origin",
+          "X-Request-Id": requestId,
+          ...cors
+        });
+        res.end(bin);
         return;
       }
       if (method === "GET" && path3 === "/api/documents") {
@@ -6248,12 +6509,49 @@ function createAppServer(env, repo, googleTokenVerifier, firebaseTokenVerifier) 
       }
       if (method === "POST" && path3 === "/api/admin/duplicates/fix") {
         requireRole(user, ["ADMIN", "FINANCE"]);
-        if (typeof repo.fixDuplicates === "function") {
-          const result = await repo.fixDuplicates(user.email);
+        const body = await readJsonBody(req).catch(() => ({}));
+        const bridgeCapable = repo;
+        if (typeof bridgeCapable.smartDeduplicate === "function") {
+          const result = await bridgeCapable.smartDeduplicate(user.email, { dryRun: Boolean(body.dryRun) });
           respond(200, { ok: true, result });
           return;
         }
-        respond(200, { ok: true, result: { ok: true, detachedCount: 0, reSyncedCount: 0, failedCount: 0 } });
+        if (typeof bridgeCapable.fixDuplicates === "function") {
+          const result = await bridgeCapable.fixDuplicates(user.email);
+          respond(200, { ok: true, result });
+          return;
+        }
+        const recs = await repo.listRecords({ page: 1, pageSize: 200 }, user.email);
+        const seen = /* @__PURE__ */ new Map();
+        let removedCount = 0;
+        const removedIds = [];
+        for (const r of recs.items) {
+          if (String(r.status || "").toUpperCase() === "DUPLICATE_REMOVED") continue;
+          const k = `${r.email}|${r.expenseDate}|${r.expenseType}|${r.location}|${Math.round(r.enteredAmount * 100)}|${String(r.expenseDetails || "").trim().toLowerCase()}`;
+          if (seen.has(k) && !body.dryRun) {
+            await repo.updateRecord(r.reimbursementId, {
+              targetRow: null,
+              errorCode: "SNP-DUP-REMOVED",
+              errorMessage: `Auto-deduplicated; kept ${seen.get(k)}`
+            });
+            removedIds.push(r.reimbursementId);
+            removedCount += 1;
+          } else if (!seen.has(k)) {
+            seen.set(k, r.reimbursementId);
+          }
+        }
+        respond(200, {
+          ok: true,
+          result: {
+            ok: true,
+            detachedCount: 0,
+            reSyncedCount: 0,
+            failedCount: 0,
+            removedCount,
+            removedIds,
+            dryRun: Boolean(body.dryRun)
+          }
+        });
         return;
       }
       respond(404, { ok: false, errorCode: "SNP-NOT-FOUND", message: "Endpoint not found.", requestId });

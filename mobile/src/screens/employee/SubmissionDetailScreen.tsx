@@ -1,9 +1,14 @@
 import React, { useEffect, useState } from 'react';
-import { Alert, Image, Linking, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { Alert, Linking, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { mobileApi } from '../../api/client';
 import { mobileExtendedApi } from '../../api/extendedClient';
+import {
+  DriveAttachmentStrip,
+  extractCommentPhotoUrls,
+  stripCommentPhotoTag,
+} from '../../components/DriveAttachmentStrip';
 import { Card, PrimaryButton, SkeletonCard, StatusBadge } from '../../components/UiComponents';
 import { DEFAULT_MOBILE_THEME as T } from '../../constants/theme';
 import type { MainStackParamList } from '../../navigation/types';
@@ -160,35 +165,16 @@ export function SubmissionDetailScreen({ route, navigation }: Props) {
           <Text style={styles.line}>Type: {r.expenseType} • {r.location}</Text>
           <Text style={styles.line}>Amount: ₹{r.enteredAmount.toFixed(2)} ({r.amountCheck})</Text>
           <Text style={styles.line}>Details: {r.expenseDetails}</Text>
+          {stripCommentPhotoTag(r.comments) ? (
+            <Text style={styles.line}>Comment: {stripCommentPhotoTag(r.comments)}</Text>
+          ) : null}
           <Text style={styles.line}>Sheet Row: {r.targetRow ?? 'Pending'}</Text>
-          {(() => {
-            const urls = [r.driveUrl, r.gpayUrl, (r as { commentUrl?: string }).commentUrl]
-              .flatMap((u) => String(u || '').split('\n'))
-              .map((u) => u.trim())
-              .filter(Boolean);
-            const thumbs = urls
-              .map((u) => {
-                const m = u.match(/[?&]id=([a-zA-Z0-9_-]+)|\/d\/([a-zA-Z0-9_-]+)/);
-                return m ? { url: u, id: m[1] || m[2] } : null;
-              })
-              .filter((x): x is { url: string; id: string } => Boolean(x))
-              .slice(0, 4);
-            if (!thumbs.length) return null;
-            return (
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginTop: 10 }}>
-                <View style={{ flexDirection: 'row', gap: 8 }}>
-                  {thumbs.map((t, idx) => (
-                    <TouchableOpacity key={`${t.id}-${idx}`} onPress={() => Linking.openURL(t.url)}>
-                      <Image
-                        source={{ uri: `https://drive.google.com/thumbnail?id=${encodeURIComponent(t.id)}&sz=w320` }}
-                        style={{ width: 88, height: 88, borderRadius: 10, borderWidth: 1, borderColor: T.border, backgroundColor: '#fff' }}
-                      />
-                    </TouchableOpacity>
-                  ))}
-                </View>
-              </ScrollView>
-            );
-          })()}
+          <DriveAttachmentStrip
+            driveUrl={r.driveUrl}
+            gpayUrl={r.gpayUrl}
+            commentUrl={(r as { commentUrl?: string }).commentUrl}
+            comments={r.comments}
+          />
           {r.errorMessage ? (
             <View style={styles.errBox}>
               <Text style={styles.errText}>
@@ -197,7 +183,7 @@ export function SubmissionDetailScreen({ route, navigation }: Props) {
               </Text>
             </View>
           ) : null}
-          {r.driveUrl || r.gpayUrl || r.sheetUrl || r.driveFolderUrl ? (
+          {r.driveUrl || r.gpayUrl || (r as { commentUrl?: string }).commentUrl || extractCommentPhotoUrls(r.comments).length || r.sheetUrl || r.driveFolderUrl ? (
             <View style={{ gap: 8, marginTop: 12 }}>
               {r.sheetUrl ? (
                 <PrimaryButton
@@ -225,6 +211,13 @@ export function SubmissionDetailScreen({ route, navigation }: Props) {
                   label="Open Payment Proof in Drive"
                   variant="secondary"
                   onPress={() => Linking.openURL(r.gpayUrl.split('\n')[0])}
+                />
+              ) : null}
+              {(r as { commentUrl?: string }).commentUrl || extractCommentPhotoUrls(r.comments).length ? (
+                <PrimaryButton
+                  label="Open Comment Photo in Drive"
+                  variant="secondary"
+                  onPress={() => Linking.openURL((r as { commentUrl?: string }).commentUrl || extractCommentPhotoUrls(r.comments)[0])}
                 />
               ) : null}
             </View>

@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import Ionicons from 'react-native-vector-icons/Ionicons';
 import { GoogleGLogo } from './BrandMark';
@@ -188,6 +188,12 @@ export function ProfileBadge({
     .map((w) => w.charAt(0).toUpperCase())
     .join('');
 
+  const [imgErr, setImgErr] = useState(false);
+
+  useEffect(() => {
+    setImgErr(false);
+  }, [avatarUrl]);
+
   const content = (
     <View style={[styles.profileRow, compact && styles.profilePillCompact]}>
       {!compact ? (
@@ -195,8 +201,12 @@ export function ProfileBadge({
           {firstWord}
         </Text>
       ) : null}
-      {avatarUrl ? (
-        <Image source={{ uri: avatarUrl }} style={[styles.avatarImg, { width: size, height: size, borderRadius: size / 2 }]} />
+      {avatarUrl && !imgErr ? (
+        <Image
+          source={{ uri: avatarUrl }}
+          onError={() => setImgErr(true)}
+          style={[styles.avatarImg, { width: size, height: size, borderRadius: size / 2 }]}
+        />
       ) : (
         <View style={[styles.avatarFallback, { width: size, height: size, borderRadius: size / 2 }]}>
           <Text style={styles.avatarInitialsText}>{initials || 'U'}</Text>

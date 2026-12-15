@@ -107,6 +107,7 @@ interface BridgeToolsCapable {
   repairSheets?: (email: string, opts?: Record<string, unknown>) => Promise<Record<string, unknown>>;
   verifyDuplicates?: (email: string) => Promise<Record<string, unknown>>;
   fixDuplicates?: (email: string) => Promise<Record<string, unknown>>;
+  smartDeduplicate?: (email: string, options?: { dryRun?: boolean }) => Promise<Record<string, unknown>>;
   resolveHealthNotes?: (email: string, opts: Record<string, unknown>) => Promise<{ ok: boolean; resolvedCount: number }>;
   retryBridgeRecord?: (email: string, id: string) => Promise<unknown>;
 }
@@ -120,6 +121,95 @@ export function buildScopedTools(
   const bridge = repo as unknown as BridgeToolsCapable;
 
   return {
+    'sheets.deduplicate_scan': {
+      name: 'sheets.deduplicate_scan',
+      description: 'Read-only scan for Sheet row-slot collisions and semantic duplicate claims (same employee, date, category, location, amount & details).',
+      risk: 'LEVEL_1_READ',
+      permissionKey: 'sheetsRead',
+      execute: async (actor) => {
+        if (typeof bridge.smartDeduplicate === 'function') {
+          const scan = await bridge.smartDeduplicate(actor.email, { dryRun: true });
+          const groups = Array.isArray(scan.contentDuplicates) ? (scan.contentDuplicates as Array<Record<string, unknown>>) : [];
+          return {
+            ...scan,
+            previewTable: groups.length
+              ? {
+                  title: `Detected Duplicate Expense Groups (${groups.length})`,
+                  columns: ['Keeper ID', 'Row', 'Employee', 'Date', 'Amount', 'Duplicate ID(s)'],
+                  rows: groups.map((g) => [
+                    String(g.keeperId || ''),
+                    g.keeperRow ? `Row ${String(g.keeperRow)}` : 'Pending',
+                    String(g.employee || ''),
+                    String(g.expenseDate || ''),
+                    `₹${Number(g.amount || 0).toFixed(2)}`,
+                    Array.isArray(g.duplicateIds) ? g.duplicateIds.join(', ') : '',
+                  ]),
+                }
+              : undefined,
+          };
+        }
+        const recs = await repo.listRecords({ page: 1, pageSize: 200 }, actor.email);
+        const groups = new Map<string, typeof recs.items>();
+        for (const r of recs.items) {
+          if (String(r.status || '').toUpperCase() === 'DUPLICATE_REMOVED') continue;
+          const k = `${r.email}|${r.expenseDate}|${r.expenseType}|${r.location}|${Math.round(r.enteredAmount * 100)}|${String(r.expenseDetails || '').trim().toLowerCase()}`;
+          const list = groups.get(k) || [];
+          list.push(r);
+          groups.set(k, list);
+        }
+        const contentDuplicates = Array.from(groups.values())
+          .filter((arr) => arr.length > 1)
+          .map((arr) => ({
+            keeperId: arr[0].reimbursementId,
+            keeperRow: arr[0].targetRow || null,
+            employee: arr[0].email,
+            expenseDate: arr[0].expenseDate,
+            expenseType: arr[0].expenseType,
+            amount: arr[0].enteredAmount,
+            duplicateIds: arr.slice(1).map((x) => x.reimbursementId),
+          }));
+        return {
+          ok: true,
+          dryRun: true,
+          duplicateGroupCount: contentDuplicates.length,
+          contentDuplicates,
+          removedCount: 0,
+        };
+      },
+    },
+
+    'sheets.deduplicate_safe': {
+      name: 'sheets.deduplicate_safe',
+      description: 'Safely removes confirmed duplicate claims (keeps earliest claim, clears non-formula duplicate row >= 4, archives Registry as DUPLICATE_REMOVED with Audit trail).',
+      risk: 'LEVEL_2_SAFE_REPAIR',
+      permissionKey: 'sheetsSafeRepair',
+      execute: async (actor) => {
+        if (typeof bridge.smartDeduplicate === 'function') {
+          return bridge.smartDeduplicate(actor.email, { dryRun: false });
+        }
+        const recs = await repo.listRecords({ page: 1, pageSize: 200 }, actor.email);
+        const seen = new Map<string, string>();
+        let removedCount = 0;
+        const removedIds: string[] = [];
+        for (const r of recs.items) {
+          if (String(r.status || '').toUpperCase() === 'DUPLICATE_REMOVED') continue;
+          const k = `${r.email}|${r.expenseDate}|${r.expenseType}|${r.location}|${Math.round(r.enteredAmount * 100)}|${String(r.expenseDetails || '').trim().toLowerCase()}`;
+          if (seen.has(k)) {
+            await repo.updateRecord(r.reimbursementId, {
+              targetRow: null,
+              errorCode: 'SNP-DUP-REMOVED',
+              errorMessage: `Auto-deduplicated; kept ${seen.get(k)}`,
+            });
+            removedIds.push(r.reimbursementId);
+            removedCount += 1;
+          } else {
+            seen.set(k, r.reimbursementId);
+          }
+        }
+        return { ok: true, dryRun: false, removedCount, removedIds };
+      },
+    },
+
     'sheets.compute_totals': {
       name: 'sheets.compute_totals',
       description: 'Computes deterministic INR grand total, employee/category/project/month breakdowns, clickable Sheet & Drive links, and Excel preview rows.',

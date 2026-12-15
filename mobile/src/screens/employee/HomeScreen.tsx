@@ -9,7 +9,7 @@ import { mobileExtendedApi } from '../../api/extendedClient';
 import { Card, PrimaryButton, ProfileBadge, SkeletonCard, StatusBadge } from '../../components/UiComponents';
 import { DEFAULT_MOBILE_THEME as T } from '../../constants/theme';
 import type { EmployeeTabParamList, MainStackParamList } from '../../navigation/types';
-import { loadOfflineQueue, flushOfflineQueue, readLocalFileSafe } from './syncHelpers';
+import { loadOfflineQueue, flushOfflineQueue, readLocalFileSafe, reconcileOfflineQueueWithRecords } from './syncHelpers';
 import { cacheDashboardData, loadCachedDashboardData } from '../../services/offlineQueue';
 import type { MobileExpenseRecord } from '../../types/models';
 
@@ -57,6 +57,9 @@ export function HomeScreen() {
     if (dash.data?.summary) {
       setCachedSummary(dash.data.summary);
       void cacheDashboardData(dash.data.summary);
+      if (Array.isArray(dash.data.summary.recentRecords) && dash.data.summary.recentRecords.length) {
+        void reconcileOfflineQueueWithRecords(dash.data.summary.recentRecords).then(() => refreshQueueCount());
+      }
     }
   }, [dash.data]);
 

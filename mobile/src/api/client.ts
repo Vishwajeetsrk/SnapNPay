@@ -171,13 +171,14 @@ export const mobileApi = {
         recentRecords: MobileExpenseRecord[];
       };
     }>('/api/dashboard'),
-  listRecords: (params: { query?: string; status?: string; category?: string; page?: number; pageSize?: number }) => {
+  listRecords: (params: { query?: string; status?: string; category?: string; page?: number; pageSize?: number; refresh?: number }) => {
     const qs = buildQueryString({
       query: params.query,
       status: params.status,
       category: params.category,
       page: params.page || 1,
       pageSize: params.pageSize || 20,
+      refresh: params.refresh,
     });
     return apiRequest<{ items: MobileExpenseRecord[]; total: number; page: number; totalPages: number }>(
       `/api/records?${qs}`
@@ -340,11 +341,18 @@ export const mobileApi = {
         missingInSheet: Array<{ reimbursementId: string; sheetName: string; sheetRow: number; reason: string }>;
       };
     }>('/api/admin/duplicates/verify'),
-  adminFixDuplicates: () =>
-    apiRequest<{ result: { ok: boolean; detachedCount: number; reSyncedCount: number; failedCount: number } }>(
-      '/api/admin/duplicates/fix',
-      { method: 'POST', body: JSON.stringify({}) }
-    ),
+  adminFixDuplicates: (opts: { dryRun?: boolean } = {}) =>
+    apiRequest<{
+      result: {
+        ok: boolean;
+        detachedCount: number;
+        reSyncedCount: number;
+        failedCount: number;
+        removedCount?: number;
+        duplicateGroupCount?: number;
+        removedIds?: string[];
+      };
+    }>('/api/admin/duplicates/fix', { method: 'POST', body: JSON.stringify(opts) }),
   adminSendPasswordReset: (email: string) =>
     apiRequest<{ email: string; clientTriggerRequired: boolean; message: string }>('/api/admin/users/send-reset', {
       method: 'POST',

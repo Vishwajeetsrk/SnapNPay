@@ -19,7 +19,8 @@ import type { PaginatedResult, RecordFilter, UploadedFilePayload } from './types
 const USER_CACHE_TTL_MS = 60_000;
 const DROPDOWN_CACHE_TTL_MS = 300_000;
 const BRANDING_CACHE_TTL_MS = 120_000;
-const RECORDS_CACHE_TTL_MS = 20_000;
+const RECORDS_CACHE_TTL_MS = 5_000;
+const DRIVE_PREVIEW_CACHE_TTL_MS = 60_000;
 const AUDITS_CACHE_TTL_MS = 15_000;
 const HEALTH_CACHE_TTL_MS = 30_000;
 
@@ -194,7 +195,9 @@ export class AppsScriptBridgeRepository extends MemoryRepository {
       gpayFileId: String(raw.gpayFileId || ''),
       gpayUrl: String(raw.gpayUrl || ''),
       commentFileId: String(raw.commentFileId || '') || undefined,
-      commentUrl: String(raw.commentUrl || '') || undefined,
+      commentUrl:
+        String(raw.commentUrl || '').trim() ||
+        (String(raw.comments || '').match(/\[Photo:\s*(https?:\/\/[^\]\s]+)\]/i)?.[1] || undefined),
       errorCode: String(raw.errorCode || ''),
       errorMessage: String(raw.errorMessage || ''),
       retryCount: Number(raw.retryCount || 0),
@@ -398,6 +401,71 @@ export class AppsScriptBridgeRepository extends MemoryRepository {
     this.auditsCache.clear();
     this.bootstrapCache.clear();
     this.dropdownCache.clear();
+  }
+
+  clearRecordsCache(): void {
+    this.recordsCache.clear();
+  }
+
+  private drivePreviewCache = new Map<
+    string,
+    {
+      data: {
+        ok: boolean;
+        fileId: string;
+        name: string;
+        mimeType: string;
+        sizeBytes: number;
+        isPdf: boolean;
+        tooLarge: boolean;
+        driveUrl: string;
+        base64?: string;
+      };
+      expiresAt: number;
+    }
+  >();
+
+  async getDriveFilePreview(
+    actorEmail: string,
+    fileId: string
+  ): Promise<{
+    ok: boolean;
+    fileId: string;
+    name: string;
+    mimeType: string;
+    sizeBytes: number;
+    isPdf: boolean;
+    tooLarge: boolean;
+    driveUrl: string;
+    base64?: string;
+  }> {
+    const cleanActor = this.getServiceActor(actorEmail);
+    const cleanFileId = String(fileId || '').trim();
+    const cacheKey = `${cleanActor}:${cleanFileId}`;
+    const cached = this.drivePreviewCache.get(cacheKey);
+    if (cached && cached.expiresAt > Date.now()) {
+      return cached.data;
+    }
+    const data = await this.callBridge<{
+      ok: boolean;
+      fileId: string;
+      name: string;
+      mimeType: string;
+      sizeBytes: number;
+      isPdf: boolean;
+      tooLarge: boolean;
+      driveUrl: string;
+      base64?: string;
+    }>('getDriveFilePreview', { fileId: cleanFileId }, cleanActor);
+    if (this.drivePreviewCache.size >= 24) {
+      const oldestKey = this.drivePreviewCache.keys().next().value;
+      if (oldestKey) this.drivePreviewCache.delete(oldestKey);
+    }
+    this.drivePreviewCache.set(cacheKey, {
+      data,
+      expiresAt: Date.now() + DRIVE_PREVIEW_CACHE_TTL_MS,
+    });
+    return data;
   }
 
   override async listRecords(filter: RecordFilter, actorEmail?: string): Promise<PaginatedResult<ExpenseRecord>> {
@@ -695,6 +763,14 @@ export class AppsScriptBridgeRepository extends MemoryRepository {
     return res;
   }
 
+  async smartDeduplicate(actorEmail: string, options: { dryRun?: boolean } = {}): Promise<Record<string, unknown>> {
+    const res = await this.callBridge<Record<string, unknown>>('smartDeduplicate', options, actorEmail);
+    if (!options.dryRun) {
+      this.invalidateRecordCaches();
+    }
+    return res;
+  }
+
   async sendPasswordResetEmail(email: string, name: string, resetUrl: string): Promise<{ ok: boolean }> {
     return this.callBridge<{ ok: boolean }>('sendPasswordResetEmail', { email, name, resetUrl }, this.getServiceActor(email));
   }
@@ -709,6 +785,7 @@ export class AppsScriptBridgeRepository extends MemoryRepository {
       );
       this.userCache.delete(cleanActor);
       this.usersCache = null;
+      this.invalidateRecordCaches();
       const mapped = this.mapBridgeUser(raw);
       this.rememberUser(mapped);
       return mapped;
