@@ -21,6 +21,7 @@ import {
   AdminOrganizationScreen,
   AdminUsersScreen,
 } from '../screens/admin/AdminScreens';
+import { AiOperationsScreen } from '../screens/admin/AiOperationsScreen';
 import { ForgotPasswordScreen } from '../screens/auth/ForgotPasswordScreen';
 import { LoginScreen } from '../screens/auth/LoginScreen';
 import { VerifyEmailScreen } from '../screens/auth/VerifyEmailScreen';
@@ -644,6 +645,7 @@ export function RootNavigator() {
               <MainStackNav.Screen name="AdminEntries" component={AdminEntriesScreen} options={{ title: 'All Entries' }} />
               <MainStackNav.Screen name="AdminAudit" component={AdminAuditScreen} options={{ title: 'Audit Trail' }} />
               <MainStackNav.Screen name="AdminHealth" component={AdminHealthScreen} options={{ title: 'System Health' }} />
+              <MainStackNav.Screen name="AdminAiOps" component={AiOperationsScreen} options={{ title: 'AI Operations Center' }} />
             </>
           ) : null}
         </MainStackNav.Navigator>

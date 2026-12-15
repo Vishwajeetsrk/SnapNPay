@@ -24,4 +24,5 @@ export type MainStackParamList = {
   AdminEntries: undefined;
   AdminAudit: undefined;
   AdminHealth: undefined;
+  AdminAiOps: undefined;
 };

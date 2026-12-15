@@ -614,19 +614,25 @@ export function NewExpenseView({
       else setBills((prev) => prev.map((x) => (x.id === entry.id ? { ...x, ...patch } : x)));
     };
     update({ stage: 'UPLOADING', progress: 55, error: undefined });
-    const res = await extendedWebApi.uploadDocument({
-      filename: entry.filename,
-      mimeType: entry.mimeType,
-      base64Content: entry.base64Content,
-      kind: entry.kind,
-    });
-    update({
-      stage: 'COMPLETE',
-      progress: 100,
-      driveFileId: res.document.driveFileId,
-      driveUrl: res.document.driveUrl,
-    });
-    return res.document;
+    try {
+      const res = await extendedWebApi.uploadDocument({
+        filename: entry.filename,
+        mimeType: entry.mimeType,
+        base64Content: entry.base64Content,
+        kind: entry.kind,
+      });
+      update({
+        stage: 'COMPLETE',
+        progress: 100,
+        driveFileId: res.document.driveFileId,
+        driveUrl: res.document.driveUrl,
+      });
+      return res.document;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Upload failed';
+      update({ stage: 'FAILED', progress: 0, error: msg });
+      throw err;
+    }
   }
 
   function applyLastUsedDefaults() {

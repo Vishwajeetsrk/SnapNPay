@@ -13,6 +13,7 @@ import {
   type FirebaseTokenVerifier,
 } from './services/firebaseService.ts';
 import { NotFoundError, RecordService } from './services/recordService.ts';
+import { createAiOpsServices, handleAiOpsRoute } from './routes/aiOpsRoutes.ts';
 import { validateEmail, validateUploadedFile, ValidationError } from './services/validationService.ts';
 import { newUuid } from './utils/crypto.ts';
 
@@ -97,6 +98,7 @@ export function createAppServer(
   const authSvc = new AuthService(env, repo, googleTokenVerifier, firebaseTokenVerifier);
   const recordsSvc = new RecordService(repo);
   const adminSvc = new AdminService(repo, env);
+  const aiServices = createAiOpsServices(env, repo);
   const limiter = new RateLimiter(180, 60_000);
   const authLimiter = new RateLimiter(40, 60_000);
 
@@ -307,6 +309,22 @@ export function createAppServer(
       if (method === 'DELETE' && path === '/api/users/me') {
         await repo.upsertUser({ ...user, active: false });
         respond(200, { ok: true, deactivated: true });
+        return;
+      }
+
+      if (
+        await handleAiOpsRoute({
+          req,
+          path,
+          method,
+          user,
+          env,
+          repo,
+          ai: aiServices,
+          respond,
+          readJsonBody,
+        })
+      ) {
         return;
       }
 

@@ -247,3 +247,16 @@ Always make a copy/backup of the Google Sheet workbook and export Dropdown Lists
 - **How do I fix a missing Sheet tab or missing formula?** Click **Analyze Workbook** first to review the dry-run report, back up the workbook, then click **Repair Configured Sheets**.
 - **How do I investigate duplicate rows?** Check **Admin → System Health** for `SNP-REGISTRY-ROW-DUPLICATE`, then inspect both IDs in **Entries & Audit** and the employee tab before making any manual correction.
 - **What happens if Drive, Gmail, or OCR fails?** Drive/Sheet failures leave a `FAILED_RETRYABLE` state so the claim can be retried safely without duplicates. Gmail failures mark `SYNCED_NOTIFICATION_FAILED` while keeping the Sheet row intact. If OCR is unavailable or set to `MANUAL`, claims save as `Pending` for manual verification.
+
+---
+
+## 13. SnapNPay AI Operations Center (Admin Only)
+
+Open **Admin Center -> AI Operations** (Web) or **Admin -> AI Operations Center** (Mobile):
+
+- **Agent**: Ask diagnostics questions in plain English (`EXPLAIN`, `DIAGNOSE`, `FIX`, `VERIFY`, `AUDIT`), trace any reimbursement (`RNP-...` / `MOB-...`), diagnose why a user cannot log in, inspect Excel/Sheet workbook health, analyze uploaded CSV/JSON files, or trigger **STOP AGENT** immediately.
+- **Errors**: Grouped Error Center showing open occurrences by `Error Code`, severity, affected service, and safe one-click analysis or ignore controls.
+- **Repairs & Approvals**: High-impact changes (e.g., enabling disabled users, creating private Drive folders, header-driven Sheet cell patches) always queue a `PENDING` approval card showing **Where**, **Before -> After**, **Affected Records**, and **Rollback Method**. Executed changes support 1-click **Rollback** where snapshots exist.
+- **Providers (BYOK)**: Configure your own **Claude**, **Gemini**, **OpenAI**, or **OpenRouter** API keys stored in the server-side AES-256-GCM Secret Vault (keys are shown only masked as `sk-••••••••1234`), run **Test Connection**, toggle fallback, and monitor daily/monthly spend caps in **Usage**.
+- **Permissions & System Check**: Toggle granular Workspace read/repair capabilities and verify 11 core subsystems under **Activity -> System Check**.
+

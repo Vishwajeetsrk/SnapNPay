@@ -116,7 +116,7 @@ export class WebApiError extends Error {
   }
 }
 
-async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+async function request<T>(path: string, init: RequestInit = {}, timeoutMs = 50_000): Promise<T> {
   const token = getWebToken();
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
@@ -124,7 +124,19 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   };
   if (token) headers.Authorization = `Bearer ${token}`;
 
-  const res = await fetch(`${WEB_API_BASE_URL}${path}`, { ...init, headers });
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  let res: Response;
+  try {
+    res = await fetch(`${WEB_API_BASE_URL}${path}`, { ...init, headers, signal: controller.signal });
+  } catch (err) {
+    if (err instanceof Error && err.name === 'AbortError') {
+      throw new WebApiError(504, 'SNP-WEB-TIMEOUT', 'Request timed out waiting for Google Workspace sync. Please retry safely.');
+    }
+    throw err;
+  } finally {
+    clearTimeout(timer);
+  }
   const rawText = await res.text();
   let json: ({ ok?: boolean; errorCode?: string; message?: string } & Partial<T>) = {};
   try {
@@ -177,11 +189,11 @@ export const webApi = {
     qs.set('pageSize', String(params.pageSize || 20));
     return request<{ items: WebExpenseRecord[]; total: number; totalPages: number }>(`/api/records?${qs.toString()}`);
   },
-  uploadDocument: (payload: { filename: string; mimeType: string; base64Content: string; kind: 'BILL' | 'GPAY' }) =>
+  uploadDocument: (payload: { filename: string; mimeType: string; base64Content: string; kind: 'BILL' | 'GPAY' | 'COMMENT' }) =>
     request<{ document: { documentId: string; driveFileId: string; driveUrl: string } }>('/api/documents/upload', {
       method: 'POST',
       body: JSON.stringify(payload),
-    }),
+    }, 50_000),
   createRecord: (payload: Record<string, unknown>) =>
     request<{
       duplicate: boolean;
@@ -190,7 +202,7 @@ export const webApi = {
     }>('/api/records', {
       method: 'POST',
       body: JSON.stringify(payload),
-    }),
+    }, 50_000),
   justifyRecord: (id: string, payload: { comments: string }) =>
     request<{ record: WebExpenseRecord }>(`/api/records/${encodeURIComponent(id)}/justify`, {
       method: 'POST',

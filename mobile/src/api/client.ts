@@ -188,31 +188,43 @@ export const mobileApi = {
       duplicate: boolean;
       record: MobileExpenseRecord;
       emailNotificationStatus?: 'SENT' | 'FAILED' | 'SKIPPED' | 'QUEUED';
-    }>('/api/records', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    }),
+    }>(
+      '/api/records',
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      },
+      50000
+    ),
   updateRecord: (id: string, patch: Record<string, unknown>) =>
     apiRequest<{ record: MobileExpenseRecord }>(`/api/records/${encodeURIComponent(id)}`, {
       method: 'PATCH',
       body: JSON.stringify(patch),
     }),
   justifyRecord: (id: string, payload: { comments: string; gpayFileId?: string; gpayUrl?: string }) =>
-    apiRequest<{ record: MobileExpenseRecord }>(`/api/records/${encodeURIComponent(id)}/justify`, {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    }),
+    apiRequest<{ record: MobileExpenseRecord }>(
+      `/api/records/${encodeURIComponent(id)}/justify`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      },
+      50000
+    ),
   retryRecord: (id: string) =>
-    apiRequest<{ record: MobileExpenseRecord }>(`/api/records/${encodeURIComponent(id)}/retry`, {
-      method: 'POST',
-      body: JSON.stringify({}),
-    }),
+    apiRequest<{ record: MobileExpenseRecord }>(
+      `/api/records/${encodeURIComponent(id)}/retry`,
+      {
+        method: 'POST',
+        body: JSON.stringify({}),
+      },
+      50000
+    ),
   uploadDocument: (payload: {
     filename: string;
     mimeType: string;
     base64Content: string;
     recordId?: string;
-    kind?: 'BILL' | 'GPAY';
+    kind?: 'BILL' | 'GPAY' | 'COMMENT';
   }) =>
     apiRequest<{ document: MobileDocument }>(
       '/api/documents/upload',
@@ -220,7 +232,7 @@ export const mobileApi = {
         method: 'POST',
         body: JSON.stringify(payload),
       },
-      30000
+      50000
     ),
   listDocuments: () => apiRequest<{ items: MobileDocument[] }>('/api/documents'),
   registerPushToken: (payload: { fcmToken?: string; expoPushToken?: string }) =>

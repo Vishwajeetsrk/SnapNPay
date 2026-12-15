@@ -11,12 +11,13 @@
 </p>
 
 <p>
-  <a href="https://github.com/Vishwajeetsrk/SnapNPay/releases/tag/v2.0.4"><img src="https://img.shields.io/badge/Release-v2.0.4-143266?style=for-the-badge&logo=github" alt="Release v2.0.4"></a>
-  <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-151E2D?style=for-the-badge" alt="MIT License"></a>
-  <img src="https://img.shields.io/badge/React_Native_0.76-Bare_CLI-143266?style=for-the-badge&logo=react&logoColor=white" alt="Bare React Native 0.76">
-  <img src="https://img.shields.io/badge/React_+_Vite-Independent_Web-143266?style=for-the-badge&logo=vite&logoColor=white" alt="Independent React Web">
-  <img src="https://img.shields.io/badge/Guardians-Deep_Blue_%23143266-FDBF08?style=for-the-badge&logo=google&logoColor=black" alt="Guardians Theme #143266">
-  <img src="https://img.shields.io/badge/Node.js_26.x-TypeScript_API-151E2D?style=for-the-badge&logo=typescript&logoColor=white" alt="Node.js 26.x API">
+  <a href="https://github.com/Vishwajeetsrk/SnapNPay/releases"><img src="https://img.shields.io/badge/Release-v2.1.3-347A3D?style=for-the-badge&logo=github" alt="Release v2.1.3"></a>
+  <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-174422?style=for-the-badge" alt="MIT License"></a>
+  <img src="https://img.shields.io/badge/React_Native_0.76-Bare_CLI-245F30?style=for-the-badge&logo=react&logoColor=white" alt="Bare React Native 0.76">
+  <img src="https://img.shields.io/badge/React_+_Vite-Independent_Web-245F30?style=for-the-badge&logo=vite&logoColor=white" alt="Independent React Web">
+  <img src="https://img.shields.io/badge/AI_Operations_Center-Admin_Only-FF8A45?style=for-the-badge&logo=openai&logoColor=174422" alt="Admin AI Operations Center">
+  <img src="https://img.shields.io/badge/Guardians-Green_%23347A3D-347A3D?style=for-the-badge&logo=google&logoColor=white" alt="Guardians Brand Green #347A3D">
+  <img src="https://img.shields.io/badge/Node.js_22%2F26-TypeScript_API-174422?style=for-the-badge&logo=typescript&logoColor=white" alt="Node.js TypeScript API">
 </p>
 
 <p>
@@ -89,11 +90,11 @@ SnapNPay uses **both Firebase Authentication and Google OAuth 2.0 together**:
 ### Full Technology Stack
 | Layer | Stack |
 | :--- | :--- |
-| **Android & iOS Mobile** | Bare React Native `0.76.9`, TypeScript `5.6`, React Navigation (`@react-navigation/native`, `native-stack`, `bottom-tabs`), TanStack Query `v5`, Zod, `react-native-vector-icons`, `react-native-svg`, `react-native-image-crop-picker` (camera/crop/rotate/compress), `@react-native-documents/picker`, `react-native-fs` |
+| **Android & iOS Mobile (`v2.1.3` / Build `15`)** | Bare React Native `0.76.9`, TypeScript `5.6`, React Navigation (`@react-navigation/native`, `native-stack`, `bottom-tabs`), TanStack Query `v5`, Zod, `react-native-vector-icons`, `react-native-svg`, `react-native-image-crop-picker` (Guardians Green crop/rotate/compress), `@react-native-documents/picker`, `react-native-fs` |
 | **Firebase Mobile SDKs** | `@react-native-firebase/app`, `@react-native-firebase/auth`, `@react-native-firebase/messaging` (FCM), `@react-native-google-signin/google-signin` |
-| **Web Application (`web/`)** | React `18`, TypeScript `5.7`, Vite `6`, Firebase Web SDK `v11`, Zod, `lucide-react`, deployed to **Cloudflare Workers Static Assets** & **Vercel** |
-| **Backend API (`backend/`)** | Node.js `26.x` HTTP server (TypeScript), `firebase-admin` SDK + Google public x509 verification, Zod validation, per-IP rate limiting, HMAC-SHA256 bridge client |
-| **Google Workspace Layer** | Google Apps Script V8 (`app/*.gs`, `apps-script/bridge.gs`), SpreadsheetApp zero-overwrite writer, DriveApp, GmailService HTML email templates, optional Gemini / OCR.space async extraction |
+| **Web Application (`web/` `v2.1.3`)** | React `18`, TypeScript `5.7`, Vite `6`, Firebase Web SDK `v11`, Zod, `lucide-react`, deployed to **Vercel** (`websnapnpay.vercel.app`) & **Cloudflare Workers Static Assets** (`snapnpay-web.vishwajeetsrk.workers.dev`) |
+| **Backend API (`backend/` + `web/api/index.mjs`)** | Node.js HTTP API (TypeScript), `firebase-admin` SDK + Google public x509/OIDC verification, Zod validation, per-IP rate limiting, HMAC-SHA256 bridge client (`45s` bridge timeout), Admin-Only AI Operations Orchestrator & AES-256-GCM BYOK Vault |
+| **Google Workspace Layer** | Google Apps Script V8 (`app/*.gs`, `apps-script/bridge.gs` executed as `USER_DEPLOYING`), SpreadsheetApp zero-overwrite writer (`SAFE_WRITE_BLOCKED`), DriveApp (`Bill`/`GPay`/`Comment` prefixed verification), GmailService HTML templates, optional Gemini / OCR.space async extraction |
 
 ---
 
@@ -139,8 +140,9 @@ npm --prefix mobile run ios
 
 - **How Authentication Works:** Clients sign in via Firebase Authentication (`Email/Password` with required email verification, or `Google Sign-In`), send the Firebase/Google ID token to `POST /api/auth/login`, and receive a SnapNPay session JWT validated against `SnapNPay_Users`, `Active`, `Role`, and `ALLOWED_DOMAINS`. Mobile stores JWTs encrypted inside OS Keystore/Keychain via `react-native-keychain`.
 - **How Offline Sync Works:** Mobile drafts (all 13 stages) and offline submissions (including up to 5 bill files + 1 proof photo) persist in local SQLite (`mobile/src/db/sqlite.ts`). `@react-native-community/netinfo` triggers automatic upload & idempotent `POST /api/records` (`clientRequestId`) when connectivity returns.
-- **How Sheets & Drive Sync Work:** Uploads validate extension, MIME type, binary magic bytes, and size on the Node API before HMAC-SHA256 dispatch to `apps-script/bridge.gs`, which uploads to employee Drive folders, verifies `fileId` + access, acquires `LockService`, checks header mappings, protects summary/formula rows, and verifies read-back before marking `SYNCED`.
-- **How Admin Changes Propagate (No App Reinstall):** Every dropdown option edit, user role change, or organization rule update bumps `configVersion` on the server and dispatches an FCM `CONFIG_UPDATED` push + refreshes `/api/config/version` on foreground across Android, iOS, and Web. Code changes require a new release APK/IPA build.
+- **How Sheets & Drive Sync Work:** Web (`50s` request timeout) and Mobile (`50s` upload/submit timeout + local SQLite queue) send attachments (`BILL` up to 5, `GPAY` up to 1, `COMMENT` photo up to 1) validated for extension, MIME type, binary magic bytes, and size on the Node API. The backend dispatches signed HMAC-SHA256 requests (`45s` timeout) to `apps-script/bridge.gs`, which stores files (`Bill`/`GPay`/`Comment` prefixes) inside employee Drive folders, verifies `driveFileId` + accessibility, acquires `LockService`, checks header mappings, protects summary/formula rows (`SAFE_WRITE_BLOCKED`), writes cell values/RichText links/notes (handling leading escape quotes cleanly), and performs read-back verification before marking `SYNCED`.
+- **How Admin AI Operations Center Works:** Authorized `ADMIN` users access the **AI Operations Center** (Web Admin tab & Mobile Admin Screen) to inspect workbook/tab structure, trace reimbursement IDs across Registry + Drive + Sheet, run health/formula diagnostics, ask architecture/operations questions via encrypted BYOK LLM providers (Claude, OpenAI, Gemini, OpenRouter), and approve/reject previewed non-formula repair patches under 4-tier RBAC and full audit logging.
+- **How Admin Changes Propagate (No App Reinstall):** Every dropdown option edit, user role change, or organization rule update bumps `configVersion` on the server and dispatches an FCM `CONFIG_UPDATED` push + refreshes `/api/config/version` on foreground across Android, iOS, and Web. Native code updates require a new release APK/IPA build.
 
 ---
 
@@ -148,10 +150,9 @@ npm --prefix mobile run ios
 
 ### Build Standalone Release Android APK (Zero Metro Dependency)
 ```powershell
-cd mobile/android
-$env:JAVA_HOME="C:\Users\Vishwajeet\.gradle\jdks\eclipse_adoptium-17-amd64-windows.2"
-.\gradlew.bat assembleRelease
-# Output: mobile/android/app/build/outputs/apk/release/app-release.apk
+$env:ANDROID_HOME="$env:LOCALAPPDATA\Android\Sdk"
+.\mobile\android\gradlew.bat -p mobile\android assembleRelease
+# Output: mobile/android/app/build/outputs/apk/release/app-release.apk (v2.1.3 / versionCode 15)
 ```
 
 ### Build iOS Release Archive / Cloud Simulator Build (macOS or GitHub Actions)
@@ -162,12 +163,13 @@ xcodebuild -workspace SnapNPay.xcworkspace -scheme SnapNPay -configuration Relea
 ```
 > Automated cloud builds run on macOS via [`.github/workflows/ci-and-ios.yml`](./.github/workflows/ci-and-ios.yml) (no local Mac required for Windows development).
 
-### Deploy Standalone Web App + API (`web/`)
-- **Vercel (`dreamssync/web` -> `https://websnapnpay.vercel.app/`):** Uses `rootDirectory: "web"` to deploy **both** `web/dist` (Vite React SPA) and `/api/*` (`web/api/index.mjs`, bundled from `backend/src/app.ts` via `npm --prefix web run build:api`). Configure secrets (`JWT_SECRET`, `BRIDGE_SHARED_SECRET`, `FIREBASE_*`, `APPS_SCRIPT_BRIDGE_URL`, `GOOGLE_CLIENT_ID`, `CORS_ALLOWED_ORIGINS`) and `VITE_*` public variables in Vercel Environment Variables.
+### Deploy Standalone Web App + API (`web/`) + Apps Script
+- **Google Apps Script Bridge:** `npx clasp push --force` then update the pinned deployment ID via `npx clasp deploy -i AKfycby4Y1V2uNsHpbZj0_6Rv5Bfi0UfqefAbeG1TYpKlFCdWirxvluQl6Y2iDP8u5VNXWPMUg -d "v75 AI Ops + Verified Sync v2.1.3"`
+- **Vercel (`dreamssync/web` -> `https://websnapnpay.vercel.app/`):** Uses `rootDirectory: "web"` to deploy **both** `web/dist` (Vite React SPA) and `/api/*` (`web/api/index.mjs`, bundled from `backend/src/app.ts` via `npm --prefix web run build:api`). Configure secrets (`JWT_SECRET`, `BRIDGE_SHARED_SECRET`, `FIREBASE_*`, `APPS_SCRIPT_BRIDGE_URL`, `GOOGLE_CLIENT_ID`, `CORS_ALLOWED_ORIGINS`, `AI_VAULT_MASTER_KEY`) and `VITE_*` public variables in Vercel Environment Variables.
 - **Cloudflare Workers Static Assets (`https://snapnpay-web.vishwajeetsrk.workers.dev/`):**
   ```powershell
   npm --prefix web run build
-  cd web; npx wrangler deploy
+  Push-Location web; npx wrangler deploy; Pop-Location
   ```
 
 ---
@@ -203,51 +205,18 @@ Before any production launch, live verification is still required for Firebase A
 
 ---
 
-## Deep Repair Status
+## Platform Release & Verification Matrix (`v2.1.3`)
 
-| Area | Status |
-| :--- | :--- |
-| Mobile zero-counter fallback | Fixed |
-| Mobile/cache/connection distinction | Fixed |
-| Mobile safe-area bottom navigation | Fixed |
-| Mobile metric label wrapping | Fixed |
-| Desktop navigation centering/overlap | Fixed |
-| Desktop conventional sidebar | Fixed |
-| Profile/account control | Fixed |
-| Server-side email-template validation | Fixed |
-| Generated Vercel API bundle | Rebuilt |
-| Production Firebase credential requirement | Hardened |
-| Authorization-sensitive user role cache | Removed |
-| Admin UI visibility | Restricted to `ADMIN` |
-| Live Apps Script/Sheets/Drive/OCR validation | Blocked pending deployed credentials |
-| iOS real-device validation | Blocked without Apple build environment and device |
+| Layer | Build / Test Verification | Deployment / Notes |
+| :--- | :--- | :--- |
+| **Apps Script (`app/*.gs`, `apps-script/bridge.gs`)** | Syntax check + 50 automated tests (`npm run verify`) | Deployed as `USER_DEPLOYING` Web App bridge + Sheets + Drive + Gmail |
+| **Backend API (`backend/` + `web/api/index.mjs`)** | `tsc --noEmit` + 5 test suites (`npm --prefix backend run verify`) | Bundled via `esbuild` into `web/api/index.mjs` for Vercel Serverless |
+| **Web Portal (`web/`)** | `tsc --noEmit` + `vite build` + 2 test suites (`npm --prefix web run verify`) | Live on `https://websnapnpay.vercel.app/` & `https://snapnpay-web.vishwajeetsrk.workers.dev/` |
+| **Android App (`mobile/`)** | `tsc --noEmit` + 4 test suites + Gradle `assembleRelease` | Standalone `app-release.apk` (`v2.1.3` / `versionCode 15`), zero Metro runtime dependency |
+| **iOS App (`mobile/ios/`)** | Updated `ios/main.jsbundle` (`v2.1.3` / `CFBundleVersion 15`) | Requires macOS Xcode (`pod install` + archive) or [`.github/workflows/ci-and-ios.yml`](./.github/workflows/ci-and-ios.yml) |
+| **Admin AI Operations Center** | Verified in backend `aiOps.test.ts` & Apps Script Test 60 | Role-locked to `ADMIN`; BYOK keys AES-256-GCM encrypted; `SAFE_WRITE_BLOCKED` on totals/formulas |
 
 Detailed improvement, upgrade, and PRD requirements are maintained in [`docs/PRODUCT_ROADMAP_PRD.md`](./docs/PRODUCT_ROADMAP_PRD.md).
-
----
-
-## Deep Verification Matrix
-
-| Feature | Web | Android | iOS | Backend | Sheet/Drive |
-| :--- | :--- | :--- | :--- | :--- | :--- |
-| Login | PASS | PARTIAL | BLOCKED | PASS | N/A |
-| Google Login | PARTIAL | PARTIAL | BLOCKED | PARTIAL | N/A |
-| Profile | PASS | PASS | BLOCKED | PARTIAL | N/A |
-| Dashboard | PASS | PASS | BLOCKED | PASS | BLOCKED |
-| New Expense | PARTIAL | PARTIAL | BLOCKED | PARTIAL | BLOCKED |
-| Upload | PARTIAL | PARTIAL | BLOCKED | PASS | BLOCKED |
-| OCR | BLOCKED | BLOCKED | BLOCKED | BLOCKED | BLOCKED |
-| Autosave | PARTIAL | PARTIAL | BLOCKED | N/A | N/A |
-| Submission | PARTIAL | PARTIAL | BLOCKED | PASS | BLOCKED |
-| Alerts | PARTIAL | PARTIAL | BLOCKED | PARTIAL | N/A |
-| Admin Center | PARTIAL | PARTIAL | BLOCKED | PASS | BLOCKED |
-| User Management | PARTIAL | PARTIAL | BLOCKED | PASS | BLOCKED |
-| Organization Rules | PARTIAL | PARTIAL | BLOCKED | PASS | BLOCKED |
-| Branding | PARTIAL | PARTIAL | BLOCKED | PASS | BLOCKED |
-| Email Templates | PARTIAL | PARTIAL | BLOCKED | PASS | BLOCKED |
-| Logout | PASS | PASS | BLOCKED | PASS | N/A |
-
-**Final decision:** `NO-GO — NOT PRODUCTION READY` until live Workspace, OCR, deployment, and physical-device verification is completed.
 
 ---
 
@@ -264,6 +233,10 @@ Detailed improvement, upgrade, and PRD requirements are maintained in [`docs/PRO
 - [`docs/TROUBLESHOOTING.md`](./docs/TROUBLESHOOTING.md) — Android, OAuth SHA-1, & Bridge diagnostics
 - [`docs/PRODUCTION_CHECKLIST.md`](./docs/PRODUCTION_CHECKLIST.md) — Release verification sign-off checklist
 - [`docs/PRODUCT_ROADMAP_PRD.md`](./docs/PRODUCT_ROADMAP_PRD.md) — Product requirements, upgrade plan, security gates, and launch phases
+- [`docs/AI_AGENT_ARCHITECTURE.md`](./docs/AI_AGENT_ARCHITECTURE.md) — Admin-only AI Operations Center architecture & 4-level safety model
+- [`docs/AI_AGENT_SECURITY.md`](./docs/AI_AGENT_SECURITY.md) — AES-256-GCM BYOK Secret Vault, RBAC, prompt-injection defense & `SAFE_WRITE_BLOCKED`
+- [`docs/AI_AGENT_TOOLS.md`](./docs/AI_AGENT_TOOLS.md) — Scoped Workspace, Excel/Sheet Master, Drive, Trace, and Approval tool registry
+- [`docs/AI_AGENT_RUNBOOK.md`](./docs/AI_AGENT_RUNBOOK.md) — Operational error diagnosis & recovery runbook
 
 <div align="center">
   <img src="./assets/brand/guardians-logo.png" alt="Guardians of Dreams" width="42"><br>

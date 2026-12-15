@@ -2013,3 +2013,51 @@ test('59. Bridge storeDocument returns driveFileId/fileSize, records include use
   }, 'admin@example.org')).getContent());
   assert.equal(okReset.ok, true, okReset.error);
 });
+
+test('60. Bridge AI Operations tools enforce Admin RBAC, workbook read-back, trace, and SAFE_WRITE_BLOCKED formula guard', () => {
+  const crypto = require('crypto');
+  const h = setupStandardEnvironment();
+  h.api.setConfigProperty_('BRIDGE_SHARED_SECRET', 'bridge-test-secret-60');
+  h.setActiveUser('');
+
+  const signCall = (action, payload, actorEmail) => {
+    const ts = Date.now();
+    const nonce = 'ai-' + Math.random().toString(36).slice(2);
+    const canonical = `${ts}:${nonce}:${action}:${JSON.stringify(payload || {})}:${String(actorEmail || '').toLowerCase()}`;
+    const sig = crypto.createHmac('sha256', 'bridge-test-secret-60').update(canonical, 'utf8').digest('hex');
+    return { postData: { contents: JSON.stringify({ action, payload, actorEmail, ts, nonce, sig }) } };
+  };
+
+  // Non-admin blocked from AI workbook inspect
+  const empAttempt = JSON.parse(h.api.doPost(signCall('aiInspectWorkbook', {}, 'alice@example.org')).getContent());
+  assert.equal(empAttempt.ok, false);
+  assert.match(empAttempt.error, /SNP-AUTH-005|Admin/i);
+
+  // Admin workbook inspect works cleanly without disclosing secrets
+  const wbRes = JSON.parse(h.api.doPost(signCall('aiInspectWorkbook', {}, 'admin@example.org')).getContent());
+  assert.equal(wbRes.ok, true, wbRes.error);
+  assert.ok(wbRes.data.sheetCount >= 1);
+
+  const scriptRes = JSON.parse(h.api.doPost(signCall('aiInspectScript', {}, 'admin@example.org')).getContent());
+  assert.equal(scriptRes.ok, true, scriptRes.error);
+  assert.doesNotMatch(JSON.stringify(scriptRes.data), /bridge-test-secret-60/);
+
+  // SAFE_WRITE_BLOCKED protects summary/formula rows (< 4) and formula cells
+  const blockedSummary = JSON.parse(h.api.doPost(signCall('aiAdminCellPatch', {
+    sheetName: 'Alice',
+    targetRow: 3,
+    columnHeader: 'Amount',
+    newValue: '9999'
+  }, 'admin@example.org')).getContent());
+  assert.equal(blockedSummary.ok, false);
+  assert.match(blockedSummary.error, /SAFE_WRITE_BLOCKED/);
+
+  // AI Vault ciphertext persistence works via ScriptProperties
+  const putRes = JSON.parse(h.api.doPost(signCall('aiOpsStatePut', {
+    state: { testCipher: 'enc_v1_blob' }
+  }, 'admin@example.org')).getContent());
+  assert.equal(putRes.ok, true, putRes.error);
+  const getRes = JSON.parse(h.api.doPost(signCall('aiOpsStateGet', {}, 'admin@example.org')).getContent());
+  assert.equal(getRes.ok, true, getRes.error);
+  assert.equal(getRes.data.state.testCipher, 'enc_v1_blob');
+});

@@ -24,7 +24,8 @@ export function AdminDashboardScreen() {
           Changes made here update server config version ({boot.data?.branding.configVersion || '1'}) and propagate to Android, iOS, and Web automatically.
         </Text>
         <View style={{ gap: 10, marginTop: 14 }}>
-          <PrimaryButton label="Users & Mappings" iconName="people-outline" onPress={() => nav.navigate('AdminUsers')} />
+          <PrimaryButton label="AI Operations Center (Admin AI)" iconName="sparkles-outline" onPress={() => nav.navigate('AdminAiOps')} />
+          <PrimaryButton label="Users & Mappings" iconName="people-outline" variant="secondary" onPress={() => nav.navigate('AdminUsers')} />
           <PrimaryButton label="Dropdown Lists" iconName="list-outline" variant="secondary" onPress={() => nav.navigate('AdminLists')} />
           <PrimaryButton label="Organization Rules & Policy" iconName="business-outline" variant="secondary" onPress={() => nav.navigate('AdminOrganization')} />
           <PrimaryButton label="Email Policy & Alerts" iconName="mail-outline" variant="secondary" onPress={() => nav.navigate('AdminEmails')} />

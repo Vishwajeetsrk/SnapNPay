@@ -239,7 +239,7 @@ export function App() {
         />
       ) : null}
       {tab === 'ADMIN' && isPrivileged ? (
-        <AdminConsole branding={branding} onConfigMutated={() => void loadBootstrap()} />
+        <AdminConsole branding={branding} userRole={user.role} onConfigMutated={() => void loadBootstrap()} />
       ) : null}
     </CorbelNavShell>
   );

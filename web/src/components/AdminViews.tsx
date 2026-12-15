@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import {
   Activity,
   AlertTriangle,
+  Bot,
   CheckCircle2,
   ExternalLink,
   FolderOpen,
@@ -24,6 +25,7 @@ import {
   type WebExpenseRecord,
   type WebUser,
 } from '../api';
+import { AiOperationsView } from './AiOperationsView';
 import { readWebCache, writeWebCache } from '../cache';
 import {
   extendedWebApi,
@@ -35,7 +37,7 @@ import {
 } from '../extendedApi';
 import { sendWebPasswordReset } from '../firebase';
 
-type AdminSubTab = 'USERS' | 'LISTS' | 'ORG' | 'EMAILS' | 'ENTRIES' | 'AUDIT' | 'HEALTH';
+type AdminSubTab = 'USERS' | 'LISTS' | 'ORG' | 'EMAILS' | 'ENTRIES' | 'AUDIT' | 'HEALTH' | 'AI_OPS';
 
 interface HealthReport {
   status: string;
@@ -121,9 +123,11 @@ function readSmallLogoFile(file: File): Promise<string> {
 
 export function AdminConsole({
   branding,
+  userRole = 'EMPLOYEE',
   onConfigMutated,
 }: {
   branding: WebBrandingFull;
+  userRole?: string;
   onConfigMutated: () => void;
 }) {
   const [subTab, setSubTab] = useState<AdminSubTab>('USERS');
@@ -359,6 +363,7 @@ export function AdminConsole({
   }, [lists, listFilterField, listSearch]);
 
   const tabs: Array<{ id: AdminSubTab; label: string; icon: JSX.Element }> = [
+    ...(userRole === 'ADMIN' ? [{ id: 'AI_OPS' as AdminSubTab, label: 'AI Operations', icon: <Bot size={14} /> }] : []),
     { id: 'USERS', label: 'Users', icon: <Users size={14} /> },
     { id: 'LISTS', label: 'Dropdown Lists', icon: <ListChecks size={14} /> },
     { id: 'ORG', label: 'Org & Rules', icon: <Settings size={14} /> },
@@ -456,6 +461,8 @@ export function AdminConsole({
         {err ? <div className="badge badge-err" style={{ marginTop: 10, padding: '8px 12px', borderRadius: 10 }}>{err}</div> : null}
         {msg ? <div className="badge badge-ok" style={{ marginTop: 10, padding: '8px 12px', borderRadius: 10 }}>{msg}</div> : null}
       </div>
+
+      {subTab === 'AI_OPS' && userRole === 'ADMIN' ? <AiOperationsView /> : null}
 
       {subTab === 'USERS' ? (
         <div className="grid-2">

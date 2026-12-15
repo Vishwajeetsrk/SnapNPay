@@ -1,20 +1,23 @@
 # SnapNPay AI Operations Center — Provider Setup (BYOK)
 
-Administrators can configure Bring Your Own Key (BYOK) for AI providers:
+Administrators can configure Bring Your Own Key (BYOK) credentials in **Admin -> AI Operations -> Providers**.
 
 ---
 
-## Supported AI Providers
+## Supported Providers (`aiProviderRouter.ts`)
 
-1. **Anthropic Claude**: Recommended for complex code reasoning and architectural analysis.
-2. **Google Gemini**: Recommended for fast diagnostic queries and structured document processing.
-3. **OpenAI / OpenRouter**: Optional multi-model routing targets.
+1. **Anthropic Claude** (`CLAUDE`, default `claude-sonnet-4-20250514`, header `x-api-key`)
+2. **Google Gemini** (`GEMINI`, default `gemini-2.5-flash`, header `x-goog-api-key`)
+3. **OpenAI** (`OPENAI`, default `gpt-4o-mini`)
+4. **OpenRouter** (`OPENROUTER`, default `openai/gpt-4o-mini`)
+
+Server environment variables (`ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, `OPENAI_API_KEY`, `OPENROUTER_API_KEY`) are also detected as fallback server credentials when present and are never exposed unmasked.
 
 ---
 
-## Configuration Steps
+## Security & Routing Guarantees
 
-1. Navigate to **Admin Console** -> **AI Operations** -> **Providers**.
-2. Select provider (e.g. Claude or Gemini).
-3. Enter API Key and click **Test Connection**.
-4. Upon successful test verification, the key is encrypted server-side and stored securely.
+- Keys uploaded in Admin UI are encrypted with **AES-256-GCM** (`aiSecretVault.ts`) and persisted inside Apps Script `PropertiesService` (`SNP_AI_OPS_ENCRYPTED_STATE`), never in Google Sheets or frontend storage.
+- UI & API responses show only masked fingerprints (`sk-••••••••1234`).
+- `autoFallback` defaults to `false`: if your selected provider fails, the router reports `"Configured AI provider is unavailable"` rather than switching providers unexpectedly.
+- Daily (`maxDailyUsd`) and monthly (`maxMonthlyUsd`) spend caps halt outbound provider calls cleanly when reached.

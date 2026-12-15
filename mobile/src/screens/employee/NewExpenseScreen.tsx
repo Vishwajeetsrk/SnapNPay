@@ -565,39 +565,45 @@ export function NewExpenseScreen() {
 
   async function uploadSingleFile(file: SelectedReceiptFile, target: AttachmentKind) {
     updateFileStage(target, file.id, 'UPLOADING', 60);
-    const res =
-      target === 'COMMENT'
-        ? await mobileExtendedApi.uploadDocument({
-            filename: file.filename,
-            mimeType: file.mimeType,
-            base64Content: file.base64Content,
-            kind: 'COMMENT',
-          })
-        : await mobileApi.uploadDocument({
-            filename: file.filename,
-            mimeType: file.mimeType,
-            base64Content: file.base64Content,
-            kind: target,
-          });
-    updateFileStage(target, file.id, 'VERIFYING', 90);
-    if (!res.document.driveFileId || !res.document.driveUrl) {
-      updateFileStage(target, file.id, 'FAILED', 0, 'Verification missing Drive ID');
-      throw new Error('Drive upload verification failed.');
+    try {
+      const res =
+        target === 'COMMENT'
+          ? await mobileExtendedApi.uploadDocument({
+              filename: file.filename,
+              mimeType: file.mimeType,
+              base64Content: file.base64Content,
+              kind: 'COMMENT',
+            })
+          : await mobileApi.uploadDocument({
+              filename: file.filename,
+              mimeType: file.mimeType,
+              base64Content: file.base64Content,
+              kind: target,
+            });
+      updateFileStage(target, file.id, 'VERIFYING', 90);
+      if (!res.document.driveFileId || !res.document.driveUrl) {
+        updateFileStage(target, file.id, 'FAILED', 0, 'Verification missing Drive ID');
+        throw new Error('Drive upload verification failed.');
+      }
+      const doneUpdater = (f: SelectedReceiptFile) =>
+        f.id === file.id
+          ? {
+              ...f,
+              stage: 'COMPLETE' as UploadStage,
+              progress: 100,
+              driveFileId: res.document.driveFileId,
+              driveUrl: res.document.driveUrl,
+            }
+          : f;
+      if (target === 'GPAY') setGpayFile((p) => (p ? doneUpdater(p) : null));
+      else if (target === 'COMMENT') setCommentFile((p) => (p ? doneUpdater(p) : null));
+      else setBillFiles((p) => p.map(doneUpdater));
+      return res.document;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Upload failed';
+      updateFileStage(target, file.id, 'FAILED', 0, msg);
+      throw err;
     }
-    const doneUpdater = (f: SelectedReceiptFile) =>
-      f.id === file.id
-        ? {
-            ...f,
-            stage: 'COMPLETE' as UploadStage,
-            progress: 100,
-            driveFileId: res.document.driveFileId,
-            driveUrl: res.document.driveUrl,
-          }
-        : f;
-    if (target === 'GPAY') setGpayFile((p) => (p ? doneUpdater(p) : null));
-    else if (target === 'COMMENT') setCommentFile((p) => (p ? doneUpdater(p) : null));
-    else setBillFiles((p) => p.map(doneUpdater));
-    return res.document;
   }
 
   function toAttachmentDrafts(): LocalAttachmentDraft[] {

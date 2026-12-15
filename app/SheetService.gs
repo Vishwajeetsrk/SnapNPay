@@ -576,7 +576,10 @@ function appendToEmployeeSheet_(user, payload, reimbursementId, billUrls, amount
     }
     throw new Error('SNP-SHEET-VERIFY-001: SHEET_WRITE_VERIFICATION_FAILED');
   }
-  if (commentsCol && String(writtenRow[commentsCol - 1] || '').trim() !== userComment) {
+  const stripLeadingEscapeQuote = function(val) {
+    return String(val || '').trim().replace(/^'/, '');
+  };
+  if (commentsCol && stripLeadingEscapeQuote(writtenRow[commentsCol - 1]) !== stripLeadingEscapeQuote(userComment)) {
     if (typeof appendNote_ === 'function') {
       appendNote_({
         severity: 'CRITICAL',

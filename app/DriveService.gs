@@ -235,7 +235,7 @@ function uploadSubmissionFile_(user, reimbursementId, fileInput, kind, runtime) 
     blob = decodeDataUrl_(fileInput.dataUrl, fileInput.name, fileInput.mimeType);
   }
 
-  const prefix = kind === 'GPAY' ? 'GPay' : 'Bill';
+  const prefix = kind === 'GPAY' ? 'GPay' : kind === 'COMMENT' ? 'Comment' : 'Bill';
   const filename = reimbursementId + '_' + prefix + '_' + sanitizeFileName_(fileInput.name);
   blob.setName(filename);
 

@@ -66,7 +66,18 @@ const BRIDGE_ALLOWED_ACTIONS_ = {
   updateProfile: true,
   listEmailTemplates: true,
   saveEmailTemplate: true,
-  sendTestEmail: true
+  sendTestEmail: true,
+  aiInspectWorkbook: true,
+  aiInspectTab: true,
+  aiVerifyDriveFile: true,
+  aiEnsureEmployeeFolder: true,
+  aiSearchGmail: true,
+  aiInspectScript: true,
+  aiListNotes: true,
+  aiTraceReimbursement: true,
+  aiAdminCellPatch: true,
+  aiOpsStateGet: true,
+  aiOpsStatePut: true
 };
 
 function formatBridgeIsoDate_(value, tz) {
@@ -748,6 +759,61 @@ function doPost(e) {
       return bridgeJsonResponse_({ ok: Boolean(res && res.ok), data: res });
     }
 
+    if (action === 'aiInspectWorkbook') {
+      requireBridgeAdmin_(actor, runtime);
+      return bridgeJsonResponse_({ ok: true, data: bridgeAiInspectWorkbook_(runtime, ss) });
+    }
+
+    if (action === 'aiInspectTab') {
+      requireBridgeAdmin_(actor, runtime);
+      return bridgeJsonResponse_({ ok: true, data: bridgeAiInspectTab_(payload || {}, runtime, ss) });
+    }
+
+    if (action === 'aiVerifyDriveFile') {
+      requireBridgeAdmin_(actor, runtime);
+      return bridgeJsonResponse_({ ok: true, data: bridgeAiVerifyDriveFile_(payload || {}, runtime, ss) });
+    }
+
+    if (action === 'aiEnsureEmployeeFolder') {
+      requireBridgeAdmin_(actor, runtime);
+      return bridgeJsonResponse_({ ok: true, data: bridgeAiEnsureEmployeeFolder_(actor, payload || {}, runtime, ss) });
+    }
+
+    if (action === 'aiSearchGmail') {
+      requireBridgeAdmin_(actor, runtime);
+      return bridgeJsonResponse_({ ok: true, data: bridgeAiSearchGmail_(payload || {}, ss) });
+    }
+
+    if (action === 'aiInspectScript') {
+      requireBridgeAdmin_(actor, runtime);
+      return bridgeJsonResponse_({ ok: true, data: bridgeAiInspectScript_(runtime, ss) });
+    }
+
+    if (action === 'aiListNotes') {
+      requireBridgeAdmin_(actor, runtime);
+      return bridgeJsonResponse_({ ok: true, data: bridgeAiListNotes_(payload || {}, ss) });
+    }
+
+    if (action === 'aiTraceReimbursement') {
+      requireBridgeAdmin_(actor, runtime);
+      return bridgeJsonResponse_({ ok: true, data: bridgeAiTraceReimbursement_(payload || {}, runtime, ss) });
+    }
+
+    if (action === 'aiAdminCellPatch') {
+      requireBridgeAdmin_(actor, runtime);
+      return bridgeJsonResponse_({ ok: true, data: bridgeAiAdminCellPatch_(actor, payload || {}, runtime, ss) });
+    }
+
+    if (action === 'aiOpsStateGet') {
+      requireBridgeAdmin_(actor, runtime);
+      return bridgeJsonResponse_({ ok: true, data: bridgeAiOpsStateGet_() });
+    }
+
+    if (action === 'aiOpsStatePut') {
+      requireBridgeAdmin_(actor, runtime);
+      return bridgeJsonResponse_({ ok: true, data: bridgeAiOpsStatePut_(payload || {}) });
+    }
+
     return bridgeJsonResponse_({ ok: false, errorCode: 'SNP-BRIDGE-ACTION', error: 'Unsupported bridge action: ' + action });
   } catch (err) {
     const msg = err && err.message ? String(err.message) : String(err);
@@ -1090,4 +1156,420 @@ function bridgeRepairAllSheets_(actor, options, runtime, ss) {
     checkedCount: results.length,
     results: results
   };
+}
+
+function bridgeAiInspectWorkbook_(runtime, ss) {
+  const users = getAllUsers_(ss);
+  const activeTabSet = {};
+  users.forEach(function(u) {
+    if (u.active && u.sheetName) activeTabSet[String(u.sheetName).trim().toLowerCase()] = true;
+  });
+  const tplMeta = typeof detectTemplateSheet_ === 'function' ? detectTemplateSheet_(ss, runtime) : null;
+  const listsData = typeof getLists === 'function' ? getLists(ss) : [];
+  const sheets = ss.getSheets().map(function(sh) {
+    const name = sh.getName();
+    const cls = typeof classifySheet_ === 'function' ? classifySheet_(sh, tplMeta, activeTabSet, runtime) : 'UNKNOWN';
+    const hidden = typeof sh.isSheetHidden === 'function' ? sh.isSheetHidden() : false;
+    const frozenRows = typeof sh.getFrozenRows === 'function' ? sh.getFrozenRows() : 0;
+    const base = {
+      name: name,
+      classification: cls,
+      hidden: hidden,
+      frozenRows: frozenRows,
+      lastRow: sh.getLastRow(),
+      lastCol: sh.getLastColumn()
+    };
+    if (cls === 'ACTIVE_EMPLOYEE_SHEET' || cls === 'INACTIVE_EMPLOYEE_SHEET') {
+      const struct = ensureSheetStructure(sh, null, {
+        dryRun: true,
+        ss: ss,
+        runtime: runtime,
+        templateMeta: tplMeta,
+        listsData: listsData
+      });
+      return Object.assign(base, {
+        missingHeaders: (struct.missingHeaders || []).length,
+        missingFormulas: (struct.missingFormulas || []).length,
+        modifiedFormulas: (struct.modifiedFormulas || []).length,
+        missingDropdowns: (struct.missingDropdowns || []).length,
+        protection: struct.protection || null
+      });
+    }
+    return base;
+  });
+  const dupCheck = typeof verifyRegistryAgainstSheets === 'function'
+    ? verifyRegistryAgainstSheets(ss)
+    : { ok: true, duplicates: [], missingInSheet: [], checkedSyncedCount: 0 };
+  const missingUserTabs = users.filter(function(u) {
+    return u.active && (!u.sheetName || !findSheetByNameCompat_(ss, u.sheetName));
+  }).map(function(u) { return { email: u.email, sheetName: u.sheetName || '' }; });
+  return {
+    spreadsheetId: typeof ss.getId === 'function' ? ss.getId() : '',
+    spreadsheetName: typeof ss.getName === 'function' ? ss.getName() : '',
+    templateFound: Boolean(tplMeta && tplMeta.found),
+    templateName: (tplMeta && tplMeta.templateName) || 'FALLBACK_SCHEMA',
+    sheetCount: sheets.length,
+    sheets: sheets,
+    registryVerification: dupCheck,
+    missingUserTabs: missingUserTabs
+  };
+}
+
+function bridgeAiInspectTab_(payload, runtime, ss) {
+  const sheetName = String(payload.sheetName || '').trim();
+  if (!sheetName) throw new Error('SNP-VALID-001: sheetName is required.');
+  const sh = findSheetByNameCompat_(ss, sheetName);
+  if (!sh) throw new Error('SNP-NOT-FOUND: Sheet tab "' + sheetName + '" does not exist.');
+  const lastRow = sh.getLastRow();
+  const lastCol = Math.max(1, sh.getLastColumn());
+  const hdrRows = sh.getRange(1, 1, Math.min(3, Math.max(1, lastRow)), lastCol).getValues();
+  const row3Formulas = lastRow >= 3 && typeof sh.getRange(3, 1, 1, lastCol).getFormulas === 'function'
+    ? sh.getRange(3, 1, 1, lastCol).getFormulas()[0]
+    : [];
+  const startData = Math.max(4, (runtime.app && runtime.app.minEmployeeDataRow) || 4);
+  const limit = Math.min(30, Math.max(1, Number(payload.limit || 20)));
+  const sampleCount = lastRow >= startData ? Math.min(limit, lastRow - startData + 1) : 0;
+  const startRead = sampleCount > 0 ? Math.max(startData, lastRow - sampleCount + 1) : startData;
+  const rowsRaw = sampleCount > 0 ? sh.getRange(startRead, 1, sampleCount, lastCol).getValues() : [];
+  const rowFormulas = sampleCount > 0 && typeof sh.getRange(startRead, 1, sampleCount, lastCol).getFormulas === 'function'
+    ? sh.getRange(startRead, 1, sampleCount, lastCol).getFormulas()
+    : [];
+  const sampleRows = rowsRaw.map(function(r, idx) {
+    return {
+      rowNumber: startRead + idx,
+      values: r.map(function(v) {
+        if (v instanceof Date) return Utilities.formatDate(v, Session.getScriptTimeZone() || 'Asia/Kolkata', 'yyyy-MM-dd');
+        return v;
+      }),
+      hasFormula: Array.isArray(rowFormulas[idx]) && rowFormulas[idx].some(function(f) { return String(f || '').indexOf('=') === 0; })
+    };
+  });
+  return {
+    sheetName: sh.getName(),
+    hidden: typeof sh.isSheetHidden === 'function' ? sh.isSheetHidden() : false,
+    frozenRows: typeof sh.getFrozenRows === 'function' ? sh.getFrozenRows() : 0,
+    lastRow: lastRow,
+    lastCol: lastCol,
+    sectionHeaders: hdrRows[0] || [],
+    columnHeaders: hdrRows[1] || [],
+    summaryValues: hdrRows[2] || [],
+    summaryFormulas: row3Formulas,
+    sampleRows: sampleRows
+  };
+}
+
+function bridgeAiVerifyDriveFile_(payload, runtime, ss) {
+  const fileId = extractDriveId_(payload.fileId || payload.url || '', false);
+  const query = String(payload.query || '').trim();
+  const expectedParentId = extractDriveId_(payload.expectedParentId || '', false);
+  if (fileId) {
+    let f;
+    try {
+      f = DriveApp.getFileById(fileId);
+      const id = f.getId();
+      const parents = [];
+      if (typeof f.getParents === 'function') {
+        const it = f.getParents();
+        while (it && it.hasNext()) parents.push(it.next().getId());
+      }
+      const trashed = typeof f.isTrashed === 'function' ? f.isTrashed() : false;
+      const parentOk = !expectedParentId || parents.indexOf(expectedParentId) !== -1;
+      return {
+        mode: 'FILE_VERIFY',
+        exists: true,
+        trashed: trashed,
+        fileId: id,
+        name: f.getName(),
+        mimeType: typeof f.getMimeType === 'function' ? f.getMimeType() : '',
+        size: typeof f.getSize === 'function' ? f.getSize() : 0,
+        parents: parents,
+        parentVerified: parentOk,
+        url: canonicalDriveFileUrl_(id)
+      };
+    } catch (e) {
+      return {
+        mode: 'FILE_VERIFY',
+        exists: false,
+        fileId: fileId,
+        error: e && e.message ? e.message : String(e)
+      };
+    }
+  }
+  const folderId = extractDriveId_(payload.folderId || '', false) || (runtime.app && runtime.app.rootDriveFolderId) || '';
+  if (!folderId) throw new Error('SNP-VALID-001: fileId, url, or folderId is required.');
+  const folder = getValidatedDriveFolder_(folderId);
+  const files = [];
+  if (typeof folder.getFiles === 'function') {
+    const it = folder.getFiles();
+    while (it && it.hasNext() && files.length < 25) {
+      const item = it.next();
+      const name = item.getName();
+      if (!query || name.toLowerCase().indexOf(query.toLowerCase()) !== -1) {
+        files.push({
+          fileId: item.getId(),
+          name: name,
+          mimeType: typeof item.getMimeType === 'function' ? item.getMimeType() : '',
+          size: typeof item.getSize === 'function' ? item.getSize() : 0,
+          url: canonicalDriveFileUrl_(item.getId())
+        });
+      }
+    }
+  }
+  return {
+    mode: 'FOLDER_SEARCH',
+    folderId: folder.getId(),
+    folderName: folder.getName(),
+    query: query,
+    files: files
+  };
+}
+
+function bridgeAiEnsureEmployeeFolder_(actor, payload, runtime, ss) {
+  const email = String(payload.email || '').trim().toLowerCase();
+  if (!email) throw new Error('SNP-VALID-001: email is required.');
+  const emp = getUserByEmail_(email, ss);
+  if (!emp) throw new Error('SNP-NOT-FOUND: Employee not found in SnapNPay_Users.');
+  if (emp.driveFolderId) {
+    try {
+      const f = getValidatedDriveFolder_(emp.driveFolderId);
+      return { created: false, email: emp.email, folderId: f.getId(), folderName: f.getName() };
+    } catch (ignore) {}
+  }
+  const rootId = (runtime.app && runtime.app.rootDriveFolderId) || '';
+  if (!rootId) throw new Error('SNP-CONFIG-001: ROOT_DRIVE_FOLDER_ID missing.');
+  const root = getValidatedDriveFolder_(rootId);
+  const folderName = (emp.sheetName || emp.name || emp.email).trim() + ' — SnapNPay Receipts';
+  const createdFolder = root.createFolder(folderName);
+  const updated = upsertUserRecord_(actor.email, Object.assign({}, emp, { driveFolderId: createdFolder.getId() }), ss);
+  appendAudit_('SYSTEM-DRIVE', actor.email, 'EMPLOYEE_FOLDER_CREATED', '', createdFolder.getId(), 'Created private folder for ' + emp.email, ss);
+  return { created: true, email: updated.email, folderId: createdFolder.getId(), folderName: folderName };
+}
+
+function bridgeAiSearchGmail_(payload, ss) {
+  const query = String(payload.query || 'SnapNPay').trim().slice(0, 120);
+  const reimbursementId = String(payload.reimbursementId || '').trim().toUpperCase();
+  let gmailScopeAuthorized = false;
+  let threads = [];
+  let scopeMessage = '';
+  try {
+    if (typeof GmailApp !== 'undefined' && typeof GmailApp.search === 'function') {
+      const q = reimbursementId ? ('"' + reimbursementId + '"') : query;
+      const found = GmailApp.search(q, 0, 10) || [];
+      gmailScopeAuthorized = true;
+      threads = found.map(function(t) {
+        const msgs = t.getMessages ? t.getMessages() : [];
+        const last = msgs.length ? msgs[msgs.length - 1] : null;
+        return {
+          threadId: t.getId ? t.getId() : '',
+          subject: t.getFirstMessageSubject ? t.getFirstMessageSubject() : '',
+          messageCount: msgs.length,
+          lastDate: last && last.getDate ? last.getDate().toISOString() : '',
+          from: last && last.getFrom ? sanitizeLogText_(last.getFrom()) : ''
+        };
+      });
+    } else {
+      scopeMessage = 'GmailApp search API unavailable in current execution context.';
+    }
+  } catch (err) {
+    scopeMessage = 'Gmail mailbox read scope not yet authorized (' + (err && err.message ? err.message : String(err)) + ').';
+  }
+  const auditRes = bridgeListAuditRecords_(
+    { query: reimbursementId || query },
+    1,
+    15,
+    ss
+  );
+  const emailEvents = (auditRes.items || []).filter(function(a) {
+    return /EMAIL|NOTIFICATION|MAIL|FAIL/i.test(String(a.action || '') + ' ' + String(a.metadata || ''));
+  });
+  return {
+    gmailScopeAuthorized: gmailScopeAuthorized,
+    scopeMessage: scopeMessage,
+    threads: threads,
+    emailAuditEvents: emailEvents
+  };
+}
+
+function bridgeAiInspectScript_(runtime, ss) {
+  const props = PropertiesService.getScriptProperties();
+  const keys = props && typeof props.getKeys === 'function' ? props.getKeys() : Object.keys(props.getProperties ? props.getProperties() : {});
+  const secretPattern = /SECRET|KEY|TOKEN|PASSWORD|VAULT|PRIVATE/i;
+  const propertySummary = keys.sort().map(function(k) {
+    const val = props.getProperty(k);
+    const isSecret = secretPattern.test(k);
+    return {
+      key: k,
+      configured: Boolean(val && String(val).length > 0),
+      sensitive: isSecret,
+      preview: isSecret ? '[PROTECTED_SERVER_SECRET]' : String(val || '').slice(0, 64)
+    };
+  });
+  let triggerCount = 0;
+  try {
+    if (typeof ScriptApp !== 'undefined' && typeof ScriptApp.getProjectTriggers === 'function') {
+      triggerCount = ScriptApp.getProjectTriggers().length;
+    }
+  } catch (ignore) {}
+  return {
+    environment: (runtime.app && runtime.app.environment) || 'DEV',
+    ocrMode: (runtime.app && runtime.app.ocrMode) || 'MANUAL',
+    spreadsheetId: typeof ss.getId === 'function' ? ss.getId() : '',
+    triggerCount: triggerCount,
+    properties: propertySummary
+  };
+}
+
+function bridgeAiListNotes_(payload, ss) {
+  const sh = typeof getOrCreateNotesSheet_ === 'function' ? getOrCreateNotesSheet_(ss) : findSheetByNameCompat_(ss, SHEETS.NOTES);
+  if (!sh || sh.getLastRow() < 2) return [];
+  const lastCol = Math.min(25, Math.max(12, sh.getLastColumn()));
+  const rows = sh.getRange(2, 1, sh.getLastRow() - 1, lastCol).getValues();
+  const items = [];
+  const includeResolved = Boolean(payload && payload.includeResolved);
+  rows.forEach(function(r, idx) {
+    const resolved = toBool_(r[12]);
+    if (!includeResolved && resolved) return;
+    items.push({
+      rowNumber: idx + 2,
+      timestamp: r[0] ? String(r[0]) : '',
+      severity: String(r[1] || 'WARNING').toUpperCase(),
+      category: String(r[2] || 'SYSTEM'),
+      reimbursementId: String(r[3] || ''),
+      employeeEmail: String(r[4] || ''),
+      sheetName: String(r[5] || ''),
+      sheetRow: Number(r[6] || 0),
+      operation: String(r[7] || ''),
+      errorCode: String(r[8] || ''),
+      message: String(r[9] || ''),
+      details: String(r[10] || ''),
+      retryable: toBool_(r[11]),
+      resolved: resolved,
+      issueId: String(r[15] || ''),
+      issueKey: String(r[16] || ''),
+      firstSeen: String(r[17] || r[0] || ''),
+      lastSeen: String(r[18] || r[0] || ''),
+      occurrenceCount: Number(r[19] || 1),
+      suggestedFix: String(r[22] || '')
+    });
+  });
+  return items.slice(-200).reverse();
+}
+
+function bridgeAiTraceReimbursement_(payload, runtime, ss) {
+  const id = String(payload.reimbursementId || payload.query || '').trim();
+  if (!id) throw new Error('SNP-VALID-001: reimbursementId or clientRequestId required.');
+  let rec = findRegistryById_(id, ss);
+  if (!rec) rec = findRegistryByClientRequestId_(id, ss);
+  const norm = rec ? normalizeBridgeRecord_(rec, ss, runtime) : null;
+  const rid = norm ? norm.reimbursementId : id;
+  const auditRes = bridgeListAuditRecords_({ reimbursementId: rid, query: norm ? norm.clientRequestId : id }, 1, 40, ss);
+  const notes = bridgeAiListNotes_({ includeResolved: true }, ss).filter(function(n) {
+    return (n.reimbursementId && n.reimbursementId === rid) || (n.details && n.details.indexOf(rid) !== -1);
+  });
+  let sheetRowCheck = { checked: false, exists: false };
+  if (norm && norm.sheetName && norm.targetRow) {
+    const sh = findSheetByNameCompat_(ss, norm.sheetName);
+    if (sh && norm.targetRow <= sh.getLastRow()) {
+      const vals = sh.getRange(norm.targetRow, 1, 1, Math.min(12, sh.getLastColumn())).getValues()[0];
+      const cellNotes = typeof sh.getRange(norm.targetRow, 1, 1, 1).getNotes === 'function' ? sh.getRange(norm.targetRow, 1, 1, 1).getNotes()[0] : [];
+      sheetRowCheck = {
+        checked: true,
+        exists: true,
+        sheetName: sh.getName(),
+        targetRow: norm.targetRow,
+        noteText: String(cellNotes[0] || ''),
+        previewCells: vals.map(function(v) { return v instanceof Date ? v.toISOString().slice(0, 10) : String(v || ''); })
+      };
+    } else {
+      sheetRowCheck = { checked: true, exists: false, sheetName: norm.sheetName, targetRow: norm.targetRow };
+    }
+  }
+  const driveChecks = [];
+  const checkIds = []
+    .concat(norm && norm.driveFileId ? norm.driveFileId.split(/\r?\n/) : [])
+    .concat(norm && norm.gpayFileId ? norm.gpayFileId.split(/\r?\n/) : [])
+    .concat(norm && norm.commentFileId ? [norm.commentFileId] : []);
+  checkIds.filter(Boolean).forEach(function(fid) {
+    driveChecks.push(bridgeAiVerifyDriveFile_({ fileId: fid }, runtime, ss));
+  });
+  return {
+    found: Boolean(norm),
+    query: id,
+    record: norm,
+    sheetRowCheck: sheetRowCheck,
+    driveChecks: driveChecks,
+    notes: notes,
+    auditEvents: auditRes.items || []
+  };
+}
+
+function bridgeAiAdminCellPatch_(actor, payload, runtime, ss) {
+  return withScriptLock_(function() {
+    const reimbursementId = String(payload.reimbursementId || '').trim();
+    const sheetName = String(payload.sheetName || '').trim();
+    const targetRow = Number(payload.targetRow || 0);
+    const columnHeader = String(payload.columnHeader || '').trim();
+    const newValue = payload.newValue !== undefined ? String(payload.newValue) : '';
+    if (!sheetName || !targetRow || !columnHeader) {
+      throw new Error('SNP-VALID-001: sheetName, targetRow, and columnHeader are required.');
+    }
+    const minDataRow = (runtime.app && runtime.app.minEmployeeDataRow) || 4;
+    if (targetRow < minDataRow) {
+      throw new Error('SAFE_WRITE_BLOCKED: Cannot overwrite header or summary row ' + targetRow + '.');
+    }
+    const sh = findSheetByNameCompat_(ss, sheetName);
+    if (!sh) throw new Error('SNP-NOT-FOUND: Sheet "' + sheetName + '" missing.');
+    const hInfo = normalizeHeaderMap_(sh);
+    const colIdx = hInfo.map[normalizeHeader_(columnHeader)];
+    if (!colIdx) {
+      throw new Error('SAFE_WRITE_BLOCKED: Column header "' + columnHeader + '" not found safely.');
+    }
+    const rng = sh.getRange(targetRow, colIdx);
+    if (typeof rng.getFormula === 'function') {
+      const f = String(rng.getFormula() || '');
+      if (f.indexOf('=') === 0) {
+        throw new Error('SAFE_WRITE_BLOCKED: Target cell contains a protected formula (' + f + ').');
+      }
+    }
+    const beforeValue = String(rng.getValue() || '');
+    rng.setValue(newValue);
+    SpreadsheetApp.flush();
+    const readBackValue = String(rng.getValue() || '');
+    if (readBackValue !== newValue) {
+      throw new Error('SNP-SHEET-VERIFY: Read-back verification mismatch after write.');
+    }
+    appendAudit_(reimbursementId || 'AI-CELL-PATCH', actor.email, 'AI_CELL_PATCH', beforeValue, readBackValue, sheetName + ' R' + targetRow + ' ' + columnHeader, ss);
+    return {
+      ok: true,
+      sheetName: sh.getName(),
+      targetRow: targetRow,
+      columnHeader: columnHeader,
+      beforeValue: beforeValue,
+      afterValue: readBackValue
+    };
+  });
+}
+
+function bridgeAiOpsStateGet_() {
+  const props = PropertiesService.getScriptProperties();
+  const raw = props ? props.getProperty('SNP_AI_OPS_ENCRYPTED_STATE') : '';
+  if (!raw) return { empty: true, state: null };
+  try {
+    return { empty: false, state: JSON.parse(raw) };
+  } catch (e) {
+    return { empty: true, state: null };
+  }
+}
+
+function bridgeAiOpsStatePut_(payload) {
+  return withScriptLock_(function() {
+    const props = PropertiesService.getScriptProperties();
+    const state = payload && payload.state ? payload.state : {};
+    const serialized = JSON.stringify(state);
+    if (serialized.length > 450000) {
+      throw new Error('SNP-VALID-001: AI Operations state payload exceeds ScriptProperties capacity.');
+    }
+    props.setProperty('SNP_AI_OPS_ENCRYPTED_STATE', serialized);
+    return { ok: true, savedBytes: serialized.length };
+  });
 }

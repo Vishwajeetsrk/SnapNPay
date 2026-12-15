@@ -93,7 +93,7 @@ export class AppsScriptBridgeRepository extends MemoryRepository {
     const sig = hmacSignature(canonical, this.sharedSecret);
 
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 35_000);
+    const timer = setTimeout(() => controller.abort(), 45_000);
     try {
       const res = await fetch(this.bridgeUrl, {
         method: 'POST',
@@ -698,5 +698,79 @@ export class AppsScriptBridgeRepository extends MemoryRepository {
       }
       throw err;
     }
+  }
+
+  async aiInspectWorkbook(actorEmail: string): Promise<Record<string, unknown>> {
+    return this.callBridge<Record<string, unknown>>('aiInspectWorkbook', {}, this.getServiceActor(actorEmail));
+  }
+
+  async aiInspectTab(actorEmail: string, sheetName: string, limit = 20): Promise<Record<string, unknown>> {
+    return this.callBridge<Record<string, unknown>>('aiInspectTab', { sheetName, limit }, this.getServiceActor(actorEmail));
+  }
+
+  async aiVerifyDriveFile(
+    actorEmail: string,
+    params: { fileId?: string; url?: string; folderId?: string; query?: string; expectedParentId?: string }
+  ): Promise<Record<string, unknown>> {
+    return this.callBridge<Record<string, unknown>>('aiVerifyDriveFile', params, this.getServiceActor(actorEmail));
+  }
+
+  async aiEnsureEmployeeFolder(actorEmail: string, email: string): Promise<Record<string, unknown>> {
+    this.usersCache = null;
+    this.userCache.clear();
+    return this.callBridge<Record<string, unknown>>('aiEnsureEmployeeFolder', { email }, this.getServiceActor(actorEmail));
+  }
+
+  async aiSearchGmail(
+    actorEmail: string,
+    params: { query?: string; reimbursementId?: string }
+  ): Promise<Record<string, unknown>> {
+    return this.callBridge<Record<string, unknown>>('aiSearchGmail', params, this.getServiceActor(actorEmail));
+  }
+
+  async aiInspectScript(actorEmail: string): Promise<Record<string, unknown>> {
+    return this.callBridge<Record<string, unknown>>('aiInspectScript', {}, this.getServiceActor(actorEmail));
+  }
+
+  async aiListNotes(actorEmail: string, includeResolved = false): Promise<Array<Record<string, unknown>>> {
+    return this.callBridge<Array<Record<string, unknown>>>(
+      'aiListNotes',
+      { includeResolved },
+      this.getServiceActor(actorEmail)
+    );
+  }
+
+  async aiTraceReimbursement(actorEmail: string, id: string): Promise<Record<string, unknown>> {
+    return this.callBridge<Record<string, unknown>>(
+      'aiTraceReimbursement',
+      { reimbursementId: id },
+      this.getServiceActor(actorEmail)
+    );
+  }
+
+  async aiAdminCellPatch(
+    actorEmail: string,
+    params: {
+      reimbursementId?: string;
+      sheetName: string;
+      targetRow: number;
+      columnHeader: string;
+      newValue: string;
+    }
+  ): Promise<Record<string, unknown>> {
+    this.invalidateRecordCaches();
+    return this.callBridge<Record<string, unknown>>('aiAdminCellPatch', params, this.getServiceActor(actorEmail));
+  }
+
+  async aiOpsStateGet(actorEmail: string): Promise<{ empty: boolean; state: Record<string, unknown> | null }> {
+    return this.callBridge<{ empty: boolean; state: Record<string, unknown> | null }>(
+      'aiOpsStateGet',
+      {},
+      this.getServiceActor(actorEmail)
+    );
+  }
+
+  async aiOpsStatePut(actorEmail: string, state: Record<string, unknown>): Promise<{ ok: boolean }> {
+    return this.callBridge<{ ok: boolean }>('aiOpsStatePut', { state }, this.getServiceActor(actorEmail));
   }
 }
