@@ -77,7 +77,7 @@ function StatusLabel({ status }: { status?: ToolOperationalStatus }) {
   if (!status) return null;
   if (status === "COMPLETE") {
     return (
-      <span className="inline-flex items-center gap-1 rounded-full bg-yellow-100 px-2 py-0.5 text-[10.5px] font-bold text-yellow-900">
+      <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-[10.5px] font-bold text-emerald-800">
         <HugeiconsIcon icon={CheckStatusIcon} size={11} />
         Complete
       </span>

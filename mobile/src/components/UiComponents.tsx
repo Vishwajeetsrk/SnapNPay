@@ -72,8 +72,8 @@ export function StatusBadge({ status }: { status: string }) {
       : s === 'FAILED_RETRYABLE' || s === 'RETRYABLE'
         ? 'Retry Needed'
         : s;
-  const bg = isOk ? '#FEF9C3' : isWarn ? '#FEF3C7' : isErr ? '#FEE2E2' : '#F3F4F6';
-  const fg = isOk ? '#854D0E' : isWarn ? '#92400E' : isErr ? '#991B1B' : '#374151';
+  const bg = isOk ? '#DCFCE7' : isWarn ? '#FEF3C7' : isErr ? '#FEE2E2' : '#F3F4F6';
+  const fg = isOk ? '#166534' : isWarn ? '#92400E' : isErr ? '#991B1B' : '#374151';
   const icon = isOk
     ? 'checkmark-circle'
     : isWarn

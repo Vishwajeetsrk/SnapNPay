@@ -732,8 +732,8 @@ export function AdminEntriesScreen() {
               />
             </View>
             {banner && (
-              <View style={{ marginTop: 10, padding: 10, borderRadius: 10, backgroundColor: banner.ok ? '#FEF9C3' : '#FEF2F2', borderWidth: 1, borderColor: banner.ok ? '#FDE047' : '#FCA5A5' }}>
-                <Text style={{ fontWeight: '800', color: banner.ok ? '#854D0E' : '#991B1B', fontSize: 13 }}>{banner.title}</Text>
+              <View style={{ marginTop: 10, padding: 10, borderRadius: 10, backgroundColor: banner.ok ? '#DCFCE7' : '#FEF2F2', borderWidth: 1, borderColor: banner.ok ? '#86EFAC' : '#FCA5A5' }}>
+                <Text style={{ fontWeight: '800', color: banner.ok ? '#166534' : '#991B1B', fontSize: 13 }}>{banner.title}</Text>
                 <Text style={{ color: T.text, fontSize: 12.5, marginTop: 3 }}>{banner.detail}</Text>
                 {(banner.sheetUrl || banner.driveUrl) ? (
                   <View style={{ flexDirection: 'row', gap: 10, marginTop: 8 }}>

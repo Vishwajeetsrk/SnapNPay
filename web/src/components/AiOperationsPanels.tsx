@@ -109,7 +109,7 @@ export function ErrorsPanel({
   if (errors.length === 0) {
     return (
       <div className="card flex flex-col items-center justify-center py-10 text-center">
-        <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-yellow-100 text-yellow-800">
+        <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-emerald-100 text-emerald-700">
           <CheckCircle2 size={24} />
         </div>
         <h4 className="m-0 text-base font-extrabold text-[#142847]">Everything looks healthy.</h4>
@@ -357,7 +357,7 @@ function approvalStatusBadge(status: AiApprovalDto["status"]) {
   }
   if (status === "EXECUTED") {
     return (
-      <span className="inline-flex items-center gap-1 rounded-full bg-yellow-100 px-2.5 py-0.5 text-[11px] font-bold text-yellow-900">
+      <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-bold text-emerald-800">
         <CheckCircle2 size={11} /> Successful
       </span>
     );
@@ -480,14 +480,14 @@ export function RepairsPanel({
                       <strong>Before:</strong> {a.oldValue} <span className="mx-1">→</span>{" "}
                       <strong>After:</strong> {a.newValue}
                     </div>
-                    <div className="mt-0.5 text-xs text-yellow-800 font-semibold">
+                    <div className="mt-0.5 text-xs text-emerald-700 font-semibold">
                       Rollback safe: {a.rollbackMethod || "Available"}
                     </div>
                   </div>
                 </div>
 
                 {a.executionResult ? (
-                  <div className="mt-2 rounded-lg bg-yellow-100 px-3 py-2 text-xs font-semibold text-yellow-900">
+                  <div className="mt-2 rounded-lg bg-emerald-100 px-3 py-2 text-xs font-semibold text-emerald-900">
                     Result: {a.executionResult}
                   </div>
                 ) : null}
@@ -677,7 +677,7 @@ export function ProvidersPanel({
               <span
                 className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
                   p.status === "CONNECTED"
-                    ? "bg-yellow-100 text-yellow-900"
+                    ? "bg-emerald-100 text-emerald-800"
                     : p.status === "FAILED"
                       ? "bg-rose-50 text-rose-700"
                       : "bg-slate-100 text-slate-600"
@@ -961,9 +961,9 @@ export function PermissionsPanel({
           <h4 className="m-0 text-[15px] font-extrabold text-[#142847]">Hard Security Rules</h4>
         </div>
         <div className="space-y-3 text-[13px]">
-          <div className="rounded-xl border border-yellow-300 bg-yellow-50 p-3">
-            <div className="font-bold text-yellow-900">Allowed automatically</div>
-            <ul className="mb-0 mt-1 space-y-1 pl-4 text-yellow-950">
+          <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3">
+            <div className="font-bold text-emerald-900">Allowed automatically</div>
+            <ul className="mb-0 mt-1 space-y-1 pl-4 text-emerald-950">
               <li>Read-only diagnostics</li>
               <li>Formula &amp; link checks</li>
             </ul>
@@ -1324,7 +1324,7 @@ export function MemoryPanel({
               <div key={m.id} className="rounded-xl border border-slate-200 bg-white p-4">
                 <div className="flex items-start justify-between gap-2">
                   <strong className="text-[14.5px] text-[#142847]">{m.title}</strong>
-                  <span className="shrink-0 rounded-full bg-yellow-100 px-2.5 py-0.5 text-[11px] font-bold text-yellow-900">
+                  <span className="shrink-0 rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-bold text-emerald-800">
                     {friendlyCat}
                   </span>
                 </div>
@@ -1333,7 +1333,7 @@ export function MemoryPanel({
                 </p>
                 <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2 text-[11.5px] text-slate-500">
                   <span>{m.sourcePath ? `Source: ${m.sourcePath}` : "SnapNPay verified rule"}</span>
-                  <span className="inline-flex items-center gap-1 font-semibold text-yellow-800">
+                  <span className="inline-flex items-center gap-1 font-semibold text-emerald-700">
                     <Sparkles size={11} /> Verified {m.lastVerifiedAt.slice(0, 10)}
                   </span>
                 </div>

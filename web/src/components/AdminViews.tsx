@@ -347,7 +347,7 @@ export function AdminConsole({
         </div>
         ${isBanner ? `<div style="height:5px;background:${escapeHtml(emailAccent)};"></div>` : ''}
         <div style="padding:18px 20px;">
-          <span style="display:inline-block;padding:4px 10px;border-radius:999px;font-size:11px;font-weight:700;background:${isFail ? '#FEE2E2' : '#FEF9C3'};color:${isFail ? '#991B1B' : '#854D0E'};">${isFail ? 'FAILED_RETRYABLE' : 'SYNCED'}</span>
+          <span style="display:inline-block;padding:4px 10px;border-radius:999px;font-size:11px;font-weight:700;background:${isFail ? '#FEE2E2' : '#DCFCE7'};color:${isFail ? '#991B1B' : '#166534'};">${isFail ? 'FAILED_RETRYABLE' : 'SYNCED'}</span>
           <h3 style="margin:10px 0 12px;font-size:16px;color:#142847;">${isFail ? 'Temporary issue syncing your claim' : 'Your expense was safely recorded in Google Sheet'}</h3>
           <table width="100%" cellspacing="0" cellpadding="6" style="border:1px solid #CDD8E9;border-collapse:collapse;font-size:13px;">
             <tr><td style="border-bottom:1px solid #CDD8E9;color:#575757;">Claim ID</td><td style="border-bottom:1px solid #CDD8E9;font-weight:700;">RNP-20261210-PREVIEW</td></tr>

@@ -27,7 +27,7 @@ export const DEFAULT_MOBILE_THEME: AppTheme = {
   muted: '#575757',
   danger: '#DC2626',
   warning: '#D97706',
-  success: '#CA8A04',
+  success: '#16A34A',
 };
 
 function isBrightBrandColor(hex?: string): boolean {
@@ -49,5 +49,5 @@ export function applyMobileBranding(primaryColor?: string, secondaryColor?: stri
   DEFAULT_MOBILE_THEME.accentOrange = brightPrimary && primaryColor ? primaryColor : '#FDBF08';
   DEFAULT_MOBILE_THEME.border = '#CDD8E9';
   DEFAULT_MOBILE_THEME.warmSurface = '#F4F7FA';
-  DEFAULT_MOBILE_THEME.success = '#CA8A04';
+  DEFAULT_MOBILE_THEME.success = '#16A34A';
 }

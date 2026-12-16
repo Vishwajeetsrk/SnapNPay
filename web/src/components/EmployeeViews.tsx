@@ -1434,8 +1434,8 @@ export function NewExpenseView({
       ) : null}
 
       {outcome?.kind === 'ONLINE_SUCCESS' ? (
-        <div className="card" style={{ marginTop: 14, borderColor: '#FDE047', background: '#FEF9C3' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10, fontWeight: 800, color: '#854D0E', fontSize: 16 }}>
+        <div className="card" style={{ marginTop: 14, borderColor: '#86EFAC', background: '#DCFCE7' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, fontWeight: 800, color: '#166534', fontSize: 16 }}>
             <CheckCircle2 size={20} /> Expense Submitted
           </div>
           <p style={{ margin: '6px 0', fontSize: 13.5 }}>Your expense has been submitted successfully.</p>

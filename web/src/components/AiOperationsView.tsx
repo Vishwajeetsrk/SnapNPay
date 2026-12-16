@@ -1,5 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
+  AssistantRuntimeProvider,
+  MessagePrimitive,
+  ThreadPrimitive,
+  useExternalStoreRuntime,
+  type ThreadMessageLike,
+} from "@assistant-ui/react";
+import { MarkdownTextPrimitive } from "@assistant-ui/react-markdown";
+import remarkGfm from "remark-gfm";
+import {
   Activity,
   AlertTriangle,
   BarChart3,
@@ -130,6 +139,14 @@ function classifyStepCategory(label: string): { category: string; integration: s
   return { category: "backend", integration: "SnapNPay Server" };
 }
 
+const AssistantSummaryMarkdown = () => (
+  <MarkdownTextPrimitive
+    remarkPlugins={[remarkGfm]}
+    smooth={false}
+    className="text-[14px] font-semibold leading-relaxed text-[#142847] [&_p]:m-0 [&_ul]:my-1 [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:my-1 [&_ol]:list-decimal [&_ol]:pl-5 [&_code]:rounded [&_code]:bg-slate-200/70 [&_code]:px-1 [&_code]:py-0.5 [&_code]:text-[12.5px]"
+  />
+);
+
 function mapStepsToToolCalls(steps: AiQueryResultDto["steps"]): ToolCallEntry[] {
   return (steps || []).map((s, idx) => {
     const { category, integration } = classifyStepCategory(`${s.label} ${s.detail || ""}`);
@@ -190,7 +207,7 @@ function AssistantMessageCard({
           className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
             /HIGH|CRITICAL/i.test(res.risk)
               ? "bg-amber-100 text-amber-900"
-              : "bg-yellow-100 text-yellow-900"
+              : "bg-emerald-100 text-emerald-800"
           }`}
         >
           <CheckCircle2 size={11} />
@@ -198,11 +215,15 @@ function AssistantMessageCard({
         </span>
       </div>
 
-      {/* 1. Summary */}
+      {/* 1. Summary (rendered with @assistant-ui/react-markdown GFM) */}
       <div className="rounded-xl border border-slate-200/80 bg-[#F8FAFC] p-3.5">
         <div className="text-[11px] font-bold uppercase tracking-wide text-slate-500">Summary</div>
-        <div className="mt-1 whitespace-pre-wrap text-[14px] font-semibold leading-relaxed text-[#142847]">
-          {toFriendlyText(res.simpleExplanation || res.summary)}
+        <div className="mt-1">
+          <MessagePrimitive.Parts
+            components={{
+              Text: AssistantSummaryMarkdown,
+            }}
+          />
         </div>
       </div>
 
@@ -614,6 +635,55 @@ export function AiOperationsView() {
     return null;
   }, [conversation]);
 
+  const turnById = useMemo(() => {
+    const map = new Map<string, ChatTurn>();
+    for (const t of conversation) map.set(t.id, t);
+    return map;
+  }, [conversation]);
+
+  const convertChatTurn = useMemo(
+    () =>
+      (turn: ChatTurn): ThreadMessageLike => ({
+        id: turn.id,
+        role: turn.role === "user" ? "user" : "assistant",
+        content: [
+          {
+            type: "text",
+            text:
+              turn.role === "user"
+                ? turn.text || ""
+                : turn.role === "error"
+                  ? turn.text || ""
+                  : toFriendlyText(turn.result?.simpleExplanation || turn.result?.summary || ""),
+          },
+        ],
+        status:
+          turn.role === "error"
+            ? { type: "incomplete", reason: "error", error: turn.text || "Error" }
+            : turn.role === "assistant"
+              ? { type: "complete", reason: "stop" }
+              : undefined,
+      }),
+    [],
+  );
+
+  const auiRuntime = useExternalStoreRuntime<ChatTurn>({
+    messages: conversation,
+    isRunning: Boolean(runningId),
+    convertMessage: convertChatTurn,
+    onNew: async (msg) => {
+      const textPrompt = msg.content
+        .filter((p): p is { type: "text"; text: string } => p.type === "text")
+        .map((p) => p.text)
+        .join("\n")
+        .trim();
+      if (textPrompt) {
+        await handleRunQuery(textPrompt);
+      }
+    },
+    onCancel: handleStopAgent,
+  });
+
   const pendingApprovals = (overview?.approvals || []).filter((a) => a.status === "PENDING");
   const openErrorsCount = overview?.errorCenter.openCount ?? 0;
 
@@ -697,9 +767,9 @@ export function AiOperationsView() {
         </div>
 
         {notice ? (
-          <div className="mt-3 flex items-center justify-between gap-2 rounded-xl border border-yellow-300 bg-yellow-50 px-3 py-2 text-xs font-semibold text-yellow-900">
-            <span className="flex items-center gap-2"><CheckCircle2 size={14} /> {notice}</span>
-            <button type="button" className="border-0 bg-transparent text-xs font-bold text-yellow-900 cursor-pointer" onClick={() => setNotice("")}>Dismiss</button>
+          <div className="mt-3 flex items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-900">
+            <span className="flex items-center gap-2"><CheckCircle2 size={14} className="text-emerald-600" /> {notice}</span>
+            <button type="button" className="border-0 bg-transparent text-xs font-bold text-emerald-800 cursor-pointer" onClick={() => setNotice("")}>Dismiss</button>
           </div>
         ) : null}
         {err && overview ? (
@@ -737,75 +807,87 @@ export function AiOperationsView() {
       {subTab === "AGENT" ? (
         <div className={`grid grid-cols-1 gap-4 ${contextOpen ? "lg:grid-cols-12" : ""}`}>
           <div className={`${contextOpen ? "lg:col-span-8" : "col-span-full"} flex flex-col gap-3`}>
-            {/* Conversation Canvas */}
-            <div className="card mb-0 flex min-h-[340px] flex-col justify-between gap-4 bg-[#FAFCFF]">
-              {conversation.length === 0 && !runningId ? (
-                <div className="my-auto flex flex-col items-center px-2 py-6 text-center">
-                  <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-[#142847] text-white shadow-sm">
-                    <Sparkles size={22} />
-                  </div>
-                  <h2 className="m-0 text-xl font-extrabold text-[#142847] sm:text-2xl">How can I help?</h2>
-                  <p className="mt-1.5 max-w-lg text-sm text-slate-500">
-                    Ask about expenses, Sheets, Drive, users, errors, code or system health.
-                  </p>
+            {/* Conversation Canvas powered by @assistant-ui/react ExternalStoreRuntime */}
+            <AssistantRuntimeProvider runtime={auiRuntime}>
+              <ThreadPrimitive.Root className="card mb-0 flex min-h-[380px] flex-col justify-between gap-4 bg-[#FAFCFF]">
+                <ThreadPrimitive.Viewport
+                  autoScroll
+                  className="relative flex max-h-[600px] flex-1 flex-col gap-4 overflow-y-auto pr-1"
+                >
+                  <ThreadPrimitive.Empty>
+                    {!runningId ? (
+                      <div className="my-auto flex flex-col items-center px-2 py-6 text-center">
+                        <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-[#142847] text-white shadow-sm">
+                          <Sparkles size={22} />
+                        </div>
+                        <h2 className="m-0 text-xl font-extrabold text-[#142847] sm:text-2xl">How can I help?</h2>
+                        <p className="mt-1.5 max-w-lg text-sm text-slate-500">
+                          Ask about expenses, Sheets, Drive, users, errors, code or system health.
+                        </p>
 
-                  {/* Beginner-friendly Quick Actions that insert into composer */}
-                  <div className="mt-5 grid w-full max-w-2xl grid-cols-1 gap-2 sm:grid-cols-2">
-                    {QUICK_SHORTCUTS.map((qs) => (
-                      <button
-                        key={qs.label}
-                        type="button"
-                        onClick={() => {
-                          if (qs.mode) setMode(qs.mode);
-                          setDraftInsert({ text: qs.prompt, seq: Date.now() });
-                        }}
-                        className="flex min-h-[44px] cursor-pointer items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-left text-[13px] font-semibold text-[#142847] transition-colors hover:border-[#142847]/40 hover:bg-slate-50"
-                      >
-                        <span className="line-clamp-2">{qs.label}</span>
-                        <span className="shrink-0 text-[11px] font-bold text-slate-400">Insert</span>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              ) : (
-                <div className="space-y-4">
-                  {conversation.map((turn) => {
-                    if (turn.role === "user") {
-                      return (
-                        <div key={turn.id} className="flex justify-end">
-                          <div className="max-w-[85%] rounded-2xl rounded-br-sm bg-[#142847] px-4 py-2.5 text-sm font-medium text-white shadow-xs">
-                            <div className="mb-1 flex items-center gap-2 text-[10.5px] font-bold uppercase tracking-wide text-slate-300">
-                              <span>{turn.mode || "DIAGNOSE"}</span>
-                              <span>•</span>
-                              <span>{turn.timestamp}</span>
+                        {/* Beginner-friendly Quick Actions that insert into composer */}
+                        <div className="mt-5 grid w-full max-w-2xl grid-cols-1 gap-2 sm:grid-cols-2">
+                          {QUICK_SHORTCUTS.map((qs) => (
+                            <button
+                              key={qs.label}
+                              type="button"
+                              onClick={() => {
+                                if (qs.mode) setMode(qs.mode);
+                                setDraftInsert({ text: qs.prompt, seq: Date.now() });
+                              }}
+                              className="flex min-h-[44px] cursor-pointer items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-left text-[13px] font-semibold text-[#142847] transition-colors hover:border-[#142847]/40 hover:bg-slate-50"
+                            >
+                              <span className="line-clamp-2">{qs.label}</span>
+                              <span className="shrink-0 text-[11px] font-bold text-slate-400">Insert</span>
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    ) : null}
+                  </ThreadPrimitive.Empty>
+
+                  <ThreadPrimitive.Messages>
+                    {({ message }) => {
+                      const turn = turnById.get(message.id);
+                      if (!turn) return null;
+                      if (turn.role === "user") {
+                        return (
+                          <MessagePrimitive.Root className="flex justify-end">
+                            <div className="max-w-[85%] rounded-2xl rounded-br-sm bg-[#142847] px-4 py-2.5 text-sm font-medium text-white shadow-xs">
+                              <div className="mb-1 flex items-center gap-2 text-[10.5px] font-bold uppercase tracking-wide text-slate-300">
+                                <span>{turn.mode || "DIAGNOSE"}</span>
+                                <span>•</span>
+                                <span>{turn.timestamp}</span>
+                              </div>
+                              <div className="whitespace-pre-wrap">{turn.text}</div>
                             </div>
-                            <div className="whitespace-pre-wrap">{turn.text}</div>
-                          </div>
-                        </div>
-                      );
-                    }
-                    if (turn.role === "error") {
+                          </MessagePrimitive.Root>
+                        );
+                      }
+                      if (turn.role === "error") {
+                        return (
+                          <MessagePrimitive.Root className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-900">
+                            <div className="font-bold">The AI check could not complete cleanly.</div>
+                            <details className="mt-1">
+                              <summary className="cursor-pointer font-semibold text-rose-700">Technical details</summary>
+                              <div className="mt-1 whitespace-pre-wrap text-rose-800">{turn.text}</div>
+                            </details>
+                          </MessagePrimitive.Root>
+                        );
+                      }
                       return (
-                        <div key={turn.id} className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-900">
-                          <div className="font-bold">The AI check could not complete cleanly.</div>
-                          <details className="mt-1">
-                            <summary className="cursor-pointer font-semibold text-rose-700">Technical details</summary>
-                            <div className="mt-1 whitespace-pre-wrap text-rose-800">{turn.text}</div>
-                          </details>
-                        </div>
+                        <MessagePrimitive.Root>
+                          <AssistantMessageCard
+                            turn={turn}
+                            busyKey={busyKey}
+                            onFollowUp={(p, m) => void handleRunQuery(p, m)}
+                            onDecideApproval={handleApprovalDecision}
+                            onCopySuccess={(msg) => setNotice(msg)}
+                          />
+                        </MessagePrimitive.Root>
                       );
-                    }
-                    return (
-                      <AssistantMessageCard
-                        key={turn.id}
-                        turn={turn}
-                        busyKey={busyKey}
-                        onFollowUp={(p, m) => void handleRunQuery(p, m)}
-                        onDecideApproval={handleApprovalDecision}
-                        onCopySuccess={(msg) => setNotice(msg)}
-                      />
-                    );
-                  })}
+                    }}
+                  </ThreadPrimitive.Messages>
 
                   {runningId ? (
                     <div className="rounded-2xl border border-slate-200 bg-white p-4">
@@ -828,9 +910,15 @@ export function AiOperationsView() {
                     </div>
                   ) : null}
 
+                  <ThreadPrimitive.ScrollToBottom
+                    aria-label="Scroll to latest message"
+                    className="sticky bottom-2 ml-auto flex h-9 w-9 cursor-pointer items-center justify-center rounded-full border border-slate-200 bg-white/95 text-[#142847] shadow-md backdrop-blur-sm hover:bg-slate-50 disabled:hidden"
+                  >
+                    <ChevronDown size={16} />
+                  </ThreadPrimitive.ScrollToBottom>
+
                   <div ref={chatBottomRef} />
-                </div>
-              )}
+                </ThreadPrimitive.Viewport>
 
               {/* Bottom AI Composer Section */}
               <div className="space-y-2 border-t border-slate-200/70 pt-3">
@@ -913,7 +1001,8 @@ export function AiOperationsView() {
                   }}
                 />
               </div>
-            </div>
+              </ThreadPrimitive.Root>
+            </AssistantRuntimeProvider>
           </div>
 
           {/* Right Panel: Collapsible Live Operation Sidebar (Desktop) */}
@@ -928,7 +1017,7 @@ export function AiOperationsView() {
                         ? "bg-sky-50 text-sky-700"
                         : pendingApprovals.length > 0
                           ? "bg-amber-100 text-amber-900"
-                          : "bg-yellow-100 text-yellow-900"
+                          : "bg-emerald-100 text-emerald-800"
                     }`}
                   >
                     {runningId

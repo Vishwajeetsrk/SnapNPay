@@ -51,7 +51,7 @@ export function getToolCategoryIcon(
 
   if (cat.includes("sheet") || cat.includes("excel") || cat.includes("workbook") || cat.includes("registry")) {
     return (
-      <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-yellow-300 bg-yellow-50 text-yellow-800">
+      <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-emerald-200 bg-emerald-50 text-emerald-700">
         <HugeiconsIcon icon={SpreadsheetIcon} size={size} />
       </div>
     );

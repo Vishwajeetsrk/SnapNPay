@@ -306,9 +306,9 @@ export function LoginView({ onSuccess }: { onSuccess: () => void }) {
               marginTop: 14,
               padding: 12,
               borderRadius: 11,
-              background: '#FEF9C3',
-              border: '1px solid #FDE047',
-              color: '#854D0E',
+              background: '#DCFCE7',
+              border: '1px solid #86EFAC',
+              color: '#166534',
               fontSize: 13,
               fontWeight: 600,
             }}

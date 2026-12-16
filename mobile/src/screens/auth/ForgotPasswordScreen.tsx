@@ -86,10 +86,10 @@ const styles = StyleSheet.create({
   okBox: {
     marginTop: 12,
     padding: 12,
-    backgroundColor: '#FEF9C3',
+    backgroundColor: '#DCFCE7',
     borderRadius: 10,
     borderWidth: 1,
-    borderColor: '#FDE047',
+    borderColor: '#86EFAC',
   },
-  okText: { fontSize: 13, color: '#854D0E', fontWeight: '600' },
+  okText: { fontSize: 13, color: '#166534', fontWeight: '600' },
 });
