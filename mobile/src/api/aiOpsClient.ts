@@ -2,7 +2,7 @@ import { getPublicApiUrl } from '../config/environment';
 import { getSessionToken } from '../services/secureSession';
 
 export type MobileAiProviderId = 'CLAUDE' | 'GEMINI' | 'OPENAI' | 'OPENROUTER';
-export type MobileAiMode = 'EXPLAIN' | 'DIAGNOSE' | 'FIX' | 'REVIEW' | 'VERIFY' | 'AUDIT';
+export type MobileAiMode = 'EXPLAIN' | 'DIAGNOSE' | 'FIX' | 'REVIEW' | 'VERIFY' | 'AUDIT' | 'OPTIMIZE' | 'DOCUMENT' | 'DEPLOY';
 
 export interface MobileAiModelOption {
   id: string;
@@ -73,6 +73,8 @@ export const mobileAiOpsApi = {
       modelCatalog?: Record<MobileAiProviderId, MobileAiModelOption[]>;
       permissions: Record<string, boolean | string[]>;
       budget: { maxDailyUsd: number; maxMonthlyUsd: number; preferredProvider: MobileAiProviderId; autoFallback: boolean };
+      usage?: Array<{ date: string; month: string; provider: MobileAiProviderId; model: string; requests: number; estimatedUsd: number }>;
+      memory?: Array<{ id: string; category: string; title: string; summary: string; sourcePath?: string; lastVerifiedAt: string }>;
       approvals: Array<{
         approvalId: string;
         title: string;
@@ -111,9 +113,11 @@ export const mobileAiOpsApi = {
         nextStep: string;
         providerUsed: string;
         modelUsed: string;
+        technicalExplanation?: string;
+        readyPrompt?: { targetTool: string; title: string; promptText: string } | null;
         links?: MobileAiLink[];
         previewTable?: MobileAiPreviewTable;
-        steps: Array<{ label: string; status: string }>;
+        steps: Array<{ label: string; status: string; detail?: string }>;
         proposedApprovals: Array<{
           approvalId: string;
           title: string;

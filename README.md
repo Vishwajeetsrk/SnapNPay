@@ -146,6 +146,21 @@ npm --prefix mobile run ios
 
 ---
 
+## Frontend AI Operations UI & Responsive Architecture
+
+This UI/UX layer uses existing backend and Apps Script endpoints with **zero backend or schema changes**:
+
+- **Component Directory & Path Alias (`/components/ui` -> `web/src/components/ui`):** `web/tsconfig.json` and `web/vite.config.ts` map `@/*` to `web/src/*` alongside Tailwind CSS v4 (`@tailwindcss/vite`) and `lucide-react` icons without altering the rest of the repository layout.
+- **Web AI Components:**
+  - [`web/src/components/ui/ai-agent-input.tsx`](./web/src/components/ui/ai-agent-input.tsx) & [`PromptInput.module.css`](./web/src/components/ui/ai-agent-input-utils/PromptInput.module.css) — Frosted-glass conversational composer with `/` quick skill pills, text/CSV/JSON attachment support, model switcher (`Claude`, `Gemini`, `OpenAI`, `OpenRouter` SVG icons), keyboard shortcuts, and explicit unavailable state for prompt enhancement until a dedicated backend enhance route is added.
+  - [`web/src/components/ui/tool-calls-section.tsx`](./web/src/components/ui/tool-calls-section.tsx) & [`tool-calls-section-utils/`](./web/src/components/ui/tool-calls-section-utils/tool-icons.tsx) — Collapsible `"Used N checks"` timeline showing Google Sheets, Google Drive, Apps Script, Gmail, OCR, and server checks with secret redaction and clear status pills (`Complete`, `Warning`, `Failed`, `Waiting`, `Requires approval`).
+  - [`web/src/components/AiOperationsView.tsx`](./web/src/components/AiOperationsView.tsx) & [`AiOperationsPanels.tsx`](./web/src/components/AiOperationsPanels.tsx) — ChatGPT/Claude-inspired desktop two-column AI workspace (collapsible **Live Operation** panel) paired with non-technical cards for **Errors**, **Repairs**, **Providers**, **Permissions** (grouped accordions + Hard Security Rules), **Usage** (provider bar chart), **Activity & System Check** timeline, and **SnapNPay Knowledge** (**Memory**).
+- **Responsive & Mobile-First Behavior:**
+  - Web tables in **Admin Control Center** ([`AdminViews.tsx`](./web/src/components/AdminViews.tsx)) and **AI Errors** switch to single-column touch-friendly cards below `768px` (`44px` minimum touch targets, zero horizontal overflow).
+  - Android & iOS [`AiOperationsScreen.tsx`](./mobile/src/screens/admin/AiOperationsScreen.tsx) & [`AiOperationsMobilePanels.tsx`](./mobile/src/screens/admin/AiOperationsMobilePanels.tsx) use `KeyboardAvoidingView` + safe-area insets, a pinned keyboard-aware composer, native bottom sheets (Mode, Provider/Model, Quick Skills, and `More` menu covering `Providers`, `Permissions`, `Usage`, `SnapNPay Knowledge`, and `System Check`), and a 5-item primary bar (`Agent`, `Errors`, `Repairs`, `Activity`, `More`).
+
+---
+
 ## Release Builds & Deployment
 
 ### Build Standalone Release Android APK (Zero Metro Dependency)
@@ -241,5 +256,5 @@ Detailed improvement, upgrade, and PRD requirements are maintained in [`docs/PRO
 <div align="center">
   <img src="./assets/brand/guardians-logo.png" alt="Guardians of Dreams" width="42"><br>
   <strong>Guardians of Dreams</strong> • <a href="https://godreams.org/">godreams.org</a><br>
-  <sub>Built with <a href="./LICENSE">MIT License</a> • Brand palette: <code>#347A3D</code> / <code>#245F30</code> / <code>#174422</code> / <code>#FFFCF8</code></sub>
+  <sub>Built with <a href="./LICENSE">MIT License</a> • Brand palette: <code>#142847</code> / <code>#FDBF08</code> / <code>#FEF9C3</code> / <code>#FFFCF8</code></sub>
 </div>

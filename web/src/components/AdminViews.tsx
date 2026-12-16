@@ -333,8 +333,11 @@ export function AdminConsole({
     const isFail = previewKind === 'FAILED';
     const compactFont = emailLayout === 'COMPACT_EXEC' ? '12.5px' : '13.5px';
 
-    return `<!doctype html><html><body style="margin:0;padding:16px;background:${escapeHtml(emailCanvas)};font-family:Arial,sans-serif;font-size:${compactFont};color:#17231A;">
-      <div style="max-width:560px;margin:0 auto;background:#fff;border:1px solid #DDE8DC;border-radius:${emailLayout === 'COMPACT_EXEC' ? '8px' : '14px'};overflow:hidden;">
+    const isYellowBtn = /fdbf08|eab308|facc15|fef9c3|fde047/i.test(emailButtonColor);
+    const btnTextColor = isYellowBtn ? '#142847' : '#ffffff';
+
+    return `<!doctype html><html><body style="margin:0;padding:16px;background:${escapeHtml(emailCanvas)};font-family:Arial,sans-serif;font-size:${compactFont};color:#142847;">
+      <div style="max-width:560px;margin:0 auto;background:#fff;border:1px solid #CDD8E9;border-radius:${emailLayout === 'COMPACT_EXEC' ? '8px' : '14px'};overflow:hidden;">
         <div style="background:${escapeHtml(emailHeaderColor)};color:#fff;padding:18px 20px;${isBanner ? 'text-align:center;' : 'display:flex;align-items:center;gap:12px;'}">
           ${logoTag ? `<div style="${isBanner ? 'margin:0 auto 8px;display:inline-block;' : ''}">${logoTag}</div>` : ''}
           <div>
@@ -344,21 +347,21 @@ export function AdminConsole({
         </div>
         ${isBanner ? `<div style="height:5px;background:${escapeHtml(emailAccent)};"></div>` : ''}
         <div style="padding:18px 20px;">
-          <span style="display:inline-block;padding:4px 10px;border-radius:999px;font-size:11px;font-weight:700;background:${isFail ? '#FEE2E2' : '#DCFCE7'};color:${isFail ? '#991B1B' : '#166534'};">${isFail ? 'FAILED_RETRYABLE' : 'SYNCED'}</span>
-          <h3 style="margin:10px 0 12px;font-size:16px;color:#174422;">${isFail ? 'Temporary issue syncing your claim' : 'Your expense was safely recorded in Google Sheet'}</h3>
-          <table width="100%" cellspacing="0" cellpadding="6" style="border:1px solid #DDE8DC;border-collapse:collapse;font-size:13px;">
-            <tr><td style="border-bottom:1px solid #DDE8DC;color:#5B6D5E;">Claim ID</td><td style="border-bottom:1px solid #DDE8DC;font-weight:700;">RNP-20261210-PREVIEW</td></tr>
-            <tr><td style="border-bottom:1px solid #DDE8DC;color:#5B6D5E;">Amount</td><td style="border-bottom:1px solid #DDE8DC;font-weight:700;">${escapeHtml(currencySymbol)}450.00</td></tr>
-            <tr><td style="color:#5B6D5E;">Sheet &amp; Drive</td><td style="font-weight:700;">Vishwajeet (Row 5) • Receipt + Comment Photo Linked</td></tr>
+          <span style="display:inline-block;padding:4px 10px;border-radius:999px;font-size:11px;font-weight:700;background:${isFail ? '#FEE2E2' : '#FEF9C3'};color:${isFail ? '#991B1B' : '#854D0E'};">${isFail ? 'FAILED_RETRYABLE' : 'SYNCED'}</span>
+          <h3 style="margin:10px 0 12px;font-size:16px;color:#142847;">${isFail ? 'Temporary issue syncing your claim' : 'Your expense was safely recorded in Google Sheet'}</h3>
+          <table width="100%" cellspacing="0" cellpadding="6" style="border:1px solid #CDD8E9;border-collapse:collapse;font-size:13px;">
+            <tr><td style="border-bottom:1px solid #CDD8E9;color:#575757;">Claim ID</td><td style="border-bottom:1px solid #CDD8E9;font-weight:700;">RNP-20261210-PREVIEW</td></tr>
+            <tr><td style="border-bottom:1px solid #CDD8E9;color:#575757;">Amount</td><td style="border-bottom:1px solid #CDD8E9;font-weight:700;">${escapeHtml(currencySymbol)}450.00</td></tr>
+            <tr><td style="color:#575757;">Sheet &amp; Drive</td><td style="font-weight:700;">Vishwajeet (Row 5) • Receipt + Comment Photo Linked</td></tr>
           </table>
           ${isFail ? `<div style="margin-top:12px;padding:10px 12px;background:#FFFCF8;border-left:4px solid ${escapeHtml(emailAccent)};font-size:12.5px;"><strong>How to Fix:</strong> Both Employee &amp; Admin receive this alert automatically. Tap Retry Sync from SnapNPay — no duplicate row is created.</div>` : ''}
           ${emailShowQuickLinks ? `<div style="margin-top:14px;display:flex;gap:8px;flex-wrap:wrap;">
-            <a href="#" style="display:inline-block;background:${escapeHtml(emailButtonColor)};color:#fff;text-decoration:none;padding:9px 14px;border-radius:8px;font-weight:700;font-size:12.5px;">Open SnapNPay Portal</a>
-            <a href="#" style="display:inline-block;background:#fff;color:${escapeHtml(emailHeaderColor)};border:1px solid #DDE8DC;text-decoration:none;padding:8px 12px;border-radius:8px;font-weight:700;font-size:12.5px;">Open Google Sheet</a>
-            <a href="#" style="display:inline-block;background:#fff;color:${escapeHtml(emailHeaderColor)};border:1px solid #DDE8DC;text-decoration:none;padding:8px 12px;border-radius:8px;font-weight:700;font-size:12.5px;">View Comment Photo</a>
+            <a href="#" style="display:inline-block;background:${escapeHtml(emailButtonColor)};color:${btnTextColor};text-decoration:none;padding:9px 14px;border-radius:8px;font-weight:700;font-size:12.5px;">Open SnapNPay Portal</a>
+            <a href="#" style="display:inline-block;background:#fff;color:${escapeHtml(emailHeaderColor)};border:1px solid #CDD8E9;text-decoration:none;padding:8px 12px;border-radius:8px;font-weight:700;font-size:12.5px;">Open Google Sheet</a>
+            <a href="#" style="display:inline-block;background:#fff;color:${escapeHtml(emailHeaderColor)};border:1px solid #CDD8E9;text-decoration:none;padding:8px 12px;border-radius:8px;font-weight:700;font-size:12.5px;">View Comment Photo</a>
           </div>` : ''}
         </div>
-        <div style="padding:12px 20px;background:#F8FAF8;border-top:1px solid #DDE8DC;font-size:11.5px;color:#5B6D5E;">${safeFoot}</div>
+        <div style="padding:12px 20px;background:#FFFCF8;border-top:1px solid #CDD8E9;font-size:11.5px;color:#575757;">${safeFoot}</div>
       </div>
     </body></html>`;
   }, [orgName, appName, emailFooter, emailLogoUrl, logoUrl, emailShowLogo, emailShowQuickLinks, emailLayout, previewKind, emailHeaderColor, emailButtonColor, emailAccent, emailCanvas, currencySymbol]);
@@ -439,24 +442,24 @@ export function AdminConsole({
       <div className="card">
         <div className="toolbar-row" style={{ marginBottom: 12 }}>
           <div>
-            <h2 className="font-display">Admin Center</h2>
+            <h2 className="font-display text-lg font-extrabold text-[#142847] sm:text-xl">Admin Control Center</h2>
             <div style={{ fontSize: 13, color: 'var(--muted)' }}>
-              Full control over users, Sheet tabs, Drive folders, expense rules, emails, and workbook health.
+              Manage AI Operations, users, Sheet tabs, Drive folders, expense rules, emails &amp; health checks.
             </div>
           </div>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
             {branding.spreadsheetUrl ? (
-              <a className="btn btn-secondary" href={branding.spreadsheetUrl} target="_blank" rel="noreferrer">
-                <Sheet size={15} /> Open Google Sheet
+              <a className="btn btn-secondary min-h-[44px]" href={branding.spreadsheetUrl} target="_blank" rel="noreferrer">
+                <Sheet size={15} /> Sheet
               </a>
             ) : null}
             {branding.rootDriveFolderUrl ? (
-              <a className="btn btn-secondary" href={branding.rootDriveFolderUrl} target="_blank" rel="noreferrer">
-                <FolderOpen size={15} /> Open Drive Root
+              <a className="btn btn-secondary min-h-[44px]" href={branding.rootDriveFolderUrl} target="_blank" rel="noreferrer">
+                <FolderOpen size={15} /> Drive
               </a>
             ) : null}
-            <button className="btn btn-secondary" onClick={() => void refreshTab(subTab)}>
-              <RefreshCw size={15} /> {tabLoading ? 'Refreshing…' : 'Reload'}
+            <button className="btn btn-secondary min-h-[44px]" onClick={() => void refreshTab(subTab)}>
+              <RefreshCw size={15} className={tabLoading ? 'snp-spin' : ''} /> {tabLoading ? 'Refreshing…' : 'Reload'}
             </button>
           </div>
         </div>
@@ -534,73 +537,127 @@ export function AdminConsole({
             </button>
           </div>
 
-          <div className="card table-scroll">
+          <div className="card">
             <h3 className="card-title">Organization Users ({users.length})</h3>
-            <table className="data-table">
-              <thead>
-                <tr><th>Name</th><th>Role</th><th>Links</th><th>Status</th><th>Action</th></tr>
-              </thead>
-              <tbody>
-                {users.map((u) => (
-                  <tr key={u.userId}>
-                    <td>
-                      <strong>{u.name}</strong>
-                      <div style={{ fontSize: 12, color: 'var(--muted)' }}>{u.email}</div>
-                      {u.sheetName ? <div style={{ fontSize: 11.5, color: 'var(--secondary)' }}>Tab: {u.sheetName}</div> : null}
-                    </td>
-                    <td>{u.role}</td>
-                    <td>
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                        {u.sheetUrl ? (
-                          <a href={u.sheetUrl} target="_blank" rel="noreferrer" style={{ fontSize: 12, fontWeight: 700 }}>
-                            Sheet Tab ↗
-                          </a>
-                        ) : <span style={{ fontSize: 12, color: 'var(--muted)' }}>No Sheet</span>}
-                        {u.driveFolderUrl ? (
-                          <a href={u.driveFolderUrl} target="_blank" rel="noreferrer" style={{ fontSize: 12, fontWeight: 700 }}>
-                            Drive Folder ↗
-                          </a>
-                        ) : <span style={{ fontSize: 12, color: 'var(--muted)' }}>No Drive</span>}
-                      </div>
-                    </td>
-                    <td><span className={`badge ${u.active ? 'badge-ok' : 'badge-err'}`}>{u.active ? 'ACTIVE' : 'DISABLED'}</span></td>
-                    <td style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                      <button
-                        className="btn btn-secondary"
-                        style={{ minHeight: 34, padding: '4px 10px' }}
-                        onClick={() => {
-                          setUEmail(u.email);
-                          setUName(u.name);
-                          setURole(u.role);
-                          setUSheet(u.sheetName || '');
-                          setUFolder(u.driveFolderId || '');
-                          setUProject(u.defaultProject || '');
-                          setUActive(Boolean(u.active));
-                        }}
-                      >
-                        Edit
-                      </button>
-                      <button
-                        className="btn btn-secondary"
-                        style={{ minHeight: 34, padding: '4px 10px' }}
-                        disabled={!u.active}
-                        onClick={async () => {
-                          try {
-                            const res = await webApi.adminSendPasswordReset(u.email);
-                            if (res.clientTriggerRequired) await sendWebPasswordReset(u.email);
-                            setMsg(`Password reset email sent to ${u.email}.`);
-                          } catch (e) {
-                            setErr(e instanceof Error ? e.message : 'Unable to send reset.');
-                          }
-                        }}
-                      >
-                        Reset Password
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            <div className="table-scroll hidden md:block">
+              <table className="data-table">
+                <thead>
+                  <tr><th>Name</th><th>Role</th><th>Links</th><th>Status</th><th>Action</th></tr>
+                </thead>
+                <tbody>
+                  {users.map((u) => (
+                    <tr key={u.userId}>
+                      <td>
+                        <strong>{u.name}</strong>
+                        <div style={{ fontSize: 12, color: 'var(--muted)' }}>{u.email}</div>
+                        {u.sheetName ? <div style={{ fontSize: 11.5, color: 'var(--secondary)' }}>Tab: {u.sheetName}</div> : null}
+                      </td>
+                      <td>{u.role}</td>
+                      <td>
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                          {u.sheetUrl ? (
+                            <a href={u.sheetUrl} target="_blank" rel="noreferrer" style={{ fontSize: 12, fontWeight: 700 }}>
+                              Sheet Tab ↗
+                            </a>
+                          ) : <span style={{ fontSize: 12, color: 'var(--muted)' }}>No Sheet</span>}
+                          {u.driveFolderUrl ? (
+                            <a href={u.driveFolderUrl} target="_blank" rel="noreferrer" style={{ fontSize: 12, fontWeight: 700 }}>
+                              Drive Folder ↗
+                            </a>
+                          ) : <span style={{ fontSize: 12, color: 'var(--muted)' }}>No Drive</span>}
+                        </div>
+                      </td>
+                      <td><span className={`badge ${u.active ? 'badge-ok' : 'badge-err'}`}>{u.active ? 'ACTIVE' : 'DISABLED'}</span></td>
+                      <td style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                        <button
+                          className="btn btn-secondary"
+                          style={{ minHeight: 38, padding: '4px 10px' }}
+                          onClick={() => {
+                            setUEmail(u.email);
+                            setUName(u.name);
+                            setURole(u.role);
+                            setUSheet(u.sheetName || '');
+                            setUFolder(u.driveFolderId || '');
+                            setUProject(u.defaultProject || '');
+                            setUActive(Boolean(u.active));
+                          }}
+                        >
+                          Edit
+                        </button>
+                        <button
+                          className="btn btn-secondary"
+                          style={{ minHeight: 38, padding: '4px 10px' }}
+                          disabled={!u.active}
+                          onClick={async () => {
+                            try {
+                              const res = await webApi.adminSendPasswordReset(u.email);
+                              if (res.clientTriggerRequired) await sendWebPasswordReset(u.email);
+                              setMsg(`Password reset email sent to ${u.email}.`);
+                            } catch (e) {
+                              setErr(e instanceof Error ? e.message : 'Unable to send reset.');
+                            }
+                          }}
+                        >
+                          Reset Password
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="grid gap-3 md:hidden">
+              {users.map((u) => (
+                <div key={u.userId} className="rounded-xl border border-slate-200 bg-white p-3.5">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <strong className="block truncate text-sm text-[#142847]">{u.name}</strong>
+                      <div className="truncate text-xs text-slate-500">{u.email}</div>
+                      {u.sheetName ? <div className="mt-0.5 text-xs font-medium text-slate-600">Tab: {u.sheetName}</div> : null}
+                    </div>
+                    <span className={`badge ${u.active ? 'badge-ok' : 'badge-err'}`}>{u.role}</span>
+                  </div>
+                  <div className="mt-2.5 flex flex-wrap gap-3 text-xs font-bold">
+                    {u.sheetUrl ? <a href={u.sheetUrl} target="_blank" rel="noreferrer">Open Sheet ↗</a> : null}
+                    {u.driveFolderUrl ? <a href={u.driveFolderUrl} target="_blank" rel="noreferrer">Open Drive ↗</a> : null}
+                  </div>
+                  <div className="mt-3 flex gap-2">
+                    <button
+                      type="button"
+                      className="btn btn-secondary min-h-[44px] flex-1 text-xs"
+                      onClick={() => {
+                        setUEmail(u.email);
+                        setUName(u.name);
+                        setURole(u.role);
+                        setUSheet(u.sheetName || '');
+                        setUFolder(u.driveFolderId || '');
+                        setUProject(u.defaultProject || '');
+                        setUActive(Boolean(u.active));
+                      }}
+                    >
+                      Edit User
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-secondary min-h-[44px] flex-1 text-xs"
+                      disabled={!u.active}
+                      onClick={async () => {
+                        try {
+                          const res = await webApi.adminSendPasswordReset(u.email);
+                          if (res.clientTriggerRequired) await sendWebPasswordReset(u.email);
+                          setMsg(`Password reset email sent to ${u.email}.`);
+                        } catch (e) {
+                          setErr(e instanceof Error ? e.message : 'Unable to send reset.');
+                        }
+                      }}
+                    >
+                      Reset Pass
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
           </div>
         </div>
       ) : null}
@@ -635,7 +692,7 @@ export function AdminConsole({
               Add Option
             </button>
           </div>
-          <div className="card table-scroll">
+          <div className="card">
             <h3 className="card-title">Dropdown Options ({filteredLists.length} of {lists.length})</h3>
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 12 }}>
               <select className="select" style={{ flex: '1 1 170px' }} value={listFilterField} onChange={(e) => setListFilterField(e.target.value)}>
@@ -649,31 +706,54 @@ export function AdminConsole({
                 <input className="input" style={{ paddingLeft: 32 }} value={listSearch} onChange={(e) => setListSearch(e.target.value)} placeholder="Search options…" />
               </div>
             </div>
-            <table className="data-table">
-              <thead><tr><th>Field</th><th>Label</th><th>Status</th><th>Controls</th></tr></thead>
-              <tbody>
-                {filteredLists.map((o) => (
-                  <tr key={o.id}>
-                    <td>{o.field}</td>
-                    <td>{o.displayLabel || o.value}</td>
-                    <td><span className={`badge ${o.active ? 'badge-ok' : 'badge-warn'}`}>{o.active ? 'ACTIVE' : 'DISABLED'}</span></td>
-                    <td style={{ display: 'flex', gap: 6 }}>
-                      <button
-                        className="btn btn-secondary"
-                        style={{ minHeight: 32, padding: '4px 8px' }}
-                        onClick={async () => {
-                          await webApi.adminEditDropdown(o.id, { active: !o.active });
-                          await refreshTab('LISTS');
-                          onConfigMutated();
-                        }}
-                      >
-                        {o.active ? 'Disable' : 'Enable'}
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            <div className="table-scroll hidden md:block">
+              <table className="data-table">
+                <thead><tr><th>Field</th><th>Label</th><th>Status</th><th>Controls</th></tr></thead>
+                <tbody>
+                  {filteredLists.map((o) => (
+                    <tr key={o.id}>
+                      <td>{o.field}</td>
+                      <td>{o.displayLabel || o.value}</td>
+                      <td><span className={`badge ${o.active ? 'badge-ok' : 'badge-warn'}`}>{o.active ? 'ACTIVE' : 'DISABLED'}</span></td>
+                      <td style={{ display: 'flex', gap: 6 }}>
+                        <button
+                          className="btn btn-secondary"
+                          style={{ minHeight: 38, padding: '4px 10px' }}
+                          onClick={async () => {
+                            await webApi.adminEditDropdown(o.id, { active: !o.active });
+                            await refreshTab('LISTS');
+                            onConfigMutated();
+                          }}
+                        >
+                          {o.active ? 'Disable' : 'Enable'}
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <div className="grid gap-2.5 md:hidden">
+              {filteredLists.map((o) => (
+                <div key={o.id} className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white p-3">
+                  <div className="min-w-0">
+                    <div className="text-[11px] font-bold uppercase text-slate-500">{o.field}</div>
+                    <div className="truncate text-sm font-bold text-[#142847]">{o.displayLabel || o.value}</div>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn btn-secondary min-h-[44px] shrink-0 px-3 text-xs"
+                    onClick={async () => {
+                      await webApi.adminEditDropdown(o.id, { active: !o.active });
+                      await refreshTab('LISTS');
+                      onConfigMutated();
+                    }}
+                  >
+                    {o.active ? 'Disable' : 'Enable'}
+                  </button>
+                </div>
+              ))}
+            </div>
           </div>
         </div>
       ) : null}
@@ -694,8 +774,8 @@ export function AdminConsole({
               <div className="field"><label>Website URL</label><input className="input" value={websiteUrl} onChange={(e) => setWebsiteUrl(e.target.value)} /></div>
               <div className="field">
                 <label>Organization Logo URL (HTTPS or Upload &lt;44 KB)</label>
-                <div style={{ display: 'flex', gap: 8 }}>
-                  <input className="input" value={logoUrl} onChange={(e) => setLogoUrl(e.target.value)} placeholder="https://… (blank uses Guardians Umbrella SVG)" />
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                  <input className="input" style={{ flex: '1 1 200px', minWidth: 0 }} value={logoUrl} onChange={(e) => setLogoUrl(e.target.value)} placeholder="https://… (blank uses Guardians Umbrella SVG)" />
                   <label className="btn btn-secondary" style={{ whiteSpace: 'nowrap' }}>
                     <Upload size={15} /> Upload
                     <input
@@ -817,8 +897,8 @@ export function AdminConsole({
               </div>
               <div className="field">
                 <label>Email Custom Logo URL (Blank inherits Org Logo)</label>
-                <div style={{ display: 'flex', gap: 8 }}>
-                  <input className="input" value={emailLogoUrl} onChange={(e) => setEmailLogoUrl(e.target.value)} placeholder="Blank uses Org / Umbrella logo" />
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                  <input className="input" style={{ flex: '1 1 200px', minWidth: 0 }} value={emailLogoUrl} onChange={(e) => setEmailLogoUrl(e.target.value)} placeholder="Blank uses Org / Umbrella logo" />
                   <button type="button" className="btn btn-secondary" onClick={() => setEmailLogoUrl('')}>Use Default</button>
                 </div>
               </div>
@@ -864,7 +944,7 @@ export function AdminConsole({
                     setEmailCanvas('#f4f7fa');
                   }}
                 >
-                  Reset Green Colors
+                  Reset Navy &amp; Yellow Colors
                 </button>
               </div>
             </div>
@@ -1027,64 +1107,152 @@ export function AdminConsole({
               {tabLoading ? 'Loading organization expenses from Google Sheet Registry…' : 'No expense claims match this filter yet.'}
             </div>
           ) : (
-            <table className="data-table">
-              <thead><tr><th>ID &amp; Date</th><th>Employee</th><th>Amount</th><th>Status</th><th>Links &amp; Controls</th></tr></thead>
-              <tbody>
+            <>
+              <div className="table-scroll hidden md:block">
+                <table className="data-table">
+                  <thead><tr><th>ID &amp; Date</th><th>Employee</th><th>Amount</th><th>Status</th><th>Links &amp; Controls</th></tr></thead>
+                  <tbody>
+                    {entries.map((r) => (
+                      <tr key={r.reimbursementId}>
+                        <td>
+                          <strong>{r.reimbursementId}</strong>
+                          <div style={{ fontSize: 12, color: 'var(--muted)' }}>{r.expenseDate} • {r.expenseType} • {r.location}</div>
+                          <DriveAttachmentStrip
+                            driveUrl={r.driveUrl}
+                            gpayUrl={r.gpayUrl}
+                            commentUrl={r.commentUrl}
+                            comments={r.comments}
+                            compact
+                            maxItems={3}
+                          />
+                        </td>
+                        <td>
+                          <strong>{r.name || r.email}</strong>
+                          <div style={{ fontSize: 12, color: 'var(--muted)' }}>{r.email}</div>
+                          {r.sheetName ? <div style={{ fontSize: 11.5, color: 'var(--secondary)' }}>Tab: {r.sheetName}{r.targetRow ? ` (Row ${r.targetRow})` : ''}</div> : null}
+                        </td>
+                        <td>
+                          <strong>{branding.currencySymbol || '₹'}{r.enteredAmount.toFixed(2)}</strong>
+                          <div style={{ fontSize: 12, color: 'var(--muted)' }}>Check: {r.amountCheck}</div>
+                        </td>
+                        <td>
+                          <span className={`badge ${r.status === 'SYNCED' ? 'badge-ok' : r.status.includes('FAIL') ? 'badge-err' : 'badge-warn'}`}>{r.status}</span>
+                          {r.errorMessage ? <div style={{ fontSize: 11.5, color: 'var(--danger)', marginTop: 4 }}>{r.errorMessage}</div> : null}
+                        </td>
+                        <td style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                          {r.sheetUrl ? (
+                            <a className="btn btn-secondary" style={{ minHeight: 38, padding: '4px 10px', fontSize: 12 }} href={r.sheetUrl} target="_blank" rel="noreferrer">
+                              <Sheet size={13} /> Sheet
+                            </a>
+                          ) : null}
+                          {r.driveUrl ? (
+                            <a className="btn btn-secondary" style={{ minHeight: 38, padding: '4px 10px', fontSize: 12 }} href={r.driveUrl.split('\n')[0]} target="_blank" rel="noreferrer">
+                              <ExternalLink size={13} /> Receipt
+                            </a>
+                          ) : null}
+                          {r.status !== 'SYNCED' ? (
+                            <button
+                              className="btn btn-primary"
+                              style={{ minHeight: 38, padding: '4px 10px', fontSize: 12 }}
+                              onClick={async () => {
+                                await webApi.retryRecord(r.reimbursementId);
+                                setMsg(`Retried ${r.reimbursementId}`);
+                                await refreshTab('ENTRIES');
+                              }}
+                            >
+                              Retry Sync
+                            </button>
+                          ) : null}
+                          <button
+                            className="btn btn-secondary"
+                            disabled={aiCheckingId === r.reimbursementId || aiBatchRunning}
+                            style={{ minHeight: 38, padding: '4px 10px', fontSize: 12 }}
+                            onClick={async () => {
+                              setAiCheckingId(r.reimbursementId);
+                              setAiCheckResultBanner(null);
+                              try {
+                                const resp = await webApi.adminRunAiCheck(r.reimbursementId);
+                                const res = (resp.result || {}) as Record<string, unknown>;
+                                const chkStatus = String(res.amountCheck || 'CHECKED');
+                                const billAmt = res.billAmount !== null && res.billAmount !== undefined && res.billAmount !== ''
+                                  ? `₹${Number(res.billAmount).toFixed(2)}`
+                                  : 'Unreadable';
+                                const entAmt = `₹${Number(res.enteredAmount ?? r.enteredAmount ?? 0).toFixed(2)}`;
+                                const prov = [res.provider, res.model].filter(Boolean).join(' • ');
+                                const merch = res.merchant ? ` • Merchant: ${String(res.merchant)}` : '';
+                                const noteTxt = res.notes ? ` (${String(res.notes)})` : '';
+                                const summary = `${r.reimbursementId}: Entered ${entAmt} vs Receipt ${billAmt} -> ${chkStatus}${prov ? ` via ${prov}` : ''}${merch}${noteTxt}`;
+                                setAiCheckResultBanner({
+                                  title: `AI Check: ${chkStatus}`,
+                                  detail: summary,
+                                  ok: chkStatus === 'MATCH',
+                                  sheetUrl: String(res.sheetUrl || r.sheetUrl || ''),
+                                  driveUrl: String(res.driveUrl || (r.driveUrl ? r.driveUrl.split(/[\s\n,]+/)[0] : '')),
+                                });
+                                setMsg(summary);
+                                await refreshTab('ENTRIES');
+                              } catch (e) {
+                                const errMsg = e instanceof Error ? e.message : 'AI Check failed.';
+                                setAiCheckResultBanner({
+                                  title: `AI Check Failed (${r.reimbursementId})`,
+                                  detail: errMsg,
+                                  ok: false,
+                                  sheetUrl: r.sheetUrl || '',
+                                  driveUrl: r.driveUrl ? r.driveUrl.split(/[\s\n,]+/)[0] : '',
+                                });
+                              } finally {
+                                setAiCheckingId(null);
+                              }
+                            }}
+                          >
+                            <Sparkles size={13} /> {aiCheckingId === r.reimbursementId ? 'Checking…' : 'AI Check'}
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+
+              <div className="grid gap-3 md:hidden">
                 {entries.map((r) => (
-                  <tr key={r.reimbursementId}>
-                    <td>
-                      <strong>{r.reimbursementId}</strong>
-                      <div style={{ fontSize: 12, color: 'var(--muted)' }}>{r.expenseDate} • {r.expenseType} • {r.location}</div>
-                      <DriveAttachmentStrip
-                        driveUrl={r.driveUrl}
-                        gpayUrl={r.gpayUrl}
-                        commentUrl={r.commentUrl}
-                        comments={r.comments}
-                        compact
-                        maxItems={3}
-                      />
-                    </td>
-                    <td>
-                      <strong>{r.name || r.email}</strong>
-                      <div style={{ fontSize: 12, color: 'var(--muted)' }}>{r.email}</div>
-                      {r.sheetName ? <div style={{ fontSize: 11.5, color: 'var(--secondary)' }}>Tab: {r.sheetName}{r.targetRow ? ` (Row ${r.targetRow})` : ''}</div> : null}
-                    </td>
-                    <td>
-                      <strong>{branding.currencySymbol || '₹'}{r.enteredAmount.toFixed(2)}</strong>
-                      <div style={{ fontSize: 12, color: 'var(--muted)' }}>Check: {r.amountCheck}</div>
-                    </td>
-                    <td>
-                      <span className={`badge ${r.status === 'SYNCED' ? 'badge-ok' : r.status.includes('FAIL') ? 'badge-err' : 'badge-warn'}`}>{r.status}</span>
-                      {r.errorMessage ? <div style={{ fontSize: 11.5, color: 'var(--danger)', marginTop: 4 }}>{r.errorMessage}</div> : null}
-                    </td>
-                    <td style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                      {r.sheetUrl ? (
-                        <a className="btn btn-secondary" style={{ minHeight: 32, padding: '4px 8px', fontSize: 12 }} href={r.sheetUrl} target="_blank" rel="noreferrer">
-                          <Sheet size={13} /> Sheet
-                        </a>
-                      ) : null}
-                      {r.driveUrl ? (
-                        <a className="btn btn-secondary" style={{ minHeight: 32, padding: '4px 8px', fontSize: 12 }} href={r.driveUrl.split('\n')[0]} target="_blank" rel="noreferrer">
-                          <ExternalLink size={13} /> Receipt
-                        </a>
-                      ) : null}
-                      {r.status !== 'SYNCED' ? (
-                        <button
-                          className="btn btn-primary"
-                          style={{ minHeight: 32, padding: '4px 8px', fontSize: 12 }}
-                          onClick={async () => {
-                            await webApi.retryRecord(r.reimbursementId);
-                            setMsg(`Retried ${r.reimbursementId}`);
-                            await refreshTab('ENTRIES');
-                          }}
-                        >
-                          Retry Sync
-                        </button>
-                      ) : null}
+                  <div key={r.reimbursementId} className="rounded-xl border border-slate-200 bg-white p-3.5">
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <strong className="text-sm text-[#142847]">{r.reimbursementId}</strong>
+                        <div className="text-xs text-slate-500">
+                          {r.expenseDate} • {r.expenseType} • {r.location}
+                        </div>
+                      </div>
+                      <span className={`badge ${r.status === 'SYNCED' ? 'badge-ok' : r.status.includes('FAIL') ? 'badge-err' : 'badge-warn'}`}>
+                        {r.status}
+                      </span>
+                    </div>
+                    {r.errorMessage ? (
+                      <div className="mt-1.5 text-xs font-medium text-rose-700">{r.errorMessage}</div>
+                    ) : null}
+                    <div className="mt-2 flex items-baseline justify-between gap-2">
+                      <div className="text-xs text-slate-600">
+                        <strong>{r.name || r.email}</strong>
+                        {r.sheetName ? ` · ${r.sheetName}${r.targetRow ? ` Row ${r.targetRow}` : ''}` : ''}
+                      </div>
+                      <strong className="text-base text-[#142847]">
+                        {branding.currencySymbol || '₹'}{r.enteredAmount.toFixed(2)}
+                      </strong>
+                    </div>
+                    <DriveAttachmentStrip
+                      driveUrl={r.driveUrl}
+                      gpayUrl={r.gpayUrl}
+                      commentUrl={r.commentUrl}
+                      comments={r.comments}
+                      compact
+                      maxItems={3}
+                    />
+                    <div className="mt-3 flex flex-wrap gap-2">
                       <button
-                        className="btn btn-secondary"
+                        type="button"
+                        className="btn btn-primary min-h-[44px] flex-1 text-xs"
                         disabled={aiCheckingId === r.reimbursementId || aiBatchRunning}
-                        style={{ minHeight: 32, padding: '4px 8px', fontSize: 12 }}
                         onClick={async () => {
                           setAiCheckingId(r.reimbursementId);
                           setAiCheckResultBanner(null);
@@ -1092,50 +1260,55 @@ export function AdminConsole({
                             const resp = await webApi.adminRunAiCheck(r.reimbursementId);
                             const res = (resp.result || {}) as Record<string, unknown>;
                             const chkStatus = String(res.amountCheck || 'CHECKED');
-                            const billAmt = res.billAmount !== null && res.billAmount !== undefined && res.billAmount !== ''
-                              ? `₹${Number(res.billAmount).toFixed(2)}`
-                              : 'Unreadable';
-                            const entAmt = `₹${Number(res.enteredAmount ?? r.enteredAmount ?? 0).toFixed(2)}`;
-                            const prov = [res.provider, res.model].filter(Boolean).join(' • ');
-                            const merch = res.merchant ? ` • Merchant: ${String(res.merchant)}` : '';
-                            const noteTxt = res.notes ? ` (${String(res.notes)})` : '';
-                            const summary = `${r.reimbursementId}: Entered ${entAmt} vs Receipt ${billAmt} -> ${chkStatus}${prov ? ` via ${prov}` : ''}${merch}${noteTxt}`;
-                            setAiCheckResultBanner({
-                              title: `AI Check: ${chkStatus}`,
-                              detail: summary,
-                              ok: chkStatus === 'MATCH',
-                              sheetUrl: String(res.sheetUrl || r.sheetUrl || ''),
-                              driveUrl: String(res.driveUrl || (r.driveUrl ? r.driveUrl.split(/[\s\n,]+/)[0] : '')),
-                            });
-                            setMsg(summary);
+                            setMsg(`${r.reimbursementId}: AI Check -> ${chkStatus}`);
                             await refreshTab('ENTRIES');
                           } catch (e) {
-                            const errMsg = e instanceof Error ? e.message : 'AI Check failed.';
-                            setAiCheckResultBanner({
-                              title: `AI Check Failed (${r.reimbursementId})`,
-                              detail: errMsg,
-                              ok: false,
-                              sheetUrl: r.sheetUrl || '',
-                              driveUrl: r.driveUrl ? r.driveUrl.split(/[\s\n,]+/)[0] : '',
-                            });
+                            setErr(e instanceof Error ? e.message : 'AI Check failed.');
                           } finally {
                             setAiCheckingId(null);
                           }
                         }}
                       >
-                        <Sparkles size={13} /> {aiCheckingId === r.reimbursementId ? 'Checking…' : 'AI Check'}
+                        <Sparkles size={13} /> {aiCheckingId === r.reimbursementId ? 'Checking…' : 'AI Check Receipt'}
                       </button>
-                    </td>
-                  </tr>
+                      {r.status !== 'SYNCED' ? (
+                        <button
+                          type="button"
+                          className="btn btn-secondary min-h-[44px] px-3 text-xs"
+                          onClick={async () => {
+                            try {
+                              await webApi.retryRecord(r.reimbursementId);
+                              setMsg(`Retried ${r.reimbursementId}`);
+                              await refreshTab('ENTRIES');
+                            } catch (e) {
+                              setErr(e instanceof Error ? e.message : 'Retry failed.');
+                            }
+                          }}
+                        >
+                          Retry Sync
+                        </button>
+                      ) : null}
+                      {r.sheetUrl ? (
+                        <a className="btn btn-secondary min-h-[44px] px-3 text-xs" href={r.sheetUrl} target="_blank" rel="noreferrer">
+                          <Sheet size={14} /> Sheet
+                        </a>
+                      ) : null}
+                      {r.driveUrl ? (
+                        <a className="btn btn-secondary min-h-[44px] px-3 text-xs" href={r.driveUrl.split('\n')[0]} target="_blank" rel="noreferrer">
+                          <ExternalLink size={14} /> Bill
+                        </a>
+                      ) : null}
+                    </div>
+                  </div>
                 ))}
-              </tbody>
-            </table>
+              </div>
+            </>
           )}
         </div>
       ) : null}
 
       {subTab === 'AUDIT' ? (
-        <div className="card table-scroll">
+        <div className="card">
           <h3 className="card-title">Activity &amp; Change Log</h3>
           <div style={{ fontSize: 13, color: 'var(--muted)', marginBottom: 12 }}>
             Plain timeline showing who submitted, updated, repaired, or changed settings and when.
@@ -1143,22 +1316,34 @@ export function AdminConsole({
           <div className="field">
             <input className="input" placeholder="Search by employee email, claim ID, or action…" value={auditQuery} onChange={(e) => setAuditQuery(e.target.value)} />
           </div>
-          <table className="data-table">
-            <thead><tr><th>What Happened</th><th>Who</th><th>Claim / Item</th><th>Details &amp; Time</th></tr></thead>
-            <tbody>
-              {audits.map((a) => (
-                <tr key={a.logId}>
-                  <td><strong>{friendlyActionLabel(a.action)}</strong></td>
-                  <td>{a.actorEmail}</td>
-                  <td>{a.entityId || a.entity}</td>
-                  <td>
-                    {a.metadata ? <div style={{ fontSize: 12, color: 'var(--deep-green)' }}>{a.metadata}</div> : null}
-                    <div style={{ fontSize: 11.5, color: 'var(--muted)' }}>{a.timestamp}</div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <div className="table-scroll hidden md:block">
+            <table className="data-table">
+              <thead><tr><th>What Happened</th><th>Who</th><th>Claim / Item</th><th>Details &amp; Time</th></tr></thead>
+              <tbody>
+                {audits.map((a) => (
+                  <tr key={a.logId}>
+                    <td><strong>{friendlyActionLabel(a.action)}</strong></td>
+                    <td>{a.actorEmail}</td>
+                    <td>{a.entityId || a.entity}</td>
+                    <td>
+                      {a.metadata ? <div style={{ fontSize: 12, color: 'var(--deep-green)' }}>{a.metadata}</div> : null}
+                      <div style={{ fontSize: 11.5, color: 'var(--muted)' }}>{a.timestamp}</div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <div className="grid gap-2.5 md:hidden">
+            {audits.map((a) => (
+              <div key={a.logId} className="rounded-xl border border-slate-200 bg-white p-3">
+                <div className="text-sm font-bold text-[#142847]">{friendlyActionLabel(a.action)}</div>
+                <div className="mt-0.5 text-xs text-slate-600">{a.actorEmail} • {a.entityId || a.entity}</div>
+                {a.metadata ? <div className="mt-1 text-xs text-slate-700">{a.metadata}</div> : null}
+                <div className="mt-1 text-[11px] text-slate-400">{a.timestamp}</div>
+              </div>
+            ))}
+          </div>
         </div>
       ) : null}
 
@@ -1240,12 +1425,12 @@ export function AdminConsole({
                   <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 2 }}>{info.hint}</div>
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                  {c.action === 'OPEN_USERS' ? <button className="btn btn-secondary" style={{ minHeight: 32, padding: '4px 10px' }} onClick={() => setSubTab('USERS')}>Fix in Users →</button> : null}
-                  {c.action === 'OPEN_LISTS' ? <button className="btn btn-secondary" style={{ minHeight: 32, padding: '4px 10px' }} onClick={() => setSubTab('LISTS')}>Fix in Lists →</button> : null}
-                  {c.action === 'OPEN_ORG' ? <button className="btn btn-secondary" style={{ minHeight: 32, padding: '4px 10px' }} onClick={() => setSubTab('ORG')}>Fix in Org &amp; Rules →</button> : null}
-                  {c.action === 'OPEN_NOTIFICATIONS' ? <button className="btn btn-secondary" style={{ minHeight: 32, padding: '4px 10px' }} onClick={() => setSubTab('EMAILS')}>Set Emails →</button> : null}
-                  {c.action === 'OPEN_ENTRIES' ? <button className="btn btn-secondary" style={{ minHeight: 32, padding: '4px 10px' }} onClick={() => setSubTab('ENTRIES')}>Review Expenses →</button> : null}
-                  {c.action === 'ANALYZE_WORKBOOK' ? <button className="btn btn-secondary" style={{ minHeight: 32, padding: '4px 10px' }} onClick={() => void refreshTab('HEALTH', true)}>Scan Formulas</button> : null}
+                  {c.action === 'OPEN_USERS' ? <button className="btn btn-secondary" style={{ minHeight: 40, padding: '4px 10px' }} onClick={() => setSubTab('USERS')}>Fix in Users →</button> : null}
+                  {c.action === 'OPEN_LISTS' ? <button className="btn btn-secondary" style={{ minHeight: 40, padding: '4px 10px' }} onClick={() => setSubTab('LISTS')}>Fix in Lists →</button> : null}
+                  {c.action === 'OPEN_ORG' ? <button className="btn btn-secondary" style={{ minHeight: 40, padding: '4px 10px' }} onClick={() => setSubTab('ORG')}>Fix in Org &amp; Rules →</button> : null}
+                  {c.action === 'OPEN_NOTIFICATIONS' ? <button className="btn btn-secondary" style={{ minHeight: 40, padding: '4px 10px' }} onClick={() => setSubTab('EMAILS')}>Set Emails →</button> : null}
+                  {c.action === 'OPEN_ENTRIES' ? <button className="btn btn-secondary" style={{ minHeight: 40, padding: '4px 10px' }} onClick={() => setSubTab('ENTRIES')}>Review Expenses →</button> : null}
+                  {c.action === 'ANALYZE_WORKBOOK' ? <button className="btn btn-secondary" style={{ minHeight: 40, padding: '4px 10px' }} onClick={() => void refreshTab('HEALTH', true)}>Scan Formulas</button> : null}
                   <span className={`badge ${c.status === 'PASS' ? 'badge-ok' : c.status === 'WARNING' ? 'badge-warn' : 'badge-err'}`}>
                     {c.status === 'PASS' ? <CheckCircle2 size={12} /> : <AlertTriangle size={12} />}
                     {c.status === 'PASS' ? 'OK' : c.status}

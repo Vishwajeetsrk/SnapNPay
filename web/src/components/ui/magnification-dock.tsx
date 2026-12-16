@@ -81,7 +81,7 @@ function DockItem({
       className={cn(
         "relative inline-flex items-center justify-center rounded-[18px] cursor-pointer transition-colors shadow-sm",
         isActive
-          ? "bg-[var(--green)] text-white shadow-[0_4px_14px_rgba(52,122,61,0.25)] border-transparent"
+          ? "bg-[var(--green)] text-white shadow-[0_4px_14px_rgba(20,40,71,0.25)] border-transparent"
           : "bg-[rgba(255,255,255,0.7)] text-[var(--deep-green)] border border-[rgba(255,255,255,0.9)] hover:bg-[rgba(255,255,255,0.95)] backdrop-blur-md",
         className
       )}
@@ -176,7 +176,7 @@ export function MagnificationDock({
           mouseX.set(Infinity);
         }}
         className={cn(
-          "flex items-end w-fit gap-3 rounded-[24px] border border-[rgba(255,255,255,0.6)] bg-[rgba(255,255,255,0.4)] backdrop-blur-xl pb-[10px] px-[14px] shadow-[0_8px_32px_rgba(23,68,34,0.05),inset_0_1px_0_rgba(255,255,255,0.8)]",
+          "flex items-end w-fit gap-3 rounded-[24px] border border-[rgba(255,255,255,0.6)] bg-[rgba(255,255,255,0.4)] backdrop-blur-xl pb-[10px] px-[14px] shadow-[0_8px_32px_rgba(20,40,71,0.06),inset_0_1px_0_rgba(255,255,255,0.8)]",
           className
         )}
         style={{ height: panelHeight }}

@@ -183,19 +183,19 @@ const navStyles = StyleSheet.create({
     padding: 6,
     alignItems: 'center',
     elevation: 10,
-    shadowColor: '#174422',
+    shadowColor: '#142847',
     shadowOffset: { width: 0, height: 6 },
     shadowOpacity: 0.12,
     shadowRadius: 16,
     borderWidth: 1,
-    borderColor: '#DDE8DC',
+    borderColor: '#CDD8E9',
   },
   activePill: {
     position: 'absolute',
     top: 6,
     left: 6,
     height: 50,
-    backgroundColor: '#EBF5EC',
+    backgroundColor: '#FEF9C3',
     borderRadius: 999,
   },
   tabItem: {
@@ -559,7 +559,7 @@ export function RootNavigator() {
         <Text style={{ fontSize: 13.5, fontWeight: '700', color: T.primary, marginTop: 14 }}>
           {label} {bootPct}%
         </Text>
-        <View style={{ width: 220, height: 8, borderRadius: 999, backgroundColor: '#DDE8DC', marginTop: 10, overflow: 'hidden' }}>
+        <View style={{ width: 220, height: 8, borderRadius: 999, backgroundColor: '#E2E8F0', marginTop: 10, overflow: 'hidden' }}>
           <View style={{ width: `${bootPct}%`, height: '100%', backgroundColor: T.primary, borderRadius: 999 }} />
         </View>
       </View>
@@ -660,7 +660,7 @@ export function RootNavigator() {
                 options={({ navigation }) => ({
                   title: 'All Entries',
                   headerRight: () => (
-                    <Pressable onPress={() => navigation.navigate('AdminAiOps')} style={{ flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 10, paddingVertical: 5, borderRadius: 999, backgroundColor: T.primary }}>
+                    <Pressable onPress={() => navigation.navigate('AdminAiOps')} style={{ flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 10, paddingVertical: 5, minHeight: 34, borderRadius: 999, backgroundColor: '#142847' }}>
                       <Ionicons name="sparkles" size={14} color="#FDBF08" />
                       <Text style={{ color: '#FFFFFF', fontWeight: '700', fontSize: 12 }}>AI Agent</Text>
                     </Pressable>

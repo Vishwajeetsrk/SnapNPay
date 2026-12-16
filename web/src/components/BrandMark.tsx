@@ -93,14 +93,14 @@ export function AiProviderBrandSvg({
   if (provider === 'OPENAI') {
     return (
       <svg width={size} height={size} viewBox="0 0 28 28" fill="none" aria-hidden="true">
-        <rect width="28" height="28" rx="8" fill="#ECFDF5" />
+        <rect width="28" height="28" rx="8" fill="#FEF9C3" />
         <path
           d="M19.8 11.4a3.9 3.9 0 0 0-.34-3.2 3.95 3.95 0 0 0-4.26-1.89 3.95 3.95 0 0 0-7.03.52 3.95 3.95 0 0 0-2.64 5.91 3.95 3.95 0 0 0 .34 3.2 3.95 3.95 0 0 0 4.26 1.89 3.95 3.95 0 0 0 7.03-.52 3.95 3.95 0 0 0 2.64-5.91ZM14 16.4l-2.1-1.21v-2.42L14 11.56l2.1 1.21v2.42L14 16.4Z"
-          stroke="#0F766E"
+          stroke="#142847"
           strokeWidth="1.6"
           strokeLinejoin="round"
         />
-        <circle cx="14" cy="14" r="1.4" fill="#0F766E" />
+        <circle cx="14" cy="14" r="1.4" fill="#142847" />
       </svg>
     );
   }

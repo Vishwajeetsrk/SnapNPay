@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Activity,
   AlertTriangle,
@@ -6,18 +6,20 @@ import {
   BookOpen,
   Bot,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Copy,
+  ExternalLink,
   KeyRound,
   Lock,
   OctagonX,
-  Play,
+  PanelRightClose,
+  PanelRightOpen,
   RefreshCw,
-  RotateCcw,
   Shield,
-  Sliders,
-  Trash2,
+  Sparkles,
   Wrench,
-} from 'lucide-react';
+} from "lucide-react";
 import {
   aiOpsWebApi,
   type AiApprovalDto,
@@ -26,65 +28,460 @@ import {
   type AiOverviewDto,
   type AiProviderId,
   type AiQueryResultDto,
-} from '../apiAiOps';
-import { AiProviderBrandSvg } from './BrandMark';
+} from "../apiAiOps";
+import { AiProviderBrandSvg } from "./BrandMark";
+import PromptInput, {
+  ModelIcon,
+  type ComposerModelOption,
+} from "@/components/ui/ai-agent-input";
+import {
+  ToolCallsSection,
+  type ToolCallEntry,
+  type ToolOperationalStatus,
+} from "@/components/ui/tool-calls-section";
+import {
+  ActivityAndSystemPanel,
+  AiErrorFallbackCard,
+  ErrorsPanel,
+  MemoryPanel,
+  PermissionsPanel,
+  ProvidersPanel,
+  RepairsPanel,
+  UsagePanel,
+  toFriendlyText,
+} from "./AiOperationsPanels";
 
-type AiSubTab = 'AGENT' | 'ERRORS' | 'REPAIRS' | 'PROVIDERS' | 'PERMISSIONS' | 'USAGE' | 'ACTIVITY' | 'MEMORY';
+type AiSubTab =
+  | "AGENT"
+  | "ERRORS"
+  | "REPAIRS"
+  | "PROVIDERS"
+  | "PERMISSIONS"
+  | "USAGE"
+  | "ACTIVITY"
+  | "MEMORY";
 
-const MODES: AiMode[] = ['EXPLAIN', 'DIAGNOSE', 'FIX', 'REVIEW', 'VERIFY', 'AUDIT', 'OPTIMIZE', 'DOCUMENT', 'DEPLOY'];
-const QUICK_PROMPTS = [
-  'Calculate total expenses & breakdown across Excel sheet',
-  'Run AI Vision OCR check on pending receipts',
-  "Why are today's reimbursements failing?",
-  'Inspect Google Sheet workbook, headers & formulas',
-  'Check why a user cannot sign in',
-  'Check broken Drive receipt links & folders',
-  'Where is login & receipt upload implemented?',
+const PRIMARY_MODES: Array<{ id: AiMode; label: string; hint: string }> = [
+  { id: "DIAGNOSE", label: "Diagnose", hint: "Find out what is wrong." },
+  { id: "FIX", label: "Fix", hint: "Prepare a safe fix." },
+  { id: "VERIFY", label: "Verify", hint: "Check whether it is working." },
+  { id: "EXPLAIN", label: "Explain", hint: "Explain clearly in simple terms." },
+  { id: "AUDIT", label: "Audit", hint: "Review logs and policy rules." },
 ];
 
+const EXTRA_MODES: Array<{ id: AiMode; label: string }> = [
+  { id: "REVIEW", label: "Review" },
+  { id: "OPTIMIZE", label: "Optimize" },
+  { id: "DOCUMENT", label: "Document" },
+  { id: "DEPLOY", label: "Deploy Check" },
+];
+
+const QUICK_SHORTCUTS: Array<{ label: string; prompt: string; mode?: AiMode }> = [
+  { label: "Why are today's reimbursements failing?", prompt: "Why are today's reimbursements failing?" },
+  { label: "Calculate total Sheet expenses", prompt: "Calculate total expenses & breakdown across Excel sheet" },
+  { label: "Check pending receipt bills", prompt: "Run AI Vision OCR check on pending receipts" },
+  { label: "Check broken receipt links", prompt: "Check broken Drive receipt links & folders" },
+  { label: "Check Google Sheet formulas", prompt: "Inspect Google Sheet workbook, headers & formulas" },
+  { label: "Why can't this user sign in?", prompt: "Check why a user cannot sign in" },
+  { label: "Trace a reimbursement", prompt: "Trace reimbursement RNP-" },
+  { label: "Check system health", prompt: "Check system health and workspace connections" },
+];
+
+const TAB_DESCRIPTIONS: Record<AiSubTab, string> = {
+  AGENT: "Ask SnapNPay to investigate or help.",
+  ERRORS: "Problems found in the system.",
+  REPAIRS: "Fixes waiting for approval or already completed.",
+  PROVIDERS: "Claude, Gemini and other AI connections.",
+  PERMISSIONS: "What the AI is allowed to access.",
+  USAGE: "AI usage and spending.",
+  ACTIVITY: "What the Agent has done and service health checks.",
+  MEMORY: "What the Agent knows about SnapNPay.",
+};
+
+interface ChatTurn {
+  id: string;
+  role: "user" | "assistant" | "error";
+  text?: string;
+  mode?: AiMode;
+  result?: AiQueryResultDto;
+  timestamp: string;
+}
+
+function classifyStepCategory(label: string): { category: string; integration: string } {
+  const l = String(label || "").toLowerCase();
+  if (l.includes("sheet") || l.includes("formula") || l.includes("tab") || l.includes("registry") || l.includes("excel")) {
+    return { category: "google_sheets", integration: "Google Sheets" };
+  }
+  if (l.includes("drive") || l.includes("receipt") || l.includes("folder") || l.includes("bill") || l.includes("file")) {
+    return { category: "google_drive", integration: "Google Drive" };
+  }
+  if (l.includes("gmail") || l.includes("email") || l.includes("notif")) {
+    return { category: "gmail", integration: "Gmail" };
+  }
+  if (l.includes("script") || l.includes("bridge") || l.includes("property")) {
+    return { category: "apps_script", integration: "Apps Script" };
+  }
+  if (l.includes("ocr") || l.includes("vision") || l.includes("model") || l.includes("ai")) {
+    return { category: "ocr", integration: "AI Analysis" };
+  }
+  if (l.includes("auth") || l.includes("user") || l.includes("role") || l.includes("security")) {
+    return { category: "security", integration: "Access & RBAC" };
+  }
+  return { category: "backend", integration: "SnapNPay Server" };
+}
+
+function mapStepsToToolCalls(steps: AiQueryResultDto["steps"]): ToolCallEntry[] {
+  return (steps || []).map((s, idx) => {
+    const { category, integration } = classifyStepCategory(`${s.label} ${s.detail || ""}`);
+    const stRaw = String(s.status || "").toUpperCase();
+    let status: ToolOperationalStatus = "COMPLETE";
+    if (stRaw.includes("FAIL") || stRaw.includes("ERR")) status = "FAILED";
+    else if (stRaw.includes("WARN")) status = "WARNING";
+    else if (stRaw.includes("STOP") || stRaw.includes("WAIT")) status = "WAITING";
+    else if (stRaw.includes("APPROV")) status = "REQUIRES_APPROVAL";
+
+    return {
+      tool_call_id: `step-${idx}`,
+      tool_name: s.label,
+      tool_category: category,
+      integration_name: integration,
+      message: toFriendlyText(s.label),
+      status,
+      output: s.detail ? toFriendlyText(s.detail) : undefined,
+    };
+  });
+}
+
+function AssistantMessageCard({
+  turn,
+  busyKey,
+  onFollowUp,
+  onDecideApproval,
+  onCopySuccess,
+}: {
+  turn: ChatTurn;
+  busyKey: string;
+  onFollowUp: (prompt: string, mode: AiMode) => void;
+  onDecideApproval: (apr: AiApprovalDto, decision: "APPROVE" | "CANCEL") => Promise<void>;
+  onCopySuccess: (msg: string) => void;
+}) {
+  const [techOpen, setTechOpen] = useState(false);
+  const [confirmAprId, setConfirmAprId] = useState<string | null>(null);
+  const res = turn.result;
+  if (!res) return null;
+
+  const toolCalls = useMemo(() => mapStepsToToolCalls(res.steps), [res.steps]);
+
+  return (
+    <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
+      {/* Top summary badges */}
+      <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-[#142847] text-white">
+            <Bot size={15} />
+          </div>
+          <span className="text-xs font-extrabold text-[#142847]">SnapNPay AI</span>
+          <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-700">
+            <ModelIcon id={res.modelUsed} provider={res.providerUsed as AiProviderId} />
+            {res.providerUsed}
+          </span>
+        </div>
+        <span
+          className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
+            /HIGH|CRITICAL/i.test(res.risk)
+              ? "bg-amber-100 text-amber-900"
+              : "bg-yellow-100 text-yellow-900"
+          }`}
+        >
+          <CheckCircle2 size={11} />
+          {res.risk === "LOW" || res.risk === "LEVEL_1_READ" ? "Read-only check" : `${res.risk} risk`}
+        </span>
+      </div>
+
+      {/* 1. Summary */}
+      <div className="rounded-xl border border-slate-200/80 bg-[#F8FAFC] p-3.5">
+        <div className="text-[11px] font-bold uppercase tracking-wide text-slate-500">Summary</div>
+        <div className="mt-1 whitespace-pre-wrap text-[14px] font-semibold leading-relaxed text-[#142847]">
+          {toFriendlyText(res.simpleExplanation || res.summary)}
+        </div>
+      </div>
+
+      {/* 2. Problem / Cause / Result */}
+      <div className="mt-3 grid gap-2 text-[13px] text-slate-700 md:grid-cols-2">
+        {res.whatHappened ? (
+          <div className="rounded-xl border border-slate-100 bg-white p-2.5">
+            <div className="text-[11px] font-bold uppercase text-slate-500">Problem / Findings</div>
+            <div className="mt-0.5 leading-snug text-slate-800">{toFriendlyText(res.whatHappened)}</div>
+          </div>
+        ) : null}
+        {res.why ? (
+          <div className="rounded-xl border border-slate-100 bg-white p-2.5">
+            <div className="text-[11px] font-bold uppercase text-slate-500">Cause &amp; Location</div>
+            <div className="mt-0.5 leading-snug text-slate-800">
+              {toFriendlyText(res.why)}
+              {res.where ? ` (${toFriendlyText(res.where)})` : ""}
+            </div>
+          </div>
+        ) : null}
+      </div>
+
+      {/* 3. What the Agent checked (ToolCallsSection) */}
+      {toolCalls.length > 0 ? (
+        <div className="mt-3">
+          <ToolCallsSection toolCalls={toolCalls} />
+        </div>
+      ) : null}
+
+      {/* 4. Result + Preview Table + Quick Links */}
+      {res.result ? (
+        <div className="mt-3 rounded-xl border border-slate-200/80 bg-white p-3 text-[13px] text-slate-800">
+          <div className="text-[11px] font-bold uppercase text-slate-500">Result</div>
+          <div className="mt-0.5 leading-relaxed">{toFriendlyText(res.result)}</div>
+        </div>
+      ) : null}
+
+      {res.previewTable && res.previewTable.rows.length > 0 ? (
+        <div className="table-scroll mt-3 rounded-xl border border-slate-200 bg-white p-3">
+          <div className="mb-2 text-xs font-extrabold text-[#142847]">{res.previewTable.title}</div>
+          <table className="data-table text-xs">
+            <thead>
+              <tr>
+                {res.previewTable.columns.map((col) => (
+                  <th key={col}>{col}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {res.previewTable.rows.map((row, rIdx) => (
+                <tr key={rIdx}>
+                  {row.map((cell, cIdx) => (
+                    <td key={cIdx}>{String(cell)}</td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {res.previewTable.footer ? (
+            <div className="mt-2 text-xs font-bold text-[#142847]">{res.previewTable.footer}</div>
+          ) : null}
+        </div>
+      ) : null}
+
+      {res.links && res.links.length > 0 ? (
+        <div className="mt-3 flex flex-wrap gap-2">
+          {res.links.map((lnk, idx) => (
+            <a
+              key={`${lnk.url}_${idx}`}
+              href={lnk.url}
+              target="_blank"
+              rel="noreferrer"
+              className="btn btn-secondary min-h-[38px] px-3 py-1.5 text-xs"
+            >
+              <ExternalLink size={13} /> {lnk.label}
+            </a>
+          ))}
+        </div>
+      ) : null}
+
+      {/* 5. Recommended Action + Quick Follow-ups */}
+      {res.nextStep ? (
+        <div className="mt-3 rounded-xl border border-yellow-300 bg-yellow-50 p-3">
+          <div className="text-[11px] font-bold uppercase text-yellow-900">Recommended Action</div>
+          <div className="mt-0.5 text-[13px] font-semibold text-[#142847]">{toFriendlyText(res.nextStep)}</div>
+          <div className="mt-2.5 flex flex-wrap gap-2">
+            <button
+              type="button"
+              className="btn btn-secondary min-h-[38px] px-3 py-1.5 text-xs"
+              onClick={() => onFollowUp(`Explain clearly what this means for our team: ${res.summary}`, "EXPLAIN")}
+            >
+              Explain
+            </button>
+            <button
+              type="button"
+              className="btn btn-primary min-h-[38px] px-3 py-1.5 text-xs"
+              onClick={() => onFollowUp(`Prepare a safe fix for: ${res.nextStep}`, "FIX")}
+            >
+              Fix Safely
+            </button>
+            <button
+              type="button"
+              className="btn btn-secondary min-h-[38px] px-3 py-1.5 text-xs"
+              onClick={() => setTechOpen(true)}
+            >
+              View Details
+            </button>
+          </div>
+        </div>
+      ) : null}
+
+      {/* Pending Approvals surfaced directly inside conversation */}
+      {res.proposedApprovals.map((apr) => {
+        const isHighRisk = /HIGH|CRITICAL|FINANCIAL|LEVEL_3|LEVEL_4|DESTRUCTIVE/i.test(String(apr.risk || ""));
+        const confirming = confirmAprId === apr.approvalId;
+        return (
+          <div key={apr.approvalId} className="mt-3 rounded-xl border border-amber-300 bg-amber-50 p-3.5">
+            <div className="text-xs font-extrabold uppercase tracking-wide text-amber-900">
+              Review Change • {apr.risk} Risk
+            </div>
+            <div className="mt-1 text-sm font-extrabold text-[#142847]">{apr.title}</div>
+            <div className="mt-2 space-y-1 text-xs text-slate-800">
+              <div><strong>Where:</strong> {toFriendlyText(apr.where)}</div>
+              <div><strong>Before:</strong> {apr.oldValue} → <strong>After:</strong> {apr.newValue}</div>
+              <div><strong>Rollback:</strong> {apr.rollbackMethod}</div>
+            </div>
+            {confirming ? (
+              <div className="mt-3 rounded-lg border border-amber-400 bg-white p-2.5 text-xs text-amber-950">
+                <div className="font-bold">Confirm {apr.risk} execution?</div>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    className="btn btn-primary min-h-[44px] text-xs"
+                    disabled={busyKey === apr.approvalId}
+                    onClick={async () => {
+                      setConfirmAprId(null);
+                      await onDecideApproval(apr, "APPROVE");
+                    }}
+                  >
+                    Confirm &amp; Execute
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-secondary min-h-[44px] text-xs"
+                    onClick={() => setConfirmAprId(null)}
+                  >
+                    Go Back
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="mt-3 flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  className="btn btn-secondary min-h-[44px] text-xs"
+                  disabled={busyKey === apr.approvalId}
+                  onClick={() => void onDecideApproval(apr, "CANCEL")}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-primary min-h-[44px] text-xs"
+                  disabled={busyKey === apr.approvalId}
+                  onClick={() => (isHighRisk ? setConfirmAprId(apr.approvalId) : void onDecideApproval(apr, "APPROVE"))}
+                >
+                  <CheckCircle2 size={14} /> Approve &amp; Execute
+                </button>
+              </div>
+            )}
+          </div>
+        );
+      })}
+
+      {/* 6. Collapsible Technical Details */}
+      <div className="mt-3 border-t border-slate-100 pt-2">
+        <button
+          type="button"
+          aria-expanded={techOpen}
+          className="inline-flex min-h-[40px] cursor-pointer items-center gap-1 border-0 bg-transparent p-0 text-xs font-semibold text-slate-500 hover:text-[#142847]"
+          onClick={() => setTechOpen((v) => !v)}
+        >
+          {techOpen ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+          Technical details
+        </button>
+
+        {techOpen ? (
+          <div className="mt-2 space-y-2 rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs text-slate-700">
+            <div><strong>Request ID:</strong> {res.agentRequestId}</div>
+            <div><strong>Model:</strong> {res.providerUsed} • {res.modelUsed}</div>
+            {res.technicalExplanation ? (
+              <div className="whitespace-pre-wrap leading-relaxed text-slate-700">{res.technicalExplanation}</div>
+            ) : null}
+            {res.readyPrompt ? (
+              <div className="mt-2 rounded-lg border border-slate-200 bg-white p-2.5">
+                <div className="mb-1 flex items-center justify-between gap-2">
+                  <strong>Prompt for {res.readyPrompt.targetTool}</strong>
+                  <button
+                    type="button"
+                    className="btn btn-secondary min-h-[28px] px-2 py-1 text-[11px]"
+                    onClick={() => {
+                      void navigator.clipboard.writeText(res.readyPrompt!.promptText);
+                      onCopySuccess("Copied prompt.");
+                    }}
+                  >
+                    <Copy size={12} /> Copy
+                  </button>
+                </div>
+                <pre className="m-0 whitespace-pre-wrap text-[11.5px] text-slate-600">{res.readyPrompt.promptText}</pre>
+              </div>
+            ) : null}
+          </div>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
 export function AiOperationsView() {
-  const [subTab, setSubTab] = useState<AiSubTab>('AGENT');
+  const [subTab, setSubTab] = useState<AiSubTab>("AGENT");
   const [overview, setOverview] = useState<AiOverviewDto | null>(null);
   const [loading, setLoading] = useState(true);
-  const [err, setErr] = useState('');
-  const [notice, setNotice] = useState('');
+  const [err, setErr] = useState("");
+  const [notice, setNotice] = useState("");
 
-  // Agent Console state
-  const [prompt, setPrompt] = useState('');
-  const [mode, setMode] = useState<AiMode>('DIAGNOSE');
-  const [selectedProvider, setSelectedProvider] = useState<AiProviderId | ''>('');
-  const [selectedModel, setSelectedModel] = useState('');
+  // Conversational Agent state
+  const [conversation, setConversation] = useState<ChatTurn[]>([]);
+  const [draftInsert, setDraftInsert] = useState<{ text: string; seq: number } | null>(null);
+  const [mode, setMode] = useState<AiMode>("DIAGNOSE");
+  const [selectedProvider, setSelectedProvider] = useState<AiProviderId | "">("");
+  const [selectedModel, setSelectedModel] = useState("");
   const [runningId, setRunningId] = useState<string | null>(null);
-  const [latestResult, setLatestResult] = useState<AiQueryResultDto | null>(null);
+  const [elapsedSec, setElapsedSec] = useState(0);
   const [attachedFile, setAttachedFile] = useState<{ filename: string; content: string } | null>(null);
+  const [contextOpen, setContextOpen] = useState(true);
 
   // BYOK Provider Key Form state
   const [keyInputs, setKeyInputs] = useState<Partial<Record<AiProviderId, string>>>({});
   const [modelInputs, setModelInputs] = useState<Partial<Record<AiProviderId, string>>>({});
   const [liveCatalog, setLiveCatalog] = useState<Partial<Record<AiProviderId, AiModelOptionDto[]>>>({});
   const [modelSource, setModelSource] = useState<Partial<Record<AiProviderId, string>>>({});
-  const [busyKey, setBusyKey] = useState('');
+  const [busyKey, setBusyKey] = useState("");
+  const chatBottomRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!runningId) {
+      setElapsedSec(0);
+      return;
+    }
+    const start = Date.now();
+    const timer = window.setInterval(() => {
+      setElapsedSec(Math.floor((Date.now() - start) / 1000));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [runningId]);
 
   async function refreshProviderCatalog(pid: AiProviderId) {
     setBusyKey(`models_${pid}`);
     try {
       const r = await aiOpsWebApi.listProviderModels(pid);
       setLiveCatalog((prev) => ({ ...prev, [pid]: r.models }));
-      setModelSource((prev) => ({ ...prev, [pid]: r.note || (r.source === 'LIVE_API' ? `Live API (${r.models.length} models)` : `Catalog (${r.models.length} models)`) }));
+      setModelSource((prev) => ({
+        ...prev,
+        [pid]: r.note || (r.source === "LIVE_API" ? `Live API (${r.models.length} models)` : `Catalog (${r.models.length} models)`),
+      }));
     } catch (e) {
       setErr(e instanceof Error ? e.message : `Unable to fetch ${pid} models`);
     } finally {
-      setBusyKey('');
+      setBusyKey("");
     }
   }
 
   async function reloadOverview() {
-    setErr('');
+    setErr("");
     try {
       const res = await aiOpsWebApi.getOverview();
       setOverview(res);
     } catch (e) {
-      setErr(e instanceof Error ? e.message : 'Unable to load AI Operations Center.');
+      setErr(e instanceof Error ? e.message : "Unable to load AI Operations Center.");
     } finally {
       setLoading(false);
     }
@@ -94,28 +491,67 @@ export function AiOperationsView() {
     void reloadOverview();
   }, []);
 
-  async function handleRunQuery(customPrompt?: string, customMode?: AiMode) {
-    const q = (customPrompt ?? prompt).trim();
+  async function handleRunQuery(
+    customPrompt: string,
+    customMode?: AiMode,
+    overrideFile?: { filename: string; content: string } | null,
+  ) {
+    const q = customPrompt.trim();
     if (!q || runningId) return;
+    const activeMode = customMode || mode;
     const reqId = `AGT-${Date.now()}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
+    const userTurn: ChatTurn = {
+      id: `${reqId}-u`,
+      role: "user",
+      text: q,
+      mode: activeMode,
+      timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+    };
+
+    setConversation((prev) => [...prev, userTurn]);
     setRunningId(reqId);
-    setErr('');
-    setNotice('');
+    setErr("");
+    setNotice("");
+    const scrollBehaviorStart: ScrollBehavior =
+      typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
+    requestAnimationFrame(() => chatBottomRef.current?.scrollIntoView({ behavior: scrollBehaviorStart, block: "end" }));
+
     try {
       const res = await aiOpsWebApi.queryAgent({
         prompt: q,
-        mode: customMode || mode,
+        mode: activeMode,
         provider: selectedProvider || undefined,
         model: selectedModel.trim() || undefined,
         agentRequestId: reqId,
-        attachedFile: attachedFile || undefined,
+        attachedFile: (overrideFile !== undefined ? overrideFile : attachedFile) || undefined,
       });
-      setLatestResult(res.result);
+      setConversation((prev) => [
+        ...prev,
+        {
+          id: `${reqId}-a`,
+          role: "assistant",
+          result: res.result,
+          timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+        },
+      ]);
       await reloadOverview();
     } catch (e) {
-      setErr(e instanceof Error ? e.message : 'Agent run failed.');
+      const msg = e instanceof Error ? e.message : "Agent request could not complete.";
+      setErr(msg);
+      setConversation((prev) => [
+        ...prev,
+        {
+          id: `${reqId}-e`,
+          role: "error",
+          text: msg,
+          timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+        },
+      ]);
     } finally {
       setRunningId(null);
+      const scrollBehaviorEnd: ScrollBehavior =
+        typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
+      requestAnimationFrame(() => chatBottomRef.current?.scrollIntoView({ behavior: scrollBehaviorEnd, block: "end" }));
     }
   }
 
@@ -123,74 +559,136 @@ export function AiOperationsView() {
     if (!runningId) return;
     try {
       await aiOpsWebApi.stopRun(runningId);
-      setNotice(`Stopped agent run ${runningId}. Completed steps remain audited.`);
+      setNotice("Stopped agent run cleanly. Completed steps remain audited.");
       setRunningId(null);
       await reloadOverview();
     } catch (e) {
-      setErr(e instanceof Error ? e.message : 'Stop request failed.');
+      setErr(e instanceof Error ? e.message : "Stop request failed.");
     }
   }
 
-  async function handleApprovalDecision(approval: AiApprovalDto, decision: 'APPROVE' | 'CANCEL') {
+  async function handleApprovalDecision(approval: AiApprovalDto, decision: "APPROVE" | "CANCEL") {
     setBusyKey(approval.approvalId);
-    setErr('');
+    setErr("");
     try {
       const res = await aiOpsWebApi.decideApproval(approval.approvalId, decision);
       setNotice(`${res.approval.title}: ${res.approval.status}`);
       await reloadOverview();
     } catch (e) {
-      setErr(e instanceof Error ? e.message : 'Approval action failed.');
+      setErr(e instanceof Error ? e.message : "Approval action failed.");
     } finally {
-      setBusyKey('');
+      setBusyKey("");
     }
   }
 
+  const composerModels = useMemo<ComposerModelOption[]>(() => {
+    const out: ComposerModelOption[] = [];
+    const seen = new Set<string>();
+    const providers: AiProviderId[] = ["CLAUDE", "GEMINI", "OPENAI", "OPENROUTER"];
+    for (const pid of providers) {
+      const catalog = liveCatalog[pid] || overview?.modelCatalog?.[pid] || [];
+      for (const m of catalog.slice(0, 4)) {
+        const key = `${pid}:${m.id}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        out.push({
+          id: m.id,
+          provider: pid,
+          name: m.label || m.id,
+          desc: m.supportsVision
+            ? `${pid} model with receipt Vision support`
+            : `${pid} workspace diagnostic model`,
+          context: m.tier || "Standard context",
+        });
+      }
+    }
+    return out;
+  }, [liveCatalog, overview?.modelCatalog]);
+
+  const latestAssistantResult = useMemo(() => {
+    for (let i = conversation.length - 1; i >= 0; i--) {
+      if (conversation[i].role === "assistant" && conversation[i].result) {
+        return conversation[i].result!;
+      }
+    }
+    return null;
+  }, [conversation]);
+
+  const pendingApprovals = (overview?.approvals || []).filter((a) => a.status === "PENDING");
+  const openErrorsCount = overview?.errorCenter.openCount ?? 0;
+
   const aiTabs: Array<{ id: AiSubTab; label: string; icon: JSX.Element }> = [
-    { id: 'AGENT', label: 'Agent', icon: <Bot size={14} /> },
-    { id: 'ERRORS', label: `Errors (${overview?.errorCenter.openCount ?? 0})`, icon: <AlertTriangle size={14} /> },
-    { id: 'REPAIRS', label: `Repairs (${(overview?.approvals || []).filter((a) => a.status === 'PENDING').length})`, icon: <Wrench size={14} /> },
-    { id: 'PROVIDERS', label: 'Providers', icon: <KeyRound size={14} /> },
-    { id: 'PERMISSIONS', label: 'Permissions', icon: <Lock size={14} /> },
-    { id: 'USAGE', label: 'Usage', icon: <BarChart3 size={14} /> },
-    { id: 'ACTIVITY', label: 'Activity', icon: <Activity size={14} /> },
-    { id: 'MEMORY', label: 'Memory', icon: <BookOpen size={14} /> },
+    { id: "AGENT", label: "Agent", icon: <Bot size={14} /> },
+    { id: "ERRORS", label: `Errors (${openErrorsCount})`, icon: <AlertTriangle size={14} /> },
+    { id: "REPAIRS", label: `Repairs (${pendingApprovals.length})`, icon: <Wrench size={14} /> },
+    { id: "PROVIDERS", label: "Providers", icon: <KeyRound size={14} /> },
+    { id: "PERMISSIONS", label: "Permissions", icon: <Lock size={14} /> },
+    { id: "USAGE", label: "Usage", icon: <BarChart3 size={14} /> },
+    { id: "ACTIVITY", label: "Activity & Health", icon: <Activity size={14} /> },
+    { id: "MEMORY", label: "Memory", icon: <BookOpen size={14} /> },
   ];
 
   const todayStr = new Date().toISOString().slice(0, 10);
   const monthStr = todayStr.slice(0, 7);
-  const todayUsd = (overview?.usage || []).filter((u) => u.date === todayStr).reduce((s, u) => s + u.estimatedUsd, 0);
-  const monthUsd = (overview?.usage || []).filter((u) => u.month === monthStr).reduce((s, u) => s + u.estimatedUsd, 0);
+  const todayUsd = (overview?.usage || [])
+    .filter((u) => u.date === todayStr)
+    .reduce((s, u) => s + u.estimatedUsd, 0);
+  const monthUsd = (overview?.usage || [])
+    .filter((u) => u.month === monthStr)
+    .reduce((s, u) => s + u.estimatedUsd, 0);
+
+  const activeProvider = (selectedProvider || overview?.budget.preferredProvider || "CLAUDE") as AiProviderId;
+  const activeModeObj = PRIMARY_MODES.find((m) => m.id === mode);
 
   return (
-    <div style={{ display: 'grid', gap: 14 }}>
-      <div className="card">
-        <div className="toolbar-row" style={{ marginBottom: 10 }}>
-          <div>
-            <h3 className="card-title" style={{ marginBottom: 2, display: 'flex', alignItems: 'center', gap: 8 }}>
-              <Shield size={18} color="var(--green)" /> SnapNPay AI Operations Center (Admin Only)
-            </h3>
-            <div style={{ fontSize: 12.5, color: 'var(--muted)' }}>
-              Zero-overwrite workbook diagnostics, RNP traces, Drive/Gmail checks, BYOK Secret Vault & approval-gated repairs.
+    <div className="space-y-4">
+      {/* Header & Calm AI Navigation */}
+      <div className="card mb-0">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="min-w-0">
+            <div className="flex items-center gap-2">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#142847] text-white">
+                <Shield size={18} />
+              </div>
+              <div>
+                <h3 className="m-0 text-base font-extrabold text-[#142847] sm:text-lg">
+                  SnapNPay AI Operations
+                </h3>
+                <p className="m-0 text-xs text-slate-500">{TAB_DESCRIPTIONS[subTab]}</p>
+              </div>
             </div>
           </div>
-          <div style={{ display: 'flex', gap: 8 }}>
+
+          <div className="flex flex-wrap items-center gap-2">
             {runningId ? (
-              <button type="button" className="btn btn-danger" onClick={() => void handleStopAgent()}>
-                <OctagonX size={15} /> STOP AGENT
+              <button type="button" className="btn btn-danger min-h-[40px] px-3 py-1.5 text-xs" onClick={() => void handleStopAgent()}>
+                <OctagonX size={15} /> Stop Agent
               </button>
             ) : null}
-            <button type="button" className="btn btn-secondary" onClick={() => void reloadOverview()}>
-              <RefreshCw size={14} /> Refresh
+            {subTab === "AGENT" ? (
+              <button
+                type="button"
+                className="btn btn-secondary hidden min-h-[40px] px-3 py-1.5 text-xs lg:inline-flex"
+                onClick={() => setContextOpen((v) => !v)}
+              >
+                {contextOpen ? <PanelRightClose size={14} /> : <PanelRightOpen size={14} />}
+                {contextOpen ? "Hide Live Panel" : "Live Panel"}
+              </button>
+            ) : null}
+            <button type="button" className="btn btn-secondary min-h-[40px] px-3 py-1.5 text-xs" onClick={() => void reloadOverview()}>
+              <RefreshCw size={14} className={loading ? "snp-spin" : ""} /> Refresh
             </button>
           </div>
         </div>
 
-        <div className="nav-pills">
+        <div className="nav-pills mt-3" role="tablist" aria-label="AI Operations sections">
           {aiTabs.map((t) => (
             <button
               key={t.id}
               type="button"
-              className={`nav-btn ${subTab === t.id ? 'active' : ''}`}
+              role="tab"
+              aria-selected={subTab === t.id}
+              className={`nav-btn ${subTab === t.id ? "active" : ""}`}
               onClick={() => setSubTab(t.id)}
             >
               {t.icon} {t.label}
@@ -198,690 +696,512 @@ export function AiOperationsView() {
           ))}
         </div>
 
-        {err ? <div className="badge badge-err" style={{ marginTop: 10, padding: '8px 12px', borderRadius: 10 }}>{err}</div> : null}
-        {notice ? <div className="badge badge-ok" style={{ marginTop: 10, padding: '8px 12px', borderRadius: 10 }}>{notice}</div> : null}
+        {notice ? (
+          <div className="mt-3 flex items-center justify-between gap-2 rounded-xl border border-yellow-300 bg-yellow-50 px-3 py-2 text-xs font-semibold text-yellow-900">
+            <span className="flex items-center gap-2"><CheckCircle2 size={14} /> {notice}</span>
+            <button type="button" className="border-0 bg-transparent text-xs font-bold text-yellow-900 cursor-pointer" onClick={() => setNotice("")}>Dismiss</button>
+          </div>
+        ) : null}
+        {err && overview ? (
+          <div className="mt-3 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2.5 text-xs text-rose-900">
+            <div className="flex items-center justify-between gap-2">
+              <strong className="font-bold">Action could not finish cleanly</strong>
+              <button type="button" className="border-0 bg-transparent text-xs font-bold text-rose-800 cursor-pointer" onClick={() => setErr("")}>
+                Dismiss
+              </button>
+            </div>
+            <details className="mt-1">
+              <summary className="cursor-pointer font-semibold text-rose-700">Technical details</summary>
+              <div className="mt-1 whitespace-pre-wrap text-[11.5px] text-rose-800">{err}</div>
+            </details>
+          </div>
+        ) : null}
       </div>
 
-      {loading && !overview ? <div className="card">Loading AI Operations Center…</div> : null}
+      {/* Loading Skeleton or Honest Error Banner */}
+      {loading && !overview ? (
+        <div className="grid gap-3">
+          <div className="card h-36 animate-pulse motion-reduce:animate-none bg-white/80" />
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+            <div className="card h-28 animate-pulse motion-reduce:animate-none bg-white/80" />
+            <div className="card h-28 animate-pulse motion-reduce:animate-none bg-white/80" />
+          </div>
+        </div>
+      ) : null}
 
-      {subTab === 'AGENT' ? (
-        <div className="grid-2">
-          <div className="card">
-            <h4 className="card-title">Ask, Trace, Diagnose or Prepare Safe Fix</h4>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 10 }}>
-              {MODES.map((m) => (
-                <button
-                  key={m}
-                  type="button"
-                  className={`nav-btn ${mode === m ? 'active' : ''}`}
-                  style={{ minHeight: 32, padding: '4px 10px', fontSize: 12 }}
-                  onClick={() => setMode(m)}
-                >
-                  {m}
-                </button>
-              ))}
-            </div>
-            <div className="grid-2" style={{ gap: 10 }}>
-              <div className="field" style={{ marginBottom: 8 }}>
-                <label>Preferred Provider (Explicit — no silent switching)</label>
-                <select
-                  className="select"
-                  value={selectedProvider}
-                  onChange={(e) => {
-                    const nextP = (e.target.value || '') as AiProviderId | '';
-                    setSelectedProvider(nextP);
-                    setSelectedModel('');
-                  }}
-                >
-                  <option value="">Default ({overview?.budget.preferredProvider || 'CLAUDE'})</option>
-                  {(['CLAUDE', 'GEMINI', 'OPENAI', 'OPENROUTER'] as AiProviderId[]).map((p) => (
-                    <option key={p} value={p}>
-                      {p} ({overview?.providers[p]?.configured ? overview.providers[p].status : 'Not Configured'})
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div className="field" style={{ marginBottom: 8 }}>
-                <label>Model Selection (All Models Unlocked)</label>
-                {(() => {
-                  const activeProv = (selectedProvider || overview?.budget.preferredProvider || 'CLAUDE') as AiProviderId;
-                  const models = liveCatalog[activeProv] || overview?.modelCatalog?.[activeProv] || [];
-                  const savedModel = overview?.providers[activeProv]?.model || '';
-                  return (
+      {err && !overview ? <AiErrorFallbackCard message={err} onRetry={() => void reloadOverview()} /> : null}
+
+      {/* ====================================================================
+          PRIMARY EXPERIENCE: CONVERSATIONAL AI AGENT WORKSPACE
+         ==================================================================== */}
+      {subTab === "AGENT" ? (
+        <div className={`grid grid-cols-1 gap-4 ${contextOpen ? "lg:grid-cols-12" : ""}`}>
+          <div className={`${contextOpen ? "lg:col-span-8" : "col-span-full"} flex flex-col gap-3`}>
+            {/* Conversation Canvas */}
+            <div className="card mb-0 flex min-h-[340px] flex-col justify-between gap-4 bg-[#FAFCFF]">
+              {conversation.length === 0 && !runningId ? (
+                <div className="my-auto flex flex-col items-center px-2 py-6 text-center">
+                  <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-[#142847] text-white shadow-sm">
+                    <Sparkles size={22} />
+                  </div>
+                  <h2 className="m-0 text-xl font-extrabold text-[#142847] sm:text-2xl">How can I help?</h2>
+                  <p className="mt-1.5 max-w-lg text-sm text-slate-500">
+                    Ask about expenses, Sheets, Drive, users, errors, code or system health.
+                  </p>
+
+                  {/* Beginner-friendly Quick Actions that insert into composer */}
+                  <div className="mt-5 grid w-full max-w-2xl grid-cols-1 gap-2 sm:grid-cols-2">
+                    {QUICK_SHORTCUTS.map((qs) => (
+                      <button
+                        key={qs.label}
+                        type="button"
+                        onClick={() => {
+                          if (qs.mode) setMode(qs.mode);
+                          setDraftInsert({ text: qs.prompt, seq: Date.now() });
+                        }}
+                        className="flex min-h-[44px] cursor-pointer items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-left text-[13px] font-semibold text-[#142847] transition-colors hover:border-[#142847]/40 hover:bg-slate-50"
+                      >
+                        <span className="line-clamp-2">{qs.label}</span>
+                        <span className="shrink-0 text-[11px] font-bold text-slate-400">Insert</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ) : (
+                <div className="space-y-4">
+                  {conversation.map((turn) => {
+                    if (turn.role === "user") {
+                      return (
+                        <div key={turn.id} className="flex justify-end">
+                          <div className="max-w-[85%] rounded-2xl rounded-br-sm bg-[#142847] px-4 py-2.5 text-sm font-medium text-white shadow-xs">
+                            <div className="mb-1 flex items-center gap-2 text-[10.5px] font-bold uppercase tracking-wide text-slate-300">
+                              <span>{turn.mode || "DIAGNOSE"}</span>
+                              <span>•</span>
+                              <span>{turn.timestamp}</span>
+                            </div>
+                            <div className="whitespace-pre-wrap">{turn.text}</div>
+                          </div>
+                        </div>
+                      );
+                    }
+                    if (turn.role === "error") {
+                      return (
+                        <div key={turn.id} className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-900">
+                          <div className="font-bold">The AI check could not complete cleanly.</div>
+                          <details className="mt-1">
+                            <summary className="cursor-pointer font-semibold text-rose-700">Technical details</summary>
+                            <div className="mt-1 whitespace-pre-wrap text-rose-800">{turn.text}</div>
+                          </details>
+                        </div>
+                      );
+                    }
+                    return (
+                      <AssistantMessageCard
+                        key={turn.id}
+                        turn={turn}
+                        busyKey={busyKey}
+                        onFollowUp={(p, m) => void handleRunQuery(p, m)}
+                        onDecideApproval={handleApprovalDecision}
+                        onCopySuccess={(msg) => setNotice(msg)}
+                      />
+                    );
+                  })}
+
+                  {runningId ? (
+                    <div className="rounded-2xl border border-slate-200 bg-white p-4">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2.5">
+                          <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-[#142847]/10 text-[#142847]">
+                            <Bot size={15} className="snp-spin" />
+                          </div>
+                          <div>
+                            <div className="text-sm font-extrabold text-[#142847]">Analyzing request…</div>
+                            <div className="text-xs text-slate-500">
+                              Running {mode.toLowerCase()} checks across SnapNPay &amp; Google Workspace ({elapsedSec}s)
+                            </div>
+                          </div>
+                        </div>
+                        <button type="button" className="btn btn-danger min-h-[36px] px-3 py-1 text-xs" onClick={() => void handleStopAgent()}>
+                          <OctagonX size={13} /> Stop
+                        </button>
+                      </div>
+                    </div>
+                  ) : null}
+
+                  <div ref={chatBottomRef} />
+                </div>
+              )}
+
+              {/* Bottom AI Composer Section */}
+              <div className="space-y-2 border-t border-slate-200/70 pt-3">
+                {/* Secondary compact Mode & Provider strip (uncluttered) */}
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-1" role="group" aria-label="Agent mode">
+                    {PRIMARY_MODES.map((m) => (
+                      <button
+                        key={m.id}
+                        type="button"
+                        aria-pressed={mode === m.id}
+                        title={m.hint}
+                        onClick={() => setMode(m.id)}
+                        className={`min-h-[40px] sm:min-h-[34px] cursor-pointer rounded-full border px-3 py-1 text-xs font-bold transition-colors ${
+                          mode === m.id
+                            ? "border-[#142847] bg-[#142847] text-white"
+                            : "border-slate-200 bg-white text-[#142847] hover:bg-slate-50"
+                        }`}
+                      >
+                        {m.label}
+                      </button>
+                    ))}
                     <select
-                      className="select"
-                      value={selectedModel}
-                      onChange={(e) => setSelectedModel(e.target.value)}
+                      aria-label="Additional agent modes"
+                      value={EXTRA_MODES.some((e) => e.id === mode) ? mode : ""}
+                      onChange={(e) => e.target.value && setMode(e.target.value as AiMode)}
+                      className="min-h-[34px] rounded-full border border-slate-200 bg-white px-2.5 text-xs font-bold text-[#142847]"
                     >
-                      <option value="">Provider Default ({savedModel || 'Auto'})</option>
-                      {models.map((m) => (
-                        <option key={m.id} value={m.id}>
-                          {m.label} {m.supportsVision ? '• Vision' : ''}
+                      <option value="">More…</option>
+                      {EXTRA_MODES.map((em) => (
+                        <option key={em.id} value={em.id}>
+                          {em.label}
                         </option>
                       ))}
                     </select>
-                  );
-                })()}
-              </div>
-            </div>
-            <div className="field">
-              <label>Operational Request or Trace Command</label>
-              <textarea
-                className="textarea"
-                rows={4}
-                value={prompt}
-                onChange={(e) => setPrompt(e.target.value)}
-                placeholder="e.g. Trace reimbursement RNP-20261214-XXXX, or Why can't Vishwajeet log in?"
-              />
-            </div>
-            <div className="field">
-              <label>Optional Workbook Export / CSV / JSON / Log Attachment</label>
-              <input
-                type="file"
-                accept=".csv,.json,.md,.txt,.log"
-                onChange={async (e) => {
-                  const f = e.target.files?.[0];
-                  if (!f) {
-                    setAttachedFile(null);
-                    return;
-                  }
-                  const text = await f.text();
-                  setAttachedFile({ filename: f.name, content: text.slice(0, 150000) });
-                }}
-              />
-              {attachedFile ? (
-                <div style={{ fontSize: 12, color: 'var(--green)', marginTop: 4 }}>
-                  Attached: {attachedFile.filename} ({Math.round(attachedFile.content.length / 1024)} KB)
+                  </div>
+
+                  <div className="text-[11.5px] font-medium text-slate-500">
+                    {activeModeObj ? activeModeObj.hint : `Mode: ${mode}`}
+                  </div>
                 </div>
-              ) : null}
-            </div>
-            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 12 }}>
-              <button
-                type="button"
-                className="btn btn-primary"
-                disabled={Boolean(runningId) || !prompt.trim()}
-                onClick={() => void handleRunQuery()}
-              >
-                <Play size={15} /> {runningId ? 'Running Operational Checks…' : `Run (${mode})`}
-              </button>
-              <button
-                type="button"
-                className="btn btn-secondary"
-                onClick={() => {
-                  const id = window.prompt('Enter Reimbursement ID (RNP-...) or MOB-... clientRequestId:');
-                  if (id) {
-                    setPrompt(`Trace reimbursement ${id.trim()}`);
-                    void handleRunQuery(`Trace reimbursement ${id.trim()}`, 'DIAGNOSE');
-                  }
-                }}
-              >
-                Trace RNP-XXXX
-              </button>
-            </div>
-            <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--secondary)', marginBottom: 6 }}>Quick Actions</div>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-              {QUICK_PROMPTS.map((qp) => (
-                <button
-                  key={qp}
-                  type="button"
-                  className="btn btn-secondary"
-                  style={{ minHeight: 32, padding: '4px 10px', fontSize: 12 }}
-                  onClick={() => {
-                    setPrompt(qp);
-                    void handleRunQuery(qp, 'DIAGNOSE');
+
+                {/* ChatGPT / Claude Frosted Composer (integrated PromptInput) */}
+                <PromptInput
+                  enhanceAvailable={false}
+                  busy={Boolean(runningId)}
+                  attachedTextFile={attachedFile}
+                  onAttachTextFile={(f) => setAttachedFile(f)}
+                  availableModels={composerModels}
+                  selectedModel={selectedModel || overview?.providers[activeProvider]?.model}
+                  onSelectModel={(modelId, providerId) => {
+                    setSelectedProvider(providerId);
+                    setSelectedModel(modelId);
                   }}
-                >
-                  {qp}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div className="card">
-            <h4 className="card-title">Operational Output & Progress</h4>
-            {!latestResult ? (
-              <div style={{ fontSize: 13.5, color: 'var(--muted)' }}>
-                Run a query on the left to inspect Google Sheets workbook formulas, Drive receipts, user login blockers, or trace claims. Financial edits always pause for your explicit confirmation.
-              </div>
-            ) : (
-              <div style={{ display: 'grid', gap: 10 }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
-                  <span className="badge badge-ok">{latestResult.providerUsed} • {latestResult.modelUsed}</span>
-                  <span className="badge badge-warn">{latestResult.risk}</span>
-                </div>
-                <div style={{ padding: 12, borderRadius: 12, background: 'var(--warm)', border: '1px solid var(--border)' }}>
-                  <div style={{ fontWeight: 800, color: 'var(--deep-green)', marginBottom: 4 }}>Plain-Language Summary</div>
-                  <div style={{ fontSize: 13.5, whiteSpace: 'pre-wrap', lineHeight: 1.6 }}>{latestResult.simpleExplanation}</div>
-                </div>
-                <div style={{ fontSize: 13, lineHeight: 1.7 }}>
-                  <div><strong>What Happened:</strong> {latestResult.whatHappened}</div>
-                  <div><strong>Where:</strong> {latestResult.where}</div>
-                  <div><strong>Why:</strong> {latestResult.why}</div>
-                  <div><strong>What I Did:</strong> {latestResult.whatIDid}</div>
-                  <div><strong>Result:</strong> {latestResult.result}</div>
-                  <div><strong>Next Step:</strong> {latestResult.nextStep}</div>
-                </div>
-                <div>
-                  <div style={{ fontSize: 12, fontWeight: 800, color: 'var(--secondary)', marginBottom: 4 }}>Operational Steps</div>
-                  {latestResult.steps.map((s, idx) => (
-                    <div key={idx} style={{ fontSize: 12.5, padding: '2px 0' }}>
-                      {s.status === 'DONE' ? '✓' : s.status === 'STOPPED' ? '■' : '✕'} {s.label} {s.detail ? `(${s.detail})` : ''}
-                    </div>
-                  ))}
-                </div>
-                {latestResult.links && latestResult.links.length > 0 ? (
-                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-                    {latestResult.links.map((lnk, idx) => (
-                      <a
-                        key={`${lnk.url}_${idx}`}
-                        href={lnk.url}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="btn btn-secondary"
-                        style={{ minHeight: 30, padding: '4px 10px', fontSize: 12 }}
-                      >
-                        {lnk.label}
-                      </a>
-                    ))}
-                  </div>
-                ) : null}
-                {latestResult.previewTable && latestResult.previewTable.rows.length > 0 ? (
-                  <div className="table-scroll" style={{ padding: 10, borderRadius: 12, border: '1px solid var(--border)', background: '#fff' }}>
-                    <div style={{ fontSize: 12.5, fontWeight: 800, color: 'var(--deep-green)', marginBottom: 6 }}>
-                      {latestResult.previewTable.title}
-                    </div>
-                    <table className="data-table" style={{ fontSize: 12 }}>
-                      <thead>
-                        <tr>
-                          {latestResult.previewTable.columns.map((col) => (
-                            <th key={col}>{col}</th>
-                          ))}
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {latestResult.previewTable.rows.map((row, rIdx) => (
-                          <tr key={rIdx}>
-                            {row.map((cell, cIdx) => (
-                              <td key={cIdx}>{String(cell)}</td>
-                            ))}
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                    {latestResult.previewTable.footer ? (
-                      <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--secondary)', marginTop: 6 }}>
-                        {latestResult.previewTable.footer}
-                      </div>
-                    ) : null}
-                  </div>
-                ) : null}
-                {latestResult.proposedApprovals.map((apr) => (
-                  <div key={apr.approvalId} style={{ padding: 12, borderRadius: 12, background: '#FFFBEB', border: '1px solid #FDE68A' }}>
-                    <div style={{ fontWeight: 800, color: '#92400E' }}>Approval Required ({apr.risk}): {apr.title}</div>
-                    <div style={{ fontSize: 12.5, marginTop: 4 }}>
-                      <div><strong>Where:</strong> {apr.where}</div>
-                      <div><strong>Before:</strong> {apr.oldValue} → <strong>After:</strong> {apr.newValue}</div>
-                      <div><strong>Rollback:</strong> {apr.rollbackMethod}</div>
-                    </div>
-                    <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
-                      <button type="button" className="btn btn-primary" disabled={busyKey === apr.approvalId} onClick={() => void handleApprovalDecision(apr, 'APPROVE')}>
-                        Approve &amp; Execute
-                      </button>
-                      <button type="button" className="btn btn-secondary" disabled={busyKey === apr.approvalId} onClick={() => void handleApprovalDecision(apr, 'CANCEL')}>
-                        Cancel
-                      </button>
-                    </div>
-                  </div>
-                ))}
-                {latestResult.readyPrompt ? (
-                  <div style={{ padding: 10, borderRadius: 10, border: '1px solid var(--border)', background: '#fff' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
-                      <strong style={{ fontSize: 12 }}>Copy Prompt for {latestResult.readyPrompt.targetTool}</strong>
-                      <button
-                        type="button"
-                        className="btn btn-secondary"
-                        style={{ minHeight: 28, padding: '2px 8px', fontSize: 11.5 }}
-                        onClick={() => {
-                          void navigator.clipboard.writeText(latestResult.readyPrompt!.promptText);
-                          setNotice('Copied engineering prompt.');
+                  draftInsert={draftInsert}
+                  onDraftApplied={() => setDraftInsert(null)}
+                  placeholder="Ask SnapNPay AI anything… (type / for quick skills)"
+                  secondaryControls={
+                    <div className="flex items-center gap-1.5">
+                      <select
+                        aria-label="Select AI Provider"
+                        value={selectedProvider}
+                        onChange={(e) => {
+                          setSelectedProvider((e.target.value || "") as AiProviderId | "");
+                          setSelectedModel("");
                         }}
+                        className="h-[38px] max-w-[165px] rounded-xl border border-slate-200 bg-white px-2.5 text-xs font-bold text-[#142847]"
                       >
-                        <Copy size={12} /> Copy
-                      </button>
+                        <option value="">Auto ({overview?.budget.preferredProvider || "CLAUDE"})</option>
+                        {(["CLAUDE", "GEMINI", "OPENAI", "OPENROUTER"] as AiProviderId[]).map((pid) => (
+                          <option key={pid} value={pid}>
+                            {pid} {overview?.providers[pid]?.configured ? "✓" : ""}
+                          </option>
+                        ))}
+                      </select>
                     </div>
-                    <pre style={{ margin: 0, fontSize: 11.5, whiteSpace: 'pre-wrap', color: 'var(--secondary)' }}>
-                      {latestResult.readyPrompt.promptText}
-                    </pre>
-                  </div>
-                ) : null}
-              </div>
-            )}
-          </div>
-        </div>
-      ) : null}
-
-      {subTab === 'ERRORS' && overview ? (
-        <div className="card table-scroll">
-          <h4 className="card-title">AI Operations Error Center ({overview.errorCenter.openCount} Open)</h4>
-          <table className="data-table">
-            <thead>
-              <tr><th>Error Code</th><th>Severity</th><th>Service</th><th>Occurrences</th><th>Recommended Fix</th><th>Actions</th></tr>
-            </thead>
-            <tbody>
-              {overview.errorCenter.errors.length === 0 ? (
-                <tr><td colSpan={6}>No open system errors detected.</td></tr>
-              ) : overview.errorCenter.errors.map((e) => (
-                <tr key={e.errorCode}>
-                  <td>
-                    <strong>{e.errorCode}</strong>
-                    <div style={{ fontSize: 11.5, color: 'var(--muted)' }}>{e.sampleMessage}</div>
-                  </td>
-                  <td><span className={`badge ${e.severity === 'CRITICAL' || e.severity === 'HIGH' ? 'badge-err' : 'badge-warn'}`}>{e.severity}</span></td>
-                  <td>{e.service}</td>
-                  <td>{e.occurrences}× ({e.status})</td>
-                  <td style={{ fontSize: 12.5 }}>{e.recommendedFix}</td>
-                  <td style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                    <button
-                      type="button"
-                      className="btn btn-secondary"
-                      style={{ minHeight: 32, padding: '4px 10px', fontSize: 12 }}
-                      onClick={() => {
-                        setSubTab('AGENT');
-                        setPrompt(`Explain and diagnose error ${e.errorCode}: ${e.sampleMessage}`);
-                        void handleRunQuery(`Explain and diagnose error ${e.errorCode}: ${e.sampleMessage}`, 'DIAGNOSE');
-                      }}
-                    >
-                      Analyze
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-secondary"
-                      style={{ minHeight: 32, padding: '4px 10px', fontSize: 12 }}
-                      onClick={async () => {
-                        await aiOpsWebApi.ignoreErrorCode(e.errorCode);
-                        await reloadOverview();
-                      }}
-                    >
-                      Ignore
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      ) : null}
-
-      {subTab === 'REPAIRS' && overview ? (
-        <div className="card">
-          <h4 className="card-title">Approval-Gated Repairs & Rollback Controls</h4>
-          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 14 }}>
-            <button
-              type="button"
-              className="btn btn-secondary"
-              onClick={async () => {
-                const res = await aiOpsWebApi.runTool('workspace.repair_sheets_safe', { dryRun: true });
-                setNotice(res.approvalRequired ? `Approval queued: ${res.approval?.title}` : 'Dry-run sheet preview complete.');
-                await reloadOverview();
-              }}
-            >
-              Preview Safe Sheet Repair
-            </button>
-            <button
-              type="button"
-              className="btn btn-secondary"
-              onClick={async () => {
-                const res = await aiOpsWebApi.runTool('workspace.fix_duplicates', {});
-                setNotice(res.approvalRequired ? `Approval queued: ${res.approval?.title}` : 'Duplicate verification complete.');
-                await reloadOverview();
-              }}
-            >
-              Fix Registry Row Duplicates
-            </button>
-          </div>
-          {overview.approvals.length === 0 ? (
-            <div style={{ fontSize: 13.5, color: 'var(--muted)' }}>No approval requests queued or executed yet.</div>
-          ) : overview.approvals.map((a) => (
-            <div key={a.approvalId} className="card" style={{ marginBottom: 10 }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-                <strong>{a.title}</strong>
-                <span className={`badge ${a.status === 'EXECUTED' ? 'badge-ok' : a.status === 'PENDING' ? 'badge-warn' : 'badge-err'}`}>
-                  {a.status}
-                </span>
-              </div>
-              <div style={{ fontSize: 13, marginTop: 6 }}>
-                <div><strong>Where:</strong> {a.where} • <strong>Risk:</strong> {a.risk}</div>
-                <div><strong>Before:</strong> {a.oldValue} → <strong>After:</strong> {a.newValue}</div>
-                <div><strong>Rollback Method:</strong> {a.rollbackMethod}</div>
-                {a.executionResult ? <div style={{ color: 'var(--green)', marginTop: 4 }}>Result: {a.executionResult}</div> : null}
-              </div>
-              <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
-                {a.status === 'PENDING' ? (
-                  <>
-                    <button type="button" className="btn btn-primary" disabled={busyKey === a.approvalId} onClick={() => void handleApprovalDecision(a, 'APPROVE')}>
-                      Approve &amp; Execute
-                    </button>
-                    <button type="button" className="btn btn-secondary" disabled={busyKey === a.approvalId} onClick={() => void handleApprovalDecision(a, 'CANCEL')}>
-                      Cancel
-                    </button>
-                  </>
-                ) : null}
-                {a.status === 'EXECUTED' && a.rollbackPayload ? (
-                  <button
-                    type="button"
-                    className="btn btn-secondary"
-                    disabled={busyKey === a.approvalId}
-                    onClick={async () => {
-                      setBusyKey(a.approvalId);
-                      try {
-                        await aiOpsWebApi.rollbackApproval(a.approvalId);
-                        setNotice(`Rolled back ${a.title}.`);
-                        await reloadOverview();
-                      } finally {
-                        setBusyKey('');
-                      }
-                    }}
-                  >
-                    <RotateCcw size={14} /> Rollback
-                  </button>
-                ) : null}
-              </div>
-            </div>
-          ))}
-        </div>
-      ) : null}
-
-      {subTab === 'PROVIDERS' && overview ? (
-        <div className="grid-2">
-          {(['CLAUDE', 'GEMINI', 'OPENAI', 'OPENROUTER'] as AiProviderId[]).map((pid) => {
-            const p = overview.providers[pid];
-            const modelList = liveCatalog[pid] || overview.modelCatalog?.[pid] || [];
-            const currentModel = modelInputs[pid] ?? p.model;
-            const isDefault = overview.budget.preferredProvider === pid;
-            return (
-              <div key={pid} className="card">
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8, gap: 8 }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                    <AiProviderBrandSvg provider={pid} size={30} />
-                    <div>
-                      <strong style={{ display: 'block', lineHeight: 1.2 }}>{pid}</strong>
-                      <span className="muted" style={{ fontSize: 11.5 }}>
-                        {isDefault ? '★ Default Agent Provider' : 'Syncs across Web & Mobile'}
-                      </span>
-                    </div>
-                  </div>
-                  <span className={`badge ${p.status === 'CONNECTED' ? 'badge-ok' : p.status === 'FAILED' ? 'badge-err' : 'badge-warn'}`}>
-                    {p.status}
-                  </span>
-                </div>
-                <div style={{ fontSize: 12.5, color: 'var(--muted)', marginBottom: 10 }}>
-                  Stored Key: <strong>{p.maskedKey || 'Not set'}</strong>
-                  {p.lastTestedAt ? ` • Tested: ${p.lastTestedAt.slice(0, 16).replace('T', ' ')}` : ''}
-                </div>
-                {p.lastError ? <div className="badge badge-err" style={{ marginBottom: 8 }}>{p.lastError}</div> : null}
-                <div className="field">
-                  <label>{p.configured ? 'Replace API Key (Encrypted Server Vault)' : 'Add API Key (Encrypted Server Vault)'}</label>
-                  <input
-                    type="password"
-                    className="input"
-                    value={keyInputs[pid] || ''}
-                    onChange={(e) => setKeyInputs((prev) => ({ ...prev, [pid]: e.target.value }))}
-                    placeholder={`Enter ${pid} API key (never shown after save)`}
-                  />
-                </div>
-                <div className="field">
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 4 }}>
-                    <label style={{ marginBottom: 0 }}>Select Model (All Available Models)</label>
-                    <button
-                      type="button"
-                      className="btn btn-ghost"
-                      style={{ minHeight: 24, padding: '2px 8px', fontSize: 11.5 }}
-                      disabled={busyKey === `models_${pid}`}
-                      onClick={() => void refreshProviderCatalog(pid)}
-                    >
-                      <RefreshCw size={12} /> {busyKey === `models_${pid}` ? 'Fetching…' : 'Load Live Models'}
-                    </button>
-                  </div>
-                  <select
-                    className="select"
-                    style={{ marginBottom: 6 }}
-                    value={modelList.some((m) => m.id === currentModel) ? currentModel : ''}
-                    onChange={(e) => {
-                      if (e.target.value) setModelInputs((prev) => ({ ...prev, [pid]: e.target.value }));
-                    }}
-                  >
-                    <option value="">-- Choose from {modelList.length} model(s) or type custom below --</option>
-                    {modelList.map((m) => (
-                      <option key={m.id} value={m.id}>
-                        {m.label} {m.supportsVision ? '• Vision OCR' : ''}
-                      </option>
-                    ))}
-                  </select>
-                  <input
-                    className="input"
-                    value={currentModel}
-                    placeholder={`Or enter exact ${pid} model ID…`}
-                    onChange={(e) => setModelInputs((prev) => ({ ...prev, [pid]: e.target.value }))}
-                  />
-                  {modelSource[pid] ? (
-                    <div className="muted" style={{ fontSize: 11.5, marginTop: 4 }}>{modelSource[pid]}</div>
-                  ) : null}
-                </div>
-                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                  <button
-                    type="button"
-                    className="btn btn-primary"
-                    disabled={busyKey === `save_${pid}`}
-                    onClick={async () => {
-                      setBusyKey(`save_${pid}`);
-                      setErr('');
-                      try {
-                        await aiOpsWebApi.saveProvider(pid, {
-                          apiKey: keyInputs[pid] || undefined,
-                          model: modelInputs[pid] ?? p.model,
-                          enabled: true,
-                        });
-                        setKeyInputs((prev) => ({ ...prev, [pid]: '' }));
-                        setNotice(`${pid} settings encrypted & saved across Web + App.`);
-                        await reloadOverview();
-                      } catch (e) {
-                        setErr(e instanceof Error ? e.message : 'Save failed');
-                      } finally {
-                        setBusyKey('');
-                      }
-                    }}
-                  >
-                    Save Key / Model
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-secondary"
-                    disabled={busyKey === `test_${pid}`}
-                    onClick={async () => {
-                      setBusyKey(`test_${pid}`);
-                      setErr('');
-                      try {
-                        const r = await aiOpsWebApi.testProvider(pid);
-                        if (r.ok) setNotice(`${pid}: ${r.detail}`);
-                        else setErr(`${pid}: ${r.detail}`);
-                        await reloadOverview();
-                      } catch (e) {
-                        setErr(e instanceof Error ? e.message : 'Connection test failed');
-                      } finally {
-                        setBusyKey('');
-                      }
-                    }}
-                  >
-                    Test Connection
-                  </button>
-                  {!isDefault ? (
-                    <button
-                      type="button"
-                      className="btn btn-secondary"
-                      disabled={busyKey === `def_${pid}`}
-                      onClick={async () => {
-                        setBusyKey(`def_${pid}`);
-                        try {
-                          await aiOpsWebApi.updateBudget({ preferredProvider: pid });
-                          setNotice(`${pid} is now default across Web & Mobile.`);
-                          await reloadOverview();
-                        } finally {
-                          setBusyKey('');
-                        }
-                      }}
-                    >
-                      Set Default
-                    </button>
-                  ) : null}
-                  <button
-                    type="button"
-                    className="btn btn-secondary"
-                    onClick={async () => {
-                      await aiOpsWebApi.saveProvider(pid, { enabled: !p.enabled });
-                      await reloadOverview();
-                    }}
-                  >
-                    {p.enabled ? 'Disable' : 'Enable'}
-                  </button>
-                  {p.configured && !p.envConfigured ? (
-                    <button
-                      type="button"
-                      className="btn btn-danger"
-                      onClick={async () => {
-                        await aiOpsWebApi.deleteProvider(pid);
-                        setNotice(`${pid} key deleted from vault.`);
-                        await reloadOverview();
-                      }}
-                    >
-                      <Trash2 size={14} /> Delete
-                    </button>
-                  ) : null}
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      ) : null}
-
-      {subTab === 'PERMISSIONS' && overview ? (
-        <div className="grid-2">
-          <div className="card">
-            <h4 className="card-title"><Sliders size={15} /> Google Workspace & Agent Capabilities</h4>
-            {(
-              [
-                ['gmailRead', 'Gmail Read (Scoped snapnpay alerts)'],
-                ['gmailDraft', 'Gmail Draft Only'],
-                ['gmailSendWhitelisted', 'Gmail Send Whitelisted Templates'],
-                ['driveRead', 'Google Drive Read / Verify'],
-                ['driveRepairLinks', 'Drive Repair Receipt Links'],
-                ['driveCreateFolders', 'Drive Create Private Employee Folders'],
-                ['sheetsRead', 'Google Sheets Read & Formula Audit'],
-                ['sheetsSafeRepair', 'Sheets Safe Auto-Repair (Headers/Formulas)'],
-                ['sheetsAdminEdit', 'Sheets Admin Approved Cell Edit'],
-                ['appsScriptInspect', 'Apps Script Read & Properties Metadata'],
-                ['codeRead', 'Repository Architecture Read Access'],
-                ['deploymentInspect', 'Deployment Inspection'],
-                ['autoSafeRepair', 'Allow Automatic Level-2 Safe Repairs'],
-              ] as const
-            ).map(([k, label]) => (
-              <div key={k} className="toggle-row">
-                <span>{label}</span>
-                <input
-                  type="checkbox"
-                  checked={Boolean(overview.permissions[k])}
-                  onChange={async (e) => {
-                    await aiOpsWebApi.updatePermissions({ [k]: e.target.checked });
-                    await reloadOverview();
+                  }
+                  onSend={({ prompt: textPrompt, attachedTextFile: file }) => {
+                    void handleRunQuery(textPrompt, mode, file);
                   }}
                 />
               </div>
-            ))}
-          </div>
-          <div className="card">
-            <h4 className="card-title">Hard Security Enforcements (Immutable)</h4>
-            <div style={{ fontSize: 13.5, lineHeight: 1.8 }}>
-              <div style={{ color: 'var(--green)' }}>✓ <strong>ALLOW (Level 1):</strong> Read Sheets, Drive, Gmail, Logs, Code</div>
-              <div style={{ color: '#92400E' }}>⚠ <strong>CONFIRMATION REQUIRED (Level 3/4):</strong> User roles, cell edits, Drive folders, email sends, production deploys</div>
-              <div style={{ color: 'var(--danger)' }}>✕ <strong>BLOCKED ALWAYS:</strong> Reveal API keys, export secrets, reveal passwords, bypass RBAC, delete organization, raw sheet overwrites</div>
             </div>
           </div>
-        </div>
-      ) : null}
 
-      {subTab === 'USAGE' && overview ? (
-        <div className="card">
-          <h4 className="card-title">AI Usage, Spend Controls & Routing Policy</h4>
-          <div className="grid-kpis" style={{ marginBottom: 14 }}>
-            <div className="kpi-tile"><div className="kpi-val">${todayUsd.toFixed(4)}</div><div className="kpi-lbl">Today Spend (Cap ${overview.budget.maxDailyUsd})</div></div>
-            <div className="kpi-tile"><div className="kpi-val">${monthUsd.toFixed(4)}</div><div className="kpi-lbl">Month Spend (Cap ${overview.budget.maxMonthlyUsd})</div></div>
-            <div className="kpi-tile"><div className="kpi-val">{overview.budget.preferredProvider}</div><div className="kpi-lbl">Primary Provider</div></div>
-          </div>
-          <div className="toggle-row">
-            <span>Allow Explicit Auto-Fallback Between Configured Providers (Disabled by default)</span>
-            <input
-              type="checkbox"
-              checked={overview.budget.autoFallback}
-              onChange={async (e) => {
-                await aiOpsWebApi.updateBudget({ autoFallback: e.target.checked });
-                await reloadOverview();
-              }}
-            />
-          </div>
-        </div>
-      ) : null}
-
-      {subTab === 'ACTIVITY' && overview ? (
-        <div style={{ display: 'grid', gap: 14 }}>
-          <div className="card">
-            <h4 className="card-title">AI Agent System Check (All Subsystems)</h4>
-            {overview.systemCheck.map((item) => (
-              <div key={item.service} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '8px 0', borderBottom: '1px solid var(--border)', gap: 8, flexWrap: 'wrap' }}>
-                <div>
-                  <strong>{item.service}</strong>
-                  <div style={{ fontSize: 12.5, color: 'var(--muted)' }}>{item.what} • {item.why}</div>
+          {/* Right Panel: Collapsible Live Operation Sidebar (Desktop) */}
+          {contextOpen ? (
+            <aside className="space-y-3 lg:col-span-4">
+              <div className="card mb-0">
+                <div className="flex items-center justify-between gap-2">
+                  <h4 className="card-title m-0 text-sm">Live Operation</h4>
+                  <span
+                    className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
+                      runningId
+                        ? "bg-sky-50 text-sky-700"
+                        : pendingApprovals.length > 0
+                          ? "bg-amber-100 text-amber-900"
+                          : "bg-yellow-100 text-yellow-900"
+                    }`}
+                  >
+                    {runningId
+                      ? "Analyzing..."
+                      : pendingApprovals.length > 0
+                        ? `${pendingApprovals.length} Approval Pending`
+                        : "Ready"}
+                  </span>
                 </div>
-                <span className={`badge ${item.status === 'READY' ? 'badge-ok' : item.status === 'FAILED' ? 'badge-err' : 'badge-warn'}`}>
-                  {item.status === 'READY' ? <CheckCircle2 size={12} /> : <AlertTriangle size={12} />} {item.status}
-                </span>
+
+                <div className="mt-3 space-y-2.5 text-xs">
+                  <div className="flex items-center justify-between rounded-xl border border-slate-100 bg-slate-50 px-3 py-2">
+                    <span className="text-slate-500">AI Connection</span>
+                    <span className="flex items-center gap-1.5 font-bold text-[#142847]">
+                      <AiProviderBrandSvg provider={activeProvider} size={16} />
+                      {activeProvider}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between rounded-xl border border-slate-100 bg-slate-50 px-3 py-2">
+                    <span className="text-slate-500">Active Model</span>
+                    <span className="max-w-[160px] truncate font-mono font-bold text-[#142847]">
+                      {selectedModel || overview?.providers[activeProvider]?.model || "Default"}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between rounded-xl border border-slate-100 bg-slate-50 px-3 py-2">
+                    <span className="text-slate-500">Open Errors</span>
+                    <button
+                      type="button"
+                      onClick={() => setSubTab("ERRORS")}
+                      className="cursor-pointer border-0 bg-transparent p-0 font-bold text-[#142847] underline"
+                    >
+                      {openErrorsCount} open
+                    </button>
+                  </div>
+                  <div className="flex items-center justify-between rounded-xl border border-slate-100 bg-slate-50 px-3 py-2">
+                    <span className="text-slate-500">Waiting Approvals</span>
+                    <button
+                      type="button"
+                      onClick={() => setSubTab("REPAIRS")}
+                      className="cursor-pointer border-0 bg-transparent p-0 font-bold text-[#142847] underline"
+                    >
+                      {pendingApprovals.length} pending
+                    </button>
+                  </div>
+                </div>
+
+                {latestAssistantResult?.links && latestAssistantResult.links.length > 0 ? (
+                  <div className="mt-3 border-t border-slate-100 pt-3">
+                    <div className="mb-1.5 text-[11px] font-bold uppercase text-slate-500">Recent Workspace Links</div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {latestAssistantResult.links.map((l, idx) => (
+                        <a
+                          key={idx}
+                          href={l.url}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="btn btn-secondary min-h-[34px] px-2.5 py-1 text-[11.5px]"
+                        >
+                          <ExternalLink size={12} /> {l.label}
+                        </a>
+                      ))}
+                    </div>
+                  </div>
+                ) : null}
               </div>
-            ))}
-          </div>
-          <div className="card table-scroll">
-            <h4 className="card-title">AI Operations Audit Trail</h4>
-            <table className="data-table">
-              <thead><tr><th>Time</th><th>Actor</th><th>Tool</th><th>Action</th><th>Risk</th><th>Result</th></tr></thead>
-              <tbody>
-                {overview.activity.map((a, idx) => (
-                  <tr key={`${a.agentRequestId}-${idx}`}>
-                    <td>{a.timestamp.slice(0, 19).replace('T', ' ')}</td>
-                    <td>{a.adminUser}</td>
-                    <td>{a.tool}</td>
-                    <td>{a.action} ({a.approvalStatus})</td>
-                    <td>{a.risk}</td>
-                    <td>{a.result}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+
+              {pendingApprovals.length > 0 ? (
+                <div className="card mb-0 border border-amber-200 bg-[#FFFDF7]">
+                  <div className="text-xs font-extrabold uppercase tracking-wide text-amber-900">
+                    Needs Your Approval
+                  </div>
+                  <div className="mt-1 text-sm font-bold text-[#142847]">{pendingApprovals[0].title}</div>
+                  <div className="mt-1 text-xs text-slate-600">
+                    Risk: {pendingApprovals[0].risk} • {pendingApprovals[0].affectedRecords.length || 1} item(s)
+                  </div>
+                  <button
+                    type="button"
+                    className="btn btn-primary mt-3 min-h-[40px] w-full text-xs"
+                    onClick={() => setSubTab("REPAIRS")}
+                  >
+                    Review in Repairs
+                  </button>
+                </div>
+              ) : null}
+            </aside>
+          ) : null}
         </div>
       ) : null}
 
-      {subTab === 'MEMORY' && overview ? (
-        <div className="card">
-          <h4 className="card-title">Controlled Project Memory & Architecture Index</h4>
-          {overview.memory.map((m) => (
-            <div key={m.id} style={{ padding: '10px 0', borderBottom: '1px solid var(--border)' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                <strong>{m.title}</strong>
-                <span className="badge badge-ok">{m.category}</span>
-              </div>
-              <div style={{ fontSize: 13, marginTop: 4 }}>{m.summary}</div>
-              {m.sourcePath ? <div style={{ fontSize: 11.5, color: 'var(--muted)' }}>Source: {m.sourcePath}</div> : null}
-            </div>
-          ))}
-        </div>
+      {/* ====================================================================
+          SECONDARY TABS (DELEGATED TO CLEAN MODULAR PANELS)
+         ==================================================================== */}
+      {subTab === "ERRORS" && overview ? (
+        <ErrorsPanel
+          errors={overview.errorCenter.errors}
+          onSendToAgent={(p, m) => {
+            setSubTab("AGENT");
+            setMode(m);
+            setDraftInsert({ text: p, seq: Date.now() });
+          }}
+          onIgnore={async (code) => {
+            setErr("");
+            try {
+              await aiOpsWebApi.ignoreErrorCode(code);
+              setNotice(`Ignored ${code}.`);
+              await reloadOverview();
+            } catch (e) {
+              setErr(e instanceof Error ? e.message : "Could not ignore error code.");
+            }
+          }}
+        />
       ) : null}
+
+      {subTab === "REPAIRS" && overview ? (
+        <RepairsPanel
+          approvals={overview.approvals}
+          busyKey={busyKey}
+          onPreviewSheetRepair={async () => {
+            setErr("");
+            try {
+              const res = await aiOpsWebApi.runTool("workspace.repair_sheets_safe", { dryRun: true });
+              setNotice(res.approvalRequired ? `Approval queued: ${res.approval?.title}` : "Dry-run sheet preview complete.");
+              await reloadOverview();
+            } catch (e) {
+              setErr(e instanceof Error ? e.message : "Sheet preview check failed.");
+            }
+          }}
+          onFixDuplicates={async () => {
+            setErr("");
+            try {
+              const res = await aiOpsWebApi.runTool("workspace.fix_duplicates", {});
+              setNotice(res.approvalRequired ? `Approval queued: ${res.approval?.title}` : "Duplicate verification complete.");
+              await reloadOverview();
+            } catch (e) {
+              setErr(e instanceof Error ? e.message : "Duplicate check failed.");
+            }
+          }}
+          onDecideApproval={handleApprovalDecision}
+          onRollbackApproval={async (id) => {
+            setBusyKey(id);
+            setErr("");
+            try {
+              await aiOpsWebApi.rollbackApproval(id);
+              setNotice("Rolled back change cleanly.");
+              await reloadOverview();
+            } catch (e) {
+              setErr(e instanceof Error ? e.message : "Rollback failed.");
+            } finally {
+              setBusyKey("");
+            }
+          }}
+        />
+      ) : null}
+
+      {subTab === "PROVIDERS" && overview ? (
+        <ProvidersPanel
+          overview={overview}
+          liveCatalog={liveCatalog}
+          modelSource={modelSource}
+          keyInputs={keyInputs}
+          modelInputs={modelInputs}
+          busyKey={busyKey}
+          onChangeKey={(pid, val) => setKeyInputs((prev) => ({ ...prev, [pid]: val }))}
+          onChangeModel={(pid, val) => setModelInputs((prev) => ({ ...prev, [pid]: val }))}
+          onRefreshCatalog={refreshProviderCatalog}
+          onSaveProvider={async (pid) => {
+            setBusyKey(`save_${pid}`);
+            setErr("");
+            try {
+              await aiOpsWebApi.saveProvider(pid, {
+                apiKey: keyInputs[pid] || undefined,
+                model: modelInputs[pid] ?? overview.providers[pid].model,
+                enabled: true,
+              });
+              setKeyInputs((prev) => ({ ...prev, [pid]: "" }));
+              setNotice(`${pid} settings encrypted & saved across Web + App.`);
+              await reloadOverview();
+            } catch (e) {
+              setErr(e instanceof Error ? e.message : "Save failed");
+            } finally {
+              setBusyKey("");
+            }
+          }}
+          onTestProvider={async (pid) => {
+            setBusyKey(`test_${pid}`);
+            setErr("");
+            try {
+              const r = await aiOpsWebApi.testProvider(pid);
+              if (r.ok) setNotice(`${pid}: ${r.detail}`);
+              else setErr(`${pid}: ${r.detail}`);
+              await reloadOverview();
+            } catch (e) {
+              setErr(e instanceof Error ? e.message : "Connection test failed");
+            } finally {
+              setBusyKey("");
+            }
+          }}
+          onSetDefault={async (pid) => {
+            setBusyKey(`def_${pid}`);
+            setErr("");
+            try {
+              await aiOpsWebApi.updateBudget({ preferredProvider: pid });
+              setNotice(`${pid} is now the default AI provider across Web & Mobile.`);
+              await reloadOverview();
+            } catch (e) {
+              setErr(e instanceof Error ? e.message : "Failed to set default provider.");
+            } finally {
+              setBusyKey("");
+            }
+          }}
+          onToggleEnable={async (pid, nextEnabled) => {
+            setBusyKey(`tog_${pid}`);
+            setErr("");
+            try {
+              await aiOpsWebApi.saveProvider(pid, { enabled: nextEnabled });
+              await reloadOverview();
+            } catch (e) {
+              setErr(e instanceof Error ? e.message : "Failed to update provider state.");
+            } finally {
+              setBusyKey("");
+            }
+          }}
+          onDeleteProvider={async (pid) => {
+            setBusyKey(`del_${pid}`);
+            setErr("");
+            try {
+              await aiOpsWebApi.deleteProvider(pid);
+              setNotice(`${pid} key removed from vault.`);
+              await reloadOverview();
+            } catch (e) {
+              setErr(e instanceof Error ? e.message : "Failed to remove provider key.");
+            } finally {
+              setBusyKey("");
+            }
+          }}
+        />
+      ) : null}
+
+      {subTab === "PERMISSIONS" && overview ? (
+        <PermissionsPanel
+          permissions={overview.permissions}
+          onTogglePermission={async (key, nextVal) => {
+            setErr("");
+            try {
+              await aiOpsWebApi.updatePermissions({ [key]: nextVal });
+              await reloadOverview();
+            } catch (e) {
+              setErr(e instanceof Error ? e.message : "Failed to update permission.");
+            }
+          }}
+        />
+      ) : null}
+
+      {subTab === "USAGE" && overview ? (
+        <UsagePanel
+          overview={overview}
+          todayUsd={todayUsd}
+          monthUsd={monthUsd}
+          onToggleFallback={async (nextVal) => {
+            setErr("");
+            try {
+              await aiOpsWebApi.updateBudget({ autoFallback: nextVal });
+              await reloadOverview();
+            } catch (e) {
+              setErr(e instanceof Error ? e.message : "Failed to update fallback setting.");
+            }
+          }}
+        />
+      ) : null}
+
+      {subTab === "ACTIVITY" && overview ? <ActivityAndSystemPanel overview={overview} /> : null}
+
+      {subTab === "MEMORY" && overview ? <MemoryPanel memory={overview.memory} /> : null}
     </div>
   );
 }

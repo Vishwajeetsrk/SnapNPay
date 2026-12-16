@@ -268,13 +268,15 @@ const styles = StyleSheet.create({
   meta: { fontSize: 13, color: T.muted, marginTop: 2 },
   roleBadge: {
     alignSelf: 'flex-start',
-    backgroundColor: 'rgba(52, 122, 61, 0.1)',
+    backgroundColor: '#FEF9C3',
+    borderWidth: 1,
+    borderColor: '#FDE047',
     paddingHorizontal: 10,
     paddingVertical: 4,
     borderRadius: 99,
     marginTop: 6,
   },
-  roleText: { fontSize: 11, fontWeight: '800', color: T.primary },
+  roleText: { fontSize: 11, fontWeight: '800', color: '#854D0E' },
   label: { fontSize: 13, fontWeight: '700', color: '#475569', marginBottom: 8 },
   glassInput: {
     minHeight: 48,

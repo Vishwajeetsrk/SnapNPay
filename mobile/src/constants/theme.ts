@@ -27,15 +27,27 @@ export const DEFAULT_MOBILE_THEME: AppTheme = {
   muted: '#575757',
   danger: '#DC2626',
   warning: '#D97706',
-  success: '#16A34A',
+  success: '#CA8A04',
 };
 
+function isBrightBrandColor(hex?: string): boolean {
+  const clean = String(hex || '').trim().replace(/^#/, '');
+  if (!/^[0-9a-fA-F]{6}$/.test(clean)) return false;
+  const r = parseInt(clean.slice(0, 2), 16) / 255;
+  const g = parseInt(clean.slice(2, 4), 16) / 255;
+  const b = parseInt(clean.slice(4, 6), 16) / 255;
+  const luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  return luminance > 0.42;
+}
+
 export function applyMobileBranding(primaryColor?: string, secondaryColor?: string) {
-  DEFAULT_MOBILE_THEME.primary = primaryColor || '#142847';
+  const brightPrimary = isBrightBrandColor(primaryColor);
+  DEFAULT_MOBILE_THEME.primary = brightPrimary ? '#142847' : (primaryColor || '#142847');
   DEFAULT_MOBILE_THEME.darkGreen = '#1C3150';
   DEFAULT_MOBILE_THEME.deepGreen = '#142847';
   DEFAULT_MOBILE_THEME.secondary = secondaryColor || '#314D7C';
-  DEFAULT_MOBILE_THEME.accentOrange = '#FDBF08';
+  DEFAULT_MOBILE_THEME.accentOrange = brightPrimary && primaryColor ? primaryColor : '#FDBF08';
   DEFAULT_MOBILE_THEME.border = '#CDD8E9';
   DEFAULT_MOBILE_THEME.warmSurface = '#F4F7FA';
+  DEFAULT_MOBILE_THEME.success = '#CA8A04';
 }

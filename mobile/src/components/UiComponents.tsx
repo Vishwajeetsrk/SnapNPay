@@ -72,8 +72,8 @@ export function StatusBadge({ status }: { status: string }) {
       : s === 'FAILED_RETRYABLE' || s === 'RETRYABLE'
         ? 'Retry Needed'
         : s;
-  const bg = isOk ? '#DCFCE7' : isWarn ? '#FEF3C7' : isErr ? '#FEE2E2' : '#F3F4F6';
-  const fg = isOk ? '#166534' : isWarn ? '#92400E' : isErr ? '#991B1B' : '#374151';
+  const bg = isOk ? '#FEF9C3' : isWarn ? '#FEF3C7' : isErr ? '#FEE2E2' : '#F3F4F6';
+  const fg = isOk ? '#854D0E' : isWarn ? '#92400E' : isErr ? '#991B1B' : '#374151';
   const icon = isOk
     ? 'checkmark-circle'
     : isWarn
@@ -251,7 +251,7 @@ export function SkeletonCard({ rows = 3 }: { rows?: number }) {
           style={{
             height: i === 0 ? 18 : 12,
             width: i === 0 ? '55%' : i === rows - 1 ? '40%' : '88%',
-            backgroundColor: '#E5EDE6',
+            backgroundColor: '#E2E8F0',
             borderRadius: 6,
             marginBottom: i === rows - 1 ? 0 : 10,
           }}
@@ -266,10 +266,10 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(255, 255, 255, 0.90)',
     borderRadius: 20,
     borderWidth: 1,
-    borderColor: '#DDE8DC',
+    borderColor: '#CDD8E9',
     padding: 16,
     marginBottom: 14,
-    shadowColor: '#174422',
+    shadowColor: '#142847',
     shadowOpacity: 0.06,
     shadowOffset: { width: 0, height: 4 },
     shadowRadius: 12,
@@ -356,9 +356,9 @@ const styles = StyleSheet.create({
     width: 48,
     height: 48,
     borderRadius: 24,
-    backgroundColor: '#ECFDF3',
+    backgroundColor: '#FEF9C3',
     borderWidth: 1,
-    borderColor: T.border,
+    borderColor: '#FDE047',
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: 10,

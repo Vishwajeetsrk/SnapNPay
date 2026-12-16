@@ -18,19 +18,33 @@ export function AdminDashboardScreen() {
   const boot = useQuery({ queryKey: ['bootstrap'], queryFn: () => mobileApi.getBootstrap() });
 
   return (
-    <ScrollView style={styles.root} contentContainerStyle={{ padding: 16 }}>
-      <Card title="Admin AI Agent & Control Center">
+    <ScrollView style={styles.root} contentContainerStyle={{ padding: 16, gap: 12 }}>
+      <Card title="SnapNPay AI Agent">
         <Text style={styles.meta}>
-          Tap AI Operations Center below to trace RNP IDs, calculate Sheet INR totals, run Vision OCR across Claude/Gemini/OpenAI/OpenRouter, and auto-clean duplicates. Changes sync automatically across Android, iOS &amp; Web (Config v{boot.data?.branding.configVersion || '1'}).
+          Investigate failing claims, check receipts, inspect Google Sheets, or prepare safe fixes with guided approvals.
         </Text>
-        <View style={{ gap: 10, marginTop: 14 }}>
-          <PrimaryButton label="Open AI Operations Agent" iconName="sparkles-outline" onPress={() => nav.navigate('AdminAiOps')} />
+        <View style={{ marginTop: 12 }}>
+          <PrimaryButton
+            label="Open AI Operations Agent"
+            iconName="sparkles-outline"
+            onPress={() => nav.navigate('AdminAiOps')}
+          />
+        </View>
+      </Card>
+
+      <Card title={`Team & Expense Rules (v${boot.data?.branding.configVersion || '1'})`}>
+        <View style={{ gap: 10 }}>
           <PrimaryButton label="Users & Mappings" iconName="people-outline" variant="secondary" onPress={() => nav.navigate('AdminUsers')} />
           <PrimaryButton label="Dropdown Lists" iconName="list-outline" variant="secondary" onPress={() => nav.navigate('AdminLists')} />
           <PrimaryButton label="Organization Rules & Policy" iconName="business-outline" variant="secondary" onPress={() => nav.navigate('AdminOrganization')} />
-          <PrimaryButton label="Email Policy & Alerts" iconName="mail-outline" variant="secondary" onPress={() => nav.navigate('AdminEmails')} />
+          <PrimaryButton label="Emails & Alerts" iconName="mail-outline" variant="secondary" onPress={() => nav.navigate('AdminEmails')} />
+        </View>
+      </Card>
+
+      <Card title="Finance & Workspace Health">
+        <View style={{ gap: 10 }}>
           <PrimaryButton label="All Expense Entries" iconName="receipt-outline" variant="secondary" onPress={() => nav.navigate('AdminEntries')} />
-          <PrimaryButton label="Audit Logs" iconName="shield-checkmark-outline" variant="secondary" onPress={() => nav.navigate('AdminAudit')} />
+          <PrimaryButton label="Activity Log" iconName="shield-checkmark-outline" variant="secondary" onPress={() => nav.navigate('AdminAudit')} />
           <PrimaryButton label="System Health" iconName="pulse-outline" variant="secondary" onPress={() => nav.navigate('AdminHealth')} />
         </View>
       </Card>
@@ -718,8 +732,8 @@ export function AdminEntriesScreen() {
               />
             </View>
             {banner && (
-              <View style={{ marginTop: 10, padding: 10, borderRadius: 10, backgroundColor: banner.ok ? '#ECFDF5' : '#FEF2F2', borderWidth: 1, borderColor: banner.ok ? '#86EFAC' : '#FCA5A5' }}>
-                <Text style={{ fontWeight: '800', color: banner.ok ? '#166534' : '#991B1B', fontSize: 13 }}>{banner.title}</Text>
+              <View style={{ marginTop: 10, padding: 10, borderRadius: 10, backgroundColor: banner.ok ? '#FEF9C3' : '#FEF2F2', borderWidth: 1, borderColor: banner.ok ? '#FDE047' : '#FCA5A5' }}>
+                <Text style={{ fontWeight: '800', color: banner.ok ? '#854D0E' : '#991B1B', fontSize: 13 }}>{banner.title}</Text>
                 <Text style={{ color: T.text, fontSize: 12.5, marginTop: 3 }}>{banner.detail}</Text>
                 {(banner.sheetUrl || banner.driveUrl) ? (
                   <View style={{ flexDirection: 'row', gap: 10, marginTop: 8 }}>

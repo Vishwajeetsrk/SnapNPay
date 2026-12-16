@@ -1187,9 +1187,9 @@ export function NewExpenseScreen() {
               <Ionicons
                 name={isOnline ? 'cloud-done-outline' : 'cloud-offline-outline'}
                 size={16}
-                color={isOnline ? '#166534' : '#92400E'}
+                color={isOnline ? '#854D0E' : '#92400E'}
               />
-              <Text style={[styles.statusBannerText, { color: isOnline ? '#166534' : '#92400E' }]}>
+              <Text style={[styles.statusBannerText, { color: isOnline ? '#854D0E' : '#92400E' }]}>
                 {isOnline
                   ? 'Connected • Ready to upload and submit'
                   : 'Offline • Will save on device and wait for connection'}
@@ -1329,8 +1329,8 @@ export function NewExpenseScreen() {
       {outcome?.kind === 'ONLINE_SUCCESS' ? (
         <Card>
           <View style={styles.outcomeCenter}>
-            <View style={[styles.outcomeIcon, { backgroundColor: '#DCFCE7' }]}>
-              <Ionicons name="checkmark-circle" size={32} color="#166534" />
+            <View style={[styles.outcomeIcon, { backgroundColor: '#FEF9C3' }]}>
+              <Ionicons name="checkmark-circle" size={32} color="#854D0E" />
             </View>
             <Text style={styles.outcomeTitle}>Expense Submitted</Text>
             <Text style={styles.outcomeBody}>Your expense has been submitted successfully.</Text>
@@ -1469,12 +1469,12 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    backgroundColor: '#DCFCE7',
+    backgroundColor: '#FEF9C3',
     paddingHorizontal: 10,
     paddingVertical: 5,
     borderRadius: 999,
   },
-  autosaveText: { fontSize: 12, fontWeight: '700', color: '#166534' },
+  autosaveText: { fontSize: 12, fontWeight: '700', color: '#854D0E' },
   quickFillBtn: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1607,14 +1607,14 @@ const styles = StyleSheet.create({
     backgroundColor: T.warmSurface,
   },
   fileTop: { flexDirection: 'row', gap: 10, alignItems: 'center' },
-  thumb: { width: 52, height: 52, borderRadius: 8, backgroundColor: '#E5EDE6' },
+  thumb: { width: 52, height: 52, borderRadius: 8, backgroundColor: '#E2E8F0' },
   pdfThumb: {
     width: 52,
     height: 52,
     borderRadius: 8,
-    backgroundColor: '#ECFDF3',
+    backgroundColor: '#FEF9C3',
     borderWidth: 1,
-    borderColor: T.border,
+    borderColor: '#FDE047',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -1644,7 +1644,7 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     borderWidth: 1,
   },
-  statusBannerOnline: { backgroundColor: '#ECFDF3', borderColor: '#BBF7D0' },
+  statusBannerOnline: { backgroundColor: '#FEF9C3', borderColor: '#FDE047' },
   statusBannerOffline: { backgroundColor: '#FFFBEB', borderColor: '#FDE68A' },
   statusBannerText: { fontSize: 12.5, fontWeight: '700', flex: 1 },
   revSection: {

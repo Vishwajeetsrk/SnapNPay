@@ -175,7 +175,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: T.border,
     padding: 20,
-    shadowColor: '#174422',
+    shadowColor: '#142847',
     shadowOpacity: 0.05,
     shadowOffset: { width: 0, height: 4 },
     shadowRadius: 12,
