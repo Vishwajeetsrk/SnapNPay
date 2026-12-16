@@ -532,6 +532,38 @@ test('AI Ops unrestricted multi-model catalog, Excel totals tool & AI check endp
       headers: { Authorization: `Bearer ${adminToken}` },
     });
     assert.equal(badIdPreview.status, 400);
+
+    // Greeting ("hi") completes cleanly without crashing & failing external LLM degrades gracefully instead of 500
+    const greetRes = await apiJson(
+      baseUrl,
+      '/api/admin/ai/query',
+      'POST',
+      { prompt: 'hi', mode: 'DIAGNOSE' },
+      adminToken
+    );
+    assert.equal(greetRes.status, 200);
+    assert.equal((greetRes.json as { ok: boolean }).ok, true);
+    assert.match(String((greetRes.json.result as { simpleExplanation: string }).simpleExplanation), /online/i);
+
+    // Even when an enabled provider has an invalid/unusable key, /api/admin/ai/query returns 200 diagnostic instead of HTTP 500
+    await apiJson(
+      baseUrl,
+      '/api/admin/ai/providers/GEMINI',
+      'PUT',
+      { apiKey: ['AIza', 'InvalidTestKeyForFallback0001'].join(''), model: 'gemini-2.5-flash', enabled: true },
+      adminToken
+    );
+    const failedLlmQuery = await apiJson(
+      baseUrl,
+      '/api/admin/ai/query',
+      'POST',
+      { prompt: 'hi', mode: 'DIAGNOSE', provider: 'GEMINI' },
+      adminToken
+    );
+    assert.equal(failedLlmQuery.status, 200);
+    assert.equal((failedLlmQuery.json as { ok: boolean }).ok, true);
+    const failedSteps = (failedLlmQuery.json.result as { steps: Array<{ status: string }> }).steps;
+    assert.ok(failedSteps.some((s) => s.status === 'FAILED'));
   } finally {
     await new Promise<void>((r) => server.close(() => r()));
   }

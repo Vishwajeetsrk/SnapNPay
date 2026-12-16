@@ -783,36 +783,64 @@ export function AiOperationsScreen() {
         </Pressable>
       </Modal>
 
-      {/* Bottom Sheet: Provider & Model Selector */}
+      {/* Bottom Sheet: Provider & Model Selector (shows Available AI clearly first) */}
       <Modal visible={providerSheetOpen} transparent animationType="slide" onRequestClose={() => setProviderSheetOpen(false)}>
         <Pressable style={styles.sheetBackdrop} onPress={() => setProviderSheetOpen(false)}>
-          <Pressable style={[styles.sheetCard, { paddingBottom: Math.max(20, insets.bottom + 12), maxHeight: '80%' }]} onPress={() => {}}>
-            <Text style={styles.sheetTitle}>Choose AI Provider &amp; Model</Text>
+          <Pressable style={[styles.sheetCard, { paddingBottom: Math.max(20, insets.bottom + 12), maxHeight: '82%' }]} onPress={() => {}}>
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+              <Text style={[styles.sheetTitle, { marginBottom: 0 }]}>Available AI &amp; Models</Text>
+              <Pressable
+                onPress={() => {
+                  setProviderSheetOpen(false);
+                  setTab('MORE');
+                  setMoreView('PROVIDERS');
+                }}
+                style={{ paddingHorizontal: 10, paddingVertical: 6, borderRadius: 999, backgroundColor: '#F4F7FA', borderWidth: 1, borderColor: T.border }}
+              >
+                <Text style={{ fontSize: 12, fontWeight: '700', color: T.primary }}>Manage Keys</Text>
+              </Pressable>
+            </View>
             <ScrollView>
-              {(['CLAUDE', 'GEMINI', 'OPENAI', 'OPENROUTER'] as MobileAiProviderId[]).map((pid) => (
-                <Pressable
-                  key={pid}
-                  onPress={() => {
-                    setSelectedProvider(pid);
-                    setSelectedModel('');
-                  }}
-                  style={styles.sheetRow}
-                >
-                  <AiProviderBrandSvg provider={pid} size={22} />
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.sheetRowTitle}>{pid}</Text>
-                    <Text style={styles.sheetRowSub}>
-                      {ov?.providers?.[pid]?.configured ? `Ready • ${ov.providers[pid].model}` : 'Not configured'}
-                    </Text>
-                  </View>
-                  {activeProvider === pid ? <Ionicons name="checkmark-circle" size={20} color={T.primary} /> : null}
-                </Pressable>
-              ))}
+              {(['CLAUDE', 'GEMINI', 'OPENAI', 'OPENROUTER'] as MobileAiProviderId[])
+                .sort((a, b) => {
+                  const aAvail = ov?.providers?.[a]?.configured && ov?.providers?.[a]?.enabled ? 1 : 0;
+                  const bAvail = ov?.providers?.[b]?.configured && ov?.providers?.[b]?.enabled ? 1 : 0;
+                  return bAvail - aAvail;
+                })
+                .map((pid) => {
+                  const isAvail = Boolean(ov?.providers?.[pid]?.configured && ov?.providers?.[pid]?.enabled);
+                  return (
+                    <Pressable
+                      key={pid}
+                      onPress={() => {
+                        setSelectedProvider(pid);
+                        setSelectedModel('');
+                      }}
+                      style={styles.sheetRow}
+                    >
+                      <AiProviderBrandSvg provider={pid} size={22} />
+                      <View style={{ flex: 1 }}>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                          <Text style={styles.sheetRowTitle}>{pid}</Text>
+                          <View style={{ backgroundColor: isAvail ? '#DCFCE7' : '#F1F5F9', paddingHorizontal: 8, paddingVertical: 2, borderRadius: 999 }}>
+                            <Text style={{ fontSize: 10.5, fontWeight: '800', color: isAvail ? '#166534' : '#64748B' }}>
+                              {isAvail ? 'Available' : 'Needs Key'}
+                            </Text>
+                          </View>
+                        </View>
+                        <Text style={styles.sheetRowSub}>
+                          {isAvail ? `Connected • ${ov?.providers?.[pid]?.model}` : 'Tap Manage Keys above to connect'}
+                        </Text>
+                      </View>
+                      {activeProvider === pid ? <Ionicons name="checkmark-circle" size={20} color="#16A34A" /> : null}
+                    </Pressable>
+                  );
+                })}
               {activeModels.length > 0 ? (
-                <View style={{ marginTop: 10 }}>
+                <View style={{ marginTop: 12 }}>
                   <Text style={styles.meta}>Models for {activeProvider}</Text>
                   <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 8 }}>
-                    {activeModels.slice(0, 8).map((m) => (
+                    {activeModels.slice(0, 12).map((m) => (
                       <Pressable
                         key={m.id}
                         onPress={() => {

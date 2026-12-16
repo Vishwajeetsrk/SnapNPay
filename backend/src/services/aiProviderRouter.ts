@@ -114,6 +114,24 @@ function estimateCostUsd(provider: AiProviderId, inputTokens: number, outputToke
   return Number((inputTokens * rateIn + outputTokens * rateOut).toFixed(6));
 }
 
+async function readJsonSafe<T>(res: Response): Promise<{ data: T | null; rawText: string }> {
+  const rawText = await res.text().catch(() => '');
+  if (!rawText) return { data: null, rawText: '' };
+  try {
+    return { data: JSON.parse(rawText) as T, rawText };
+  } catch {
+    return { data: null, rawText };
+  }
+}
+
+function formatProviderHttpError(provider: AiProviderId, status: number, msg?: string, raw?: string): string {
+  const rawMsg = msg || (raw ? raw.slice(0, 180) : '') || `${provider} HTTP ${status}`;
+  if (provider === 'GEMINI' && /api key not valid|api_key_invalid/i.test(rawMsg)) {
+    return 'Gemini API key was rejected by Google (requires a standard AIza... key from Google AI Studio in Providers).';
+  }
+  return rawMsg;
+}
+
 async function callSingleProviderHttps(params: {
   provider: AiProviderId;
   apiKey: string;
@@ -126,9 +144,10 @@ async function callSingleProviderHttps(params: {
   const { provider, apiKey, model, systemPrompt, userPrompt, maxOutputTokens, signal } = params;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 22000);
-  const combinedSignal = signal
-    ? AbortSignal.any([controller.signal, signal])
-    : controller.signal;
+  const combinedSignal =
+    signal && typeof AbortSignal.any === 'function'
+      ? AbortSignal.any([controller.signal, signal])
+      : controller.signal;
 
   try {
     if (provider === 'CLAUDE') {
@@ -147,19 +166,19 @@ async function callSingleProviderHttps(params: {
           messages: [{ role: 'user', content: userPrompt }],
         }),
       });
-      const json = (await res.json()) as {
+      const { data, rawText } = await readJsonSafe<{
         content?: Array<{ type?: string; text?: string }>;
         usage?: { input_tokens?: number; output_tokens?: number };
         error?: { message?: string };
-      };
+      }>(res);
       if (!res.ok) {
-        throw new Error(json.error?.message || `Claude HTTP ${res.status}`);
+        throw new Error(formatProviderHttpError(provider, res.status, data?.error?.message, rawText));
       }
-      const text = (json.content || []).map((c) => c.text || '').join('\n').trim();
+      const text = (data?.content || []).map((c) => c.text || '').join('\n').trim();
       return {
         text,
-        inputTokens: Number(json.usage?.input_tokens || 0),
-        outputTokens: Number(json.usage?.output_tokens || 0),
+        inputTokens: Number(data?.usage?.input_tokens || 0),
+        outputTokens: Number(data?.usage?.output_tokens || 0),
       };
     }
 
@@ -178,19 +197,19 @@ async function callSingleProviderHttps(params: {
           generationConfig: { maxOutputTokens, temperature: 0.2 },
         }),
       });
-      const json = (await res.json()) as {
+      const { data, rawText } = await readJsonSafe<{
         candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
         usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number };
         error?: { message?: string };
-      };
+      }>(res);
       if (!res.ok) {
-        throw new Error(json.error?.message || `Gemini HTTP ${res.status}`);
+        throw new Error(formatProviderHttpError(provider, res.status, data?.error?.message, rawText));
       }
-      const text = (json.candidates?.[0]?.content?.parts || []).map((p) => p.text || '').join('\n').trim();
+      const text = (data?.candidates?.[0]?.content?.parts || []).map((p) => p.text || '').join('\n').trim();
       return {
         text,
-        inputTokens: Number(json.usageMetadata?.promptTokenCount || 0),
-        outputTokens: Number(json.usageMetadata?.candidatesTokenCount || 0),
+        inputTokens: Number(data?.usageMetadata?.promptTokenCount || 0),
+        outputTokens: Number(data?.usageMetadata?.candidatesTokenCount || 0),
       };
     }
 
@@ -215,18 +234,18 @@ async function callSingleProviderHttps(params: {
         ],
       }),
     });
-    const json = (await res.json()) as {
+    const { data, rawText } = await readJsonSafe<{
       choices?: Array<{ message?: { content?: string } }>;
       usage?: { prompt_tokens?: number; completion_tokens?: number };
       error?: { message?: string };
-    };
+    }>(res);
     if (!res.ok) {
-      throw new Error(json.error?.message || `${provider} HTTP ${res.status}`);
+      throw new Error(formatProviderHttpError(provider, res.status, data?.error?.message, rawText));
     }
     return {
-      text: (json.choices?.[0]?.message?.content || '').trim(),
-      inputTokens: Number(json.usage?.prompt_tokens || 0),
-      outputTokens: Number(json.usage?.completion_tokens || 0),
+      text: (data?.choices?.[0]?.message?.content || '').trim(),
+      inputTokens: Number(data?.usage?.prompt_tokens || 0),
+      outputTokens: Number(data?.usage?.completion_tokens || 0),
     };
   } finally {
     clearTimeout(timer);

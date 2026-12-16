@@ -39,10 +39,13 @@ import {
   type AiQueryResultDto,
 } from "../apiAiOps";
 import { AiProviderBrandSvg } from "./BrandMark";
-import PromptInput, {
-  ModelIcon,
-  type ComposerModelOption,
-} from "@/components/ui/ai-agent-input";
+import AiMascotInput, {
+  AnthropicIcon,
+  GeminiIcon,
+  OpenAiIcon,
+  OpenRouterIcon,
+  type AIModel,
+} from "@/components/ui/ai-mascot-input";
 import {
   ToolCallsSection,
   type ToolCallEntry,
@@ -199,7 +202,7 @@ function AssistantMessageCard({
           </div>
           <span className="text-xs font-extrabold text-[#142847]">SnapNPay AI</span>
           <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-700">
-            <ModelIcon id={res.modelUsed} provider={res.providerUsed as AiProviderId} />
+            <AiProviderBrandSvg provider={res.providerUsed as AiProviderId} size={14} />
             {res.providerUsed}
           </span>
         </div>
@@ -451,7 +454,7 @@ export function AiOperationsView() {
 
   // Conversational Agent state
   const [conversation, setConversation] = useState<ChatTurn[]>([]);
-  const [draftInsert, setDraftInsert] = useState<{ text: string; seq: number } | null>(null);
+  const [draftPrompt, setDraftPrompt] = useState("");
   const [mode, setMode] = useState<AiMode>("DIAGNOSE");
   const [selectedProvider, setSelectedProvider] = useState<AiProviderId | "">("");
   const [selectedModel, setSelectedModel] = useState("");
@@ -602,29 +605,93 @@ export function AiOperationsView() {
     }
   }
 
-  const composerModels = useMemo<ComposerModelOption[]>(() => {
-    const out: ComposerModelOption[] = [];
+  const firstAvailableProvider = useMemo<AiProviderId | undefined>(() => {
+    const order: AiProviderId[] = ["CLAUDE", "GEMINI", "OPENAI", "OPENROUTER"];
+    return order.find((pid) => overview?.providers[pid]?.configured && overview?.providers[pid]?.enabled);
+  }, [overview?.providers]);
+
+  const preferredIsAvailable = Boolean(
+    overview?.budget.preferredProvider &&
+      overview.providers[overview.budget.preferredProvider]?.configured &&
+      overview.providers[overview.budget.preferredProvider]?.enabled,
+  );
+
+  const activeProvider = (selectedProvider ||
+    (preferredIsAvailable ? overview?.budget.preferredProvider : firstAvailableProvider) ||
+    overview?.budget.preferredProvider ||
+    "GEMINI") as AiProviderId;
+
+  const mascotModels = useMemo<AIModel[]>(() => {
+    const providerMeta: Record<
+      AiProviderId,
+      {
+        label: string;
+        icon: AIModel["icon"];
+        badgeColor: string;
+        accentColor: string;
+      }
+    > = {
+      GEMINI: { label: "Gemini", icon: GeminiIcon, badgeColor: "text-blue-600", accentColor: "#3b82f6" },
+      CLAUDE: { label: "Anthropic", icon: AnthropicIcon, badgeColor: "text-amber-600", accentColor: "#d97706" },
+      OPENAI: { label: "OpenAI", icon: OpenAiIcon, badgeColor: "text-emerald-600", accentColor: "#10a37f" },
+      OPENROUTER: { label: "OpenRouter", icon: OpenRouterIcon, badgeColor: "text-slate-700", accentColor: "#142847" },
+    };
+    const modeLevels = PRIMARY_MODES.slice(0, 4).map((m) => ({
+      id: m.id,
+      label: m.label,
+      desc: m.hint,
+      multiplier: 2.0,
+    }));
+
+    const out: AIModel[] = [];
     const seen = new Set<string>();
-    const providers: AiProviderId[] = ["CLAUDE", "GEMINI", "OPENAI", "OPENROUTER"];
-    for (const pid of providers) {
+    const order: AiProviderId[] = ["GEMINI", "CLAUDE", "OPENAI", "OPENROUTER"];
+    const sortedOrder = [
+      ...order.filter((p) => overview?.providers[p]?.configured && overview?.providers[p]?.enabled),
+      ...order.filter((p) => !(overview?.providers[p]?.configured && overview?.providers[p]?.enabled)),
+    ];
+
+    for (const pid of sortedOrder) {
+      const cfg = overview?.providers[pid];
+      const isAvail = Boolean(cfg?.configured && cfg?.enabled);
+      const meta = providerMeta[pid];
       const catalog = liveCatalog[pid] || overview?.modelCatalog?.[pid] || [];
-      for (const m of catalog.slice(0, 4)) {
+      const sliceCount = isAvail ? 8 : 2;
+      const list = catalog.length
+        ? catalog.slice(0, sliceCount)
+        : cfg?.model
+          ? [{ id: cfg.model, label: cfg.model, tier: "DEFAULT", supportsVision: true }]
+          : [];
+
+      // Ensure currently saved model on provider is always first for available providers
+      if (isAvail && cfg?.model && !list.some((x) => x.id === cfg.model)) {
+        list.unshift({ id: cfg.model, label: cfg.model, tier: "DEFAULT", supportsVision: true });
+      }
+
+      for (const m of list) {
         const key = `${pid}:${m.id}`;
         if (seen.has(key)) continue;
         seen.add(key);
         out.push({
           id: m.id,
-          provider: pid,
           name: m.label || m.id,
-          desc: m.supportsVision
-            ? `${pid} model with receipt Vision support`
-            : `${pid} workspace diagnostic model`,
-          context: m.tier || "Standard context",
+          provider: meta.label,
+          providerKey: pid,
+          available: isAvail,
+          statusLabel: isAvail ? (cfg?.status === "FAILED" ? "Check Key" : "Available") : "Add Key",
+          supportsVision: m.supportsVision,
+          tag: m.supportsVision ? `${m.tier || "AI"} • Vision` : m.tier || undefined,
+          icon: meta.icon,
+          badgeColor: meta.badgeColor,
+          accentColor: meta.accentColor,
+          reasoningTitle: "Agent Mode",
+          defaultLevel: mode === "DIAGNOSE" || mode === "FIX" || mode === "VERIFY" || mode === "EXPLAIN" ? mode : "DIAGNOSE",
+          levels: modeLevels,
         });
       }
     }
     return out;
-  }, [liveCatalog, overview?.modelCatalog]);
+  }, [liveCatalog, overview?.modelCatalog, overview?.providers, mode]);
 
   const latestAssistantResult = useMemo(() => {
     for (let i = conversation.length - 1; i >= 0; i--) {
@@ -707,7 +774,6 @@ export function AiOperationsView() {
     .filter((u) => u.month === monthStr)
     .reduce((s, u) => s + u.estimatedUsd, 0);
 
-  const activeProvider = (selectedProvider || overview?.budget.preferredProvider || "CLAUDE") as AiProviderId;
   const activeModeObj = PRIMARY_MODES.find((m) => m.id === mode);
 
   return (
@@ -809,36 +875,33 @@ export function AiOperationsView() {
           <div className={`${contextOpen ? "lg:col-span-8" : "col-span-full"} flex flex-col gap-3`}>
             {/* Conversation Canvas powered by @assistant-ui/react ExternalStoreRuntime */}
             <AssistantRuntimeProvider runtime={auiRuntime}>
-              <ThreadPrimitive.Root className="card mb-0 flex min-h-[380px] flex-col justify-between gap-4 bg-[#FAFCFF]">
+              <ThreadPrimitive.Root className="card mb-0 flex min-h-[380px] flex-col justify-between gap-4 overflow-visible bg-[#FAFCFF]">
                 <ThreadPrimitive.Viewport
                   autoScroll
-                  className="relative flex max-h-[600px] flex-1 flex-col gap-4 overflow-y-auto pr-1"
+                  className="relative flex max-h-[560px] flex-1 flex-col gap-4 overflow-y-auto pr-1"
                 >
                   <ThreadPrimitive.Empty>
                     {!runningId ? (
-                      <div className="my-auto flex flex-col items-center px-2 py-6 text-center">
-                        <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-[#142847] text-white shadow-sm">
-                          <Sparkles size={22} />
-                        </div>
+                      <div className="my-auto flex flex-col items-center px-2 py-5 text-center">
                         <h2 className="m-0 text-xl font-extrabold text-[#142847] sm:text-2xl">How can I help?</h2>
                         <p className="mt-1.5 max-w-lg text-sm text-slate-500">
                           Ask about expenses, Sheets, Drive, users, errors, code or system health.
                         </p>
 
-                        {/* Beginner-friendly Quick Actions that insert into composer */}
-                        <div className="mt-5 grid w-full max-w-2xl grid-cols-1 gap-2 sm:grid-cols-2">
+                        {/* Beginner-friendly Quick Actions that fill composer */}
+                        <div className="mt-4 grid w-full max-w-2xl grid-cols-1 gap-2 sm:grid-cols-2">
                           {QUICK_SHORTCUTS.map((qs) => (
                             <button
                               key={qs.label}
                               type="button"
                               onClick={() => {
                                 if (qs.mode) setMode(qs.mode);
-                                setDraftInsert({ text: qs.prompt, seq: Date.now() });
+                                setDraftPrompt(qs.prompt);
                               }}
                               className="flex min-h-[44px] cursor-pointer items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-left text-[13px] font-semibold text-[#142847] transition-colors hover:border-[#142847]/40 hover:bg-slate-50"
                             >
                               <span className="line-clamp-2">{qs.label}</span>
-                              <span className="shrink-0 text-[11px] font-bold text-slate-400">Insert</span>
+                              <span className="shrink-0 text-[11px] font-bold text-slate-400">Use</span>
                             </button>
                           ))}
                         </div>
@@ -920,11 +983,11 @@ export function AiOperationsView() {
                   <div ref={chatBottomRef} />
                 </ThreadPrimitive.Viewport>
 
-              {/* Bottom AI Composer Section */}
-              <div className="space-y-2 border-t border-slate-200/70 pt-3">
-                {/* Secondary compact Mode & Provider strip (uncluttered) */}
+              {/* Bottom AI Composer Section with Mascot + Available AI Droplist */}
+              <div className="space-y-2.5 border-t border-slate-200/70 pt-3">
+                {/* Secondary compact Mode strip (uncluttered) */}
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex flex-wrap items-center gap-1" role="group" aria-label="Agent mode">
+                  <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Agent mode">
                     {PRIMARY_MODES.map((m) => (
                       <button
                         key={m.id}
@@ -945,7 +1008,7 @@ export function AiOperationsView() {
                       aria-label="Additional agent modes"
                       value={EXTRA_MODES.some((e) => e.id === mode) ? mode : ""}
                       onChange={(e) => e.target.value && setMode(e.target.value as AiMode)}
-                      className="min-h-[34px] rounded-full border border-slate-200 bg-white px-2.5 text-xs font-bold text-[#142847]"
+                      className="min-h-[40px] sm:min-h-[34px] rounded-full border border-slate-200 bg-white px-2.5 text-xs font-bold text-[#142847]"
                     >
                       <option value="">More…</option>
                       {EXTRA_MODES.map((em) => (
@@ -961,43 +1024,42 @@ export function AiOperationsView() {
                   </div>
                 </div>
 
-                {/* ChatGPT / Claude Frosted Composer (integrated PromptInput) */}
-                <PromptInput
-                  enhanceAvailable={false}
-                  busy={Boolean(runningId)}
-                  attachedTextFile={attachedFile}
-                  onAttachTextFile={(f) => setAttachedFile(f)}
-                  availableModels={composerModels}
-                  selectedModel={selectedModel || overview?.providers[activeProvider]?.model}
-                  onSelectModel={(modelId, providerId) => {
-                    setSelectedProvider(providerId);
-                    setSelectedModel(modelId);
+                <AiMascotInput
+                  showWelcome={false}
+                  value={draftPrompt}
+                  onChange={setDraftPrompt}
+                  isProcessing={Boolean(runningId)}
+                  onCancel={() => void handleStopAgent()}
+                  onOpenProviders={() => setSubTab("PROVIDERS")}
+                  models={mascotModels}
+                  selectedModelId={selectedModel || overview?.providers[activeProvider]?.model || mascotModels[0]?.id}
+                  defaultModelId={overview?.providers[activeProvider]?.model || "gemini-2.5-flash"}
+                  onModelSelect={(chosen) => {
+                    if (chosen.providerKey && chosen.providerKey !== "SYSTEM") {
+                      setSelectedProvider(chosen.providerKey as AiProviderId);
+                      setSelectedModel(chosen.id);
+                    }
                   }}
-                  draftInsert={draftInsert}
-                  onDraftApplied={() => setDraftInsert(null)}
-                  placeholder="Ask SnapNPay AI anything… (type / for quick skills)"
-                  secondaryControls={
-                    <div className="flex items-center gap-1.5">
-                      <select
-                        aria-label="Select AI Provider"
-                        value={selectedProvider}
-                        onChange={(e) => {
-                          setSelectedProvider((e.target.value || "") as AiProviderId | "");
-                          setSelectedModel("");
-                        }}
-                        className="h-[38px] max-w-[165px] rounded-xl border border-slate-200 bg-white px-2.5 text-xs font-bold text-[#142847]"
-                      >
-                        <option value="">Auto ({overview?.budget.preferredProvider || "CLAUDE"})</option>
-                        {(["CLAUDE", "GEMINI", "OPENAI", "OPENROUTER"] as AiProviderId[]).map((pid) => (
-                          <option key={pid} value={pid}>
-                            {pid} {overview?.providers[pid]?.configured ? "✓" : ""}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                  }
-                  onSend={({ prompt: textPrompt, attachedTextFile: file }) => {
-                    void handleRunQuery(textPrompt, mode, file);
+                  onEffortChange={(nextEffort) => {
+                    if (nextEffort) setMode(nextEffort as AiMode);
+                  }}
+                  enableVoice
+                  enableWebSearch={false}
+                  enableAttachments
+                  placeholder="Ask SnapNPay AI anything… (e.g. Check today's failed expenses, Trace RNP-...)"
+                  onSubmit={async ({ prompt: textPrompt, model: chosenModel, attachedFile: picked }) => {
+                    const chosenProv =
+                      chosenModel.providerKey && chosenModel.providerKey !== "SYSTEM"
+                        ? (chosenModel.providerKey as AiProviderId)
+                        : activeProvider;
+                    if (chosenProv) setSelectedProvider(chosenProv);
+                    if (chosenModel.id) setSelectedModel(chosenModel.id);
+                    const filePayload =
+                      picked && picked.textContent !== undefined
+                        ? { filename: picked.name, content: picked.textContent }
+                        : null;
+                    setDraftPrompt("");
+                    await handleRunQuery(textPrompt, mode, filePayload);
                   }}
                 />
               </div>
@@ -1116,7 +1178,7 @@ export function AiOperationsView() {
           onSendToAgent={(p, m) => {
             setSubTab("AGENT");
             setMode(m);
-            setDraftInsert({ text: p, seq: Date.now() });
+            setDraftPrompt(p);
           }}
           onIgnore={async (code) => {
             setErr("");
