@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Animated, AppState, LayoutChangeEvent, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Animated, AppState, LayoutChangeEvent, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { NavigationContainer } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
@@ -10,7 +10,8 @@ import { ApiError, mobileApi, registerMobileSessionHandlers } from '../api/clien
 import { mobileExtendedApi } from '../api/extendedClient';
 import { GuardiansUmbrellaSvg, SnapNPayLogo } from '../components/BrandMark';
 import { PrimaryButton, ProfileBadge } from '../components/UiComponents';
-import { applyMobileBranding, DEFAULT_MOBILE_THEME as T } from '../constants/theme';
+import { APP_FONTS, applyMobileBranding, DEFAULT_MOBILE_THEME as T } from '../constants/theme';
+import { IOS_MERRIWEATHER_FAMILY } from '../constants/fontResolver';
 import {
   AdminAuditScreen,
   AdminDashboardScreen,
@@ -42,6 +43,15 @@ import type { AuthStackParamList, EmployeeTabParamList, MainStackParamList } fro
 const AuthStackNav = createNativeStackNavigator<AuthStackParamList>();
 const MainStackNav = createNativeStackNavigator<MainStackParamList>();
 const TabNav = createBottomTabNavigator<EmployeeTabParamList>();
+
+const HEADER_TITLE_STYLE =
+  Platform.OS === 'ios'
+    ? { fontFamily: IOS_MERRIWEATHER_FAMILY, fontWeight: '700' as const }
+    : { fontFamily: APP_FONTS.bold };
+
+const HEADER_BACK_TITLE_STYLE = {
+  fontFamily: Platform.OS === 'ios' ? IOS_MERRIWEATHER_FAMILY : APP_FONTS.regular,
+};
 
 function BrandHeaderTitle({ title }: { title: string }) {
   return (
@@ -228,7 +238,7 @@ function EmployeeTabs({
       screenOptions={({ navigation }) => ({
         headerStyle: { backgroundColor: T.warmSurface },
         headerTintColor: T.deepGreen,
-        headerTitleStyle: { fontWeight: '700' },
+        headerTitleStyle: HEADER_TITLE_STYLE,
         headerRight: () =>
           user ? (
             <View style={{ marginRight: 12 }}>
@@ -598,7 +608,8 @@ export function RootNavigator() {
           screenOptions={{
             headerStyle: { backgroundColor: T.warmSurface },
             headerTintColor: T.deepGreen,
-            headerTitleStyle: { fontWeight: '700' },
+            headerTitleStyle: HEADER_TITLE_STYLE,
+            headerBackTitleStyle: HEADER_BACK_TITLE_STYLE,
             contentStyle: { backgroundColor: T.warmSurface },
           }}
         >
@@ -633,7 +644,8 @@ export function RootNavigator() {
           screenOptions={{
             headerStyle: { backgroundColor: T.warmSurface },
             headerTintColor: T.deepGreen,
-            headerTitleStyle: { fontWeight: '700' },
+            headerTitleStyle: HEADER_TITLE_STYLE,
+            headerBackTitleStyle: HEADER_BACK_TITLE_STYLE,
             contentStyle: { backgroundColor: T.warmSurface },
           }}
         >

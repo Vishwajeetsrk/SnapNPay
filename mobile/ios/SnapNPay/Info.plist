@@ -50,6 +50,16 @@
 	<string>SnapNPay lets you attach existing receipt photos and payment screenshots.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>SnapNPay saves cropped receipt previews temporarily before secure upload.</string>
+	<key>UIAppFonts</key>
+	<array>
+		<string>Merriweather-Regular.ttf</string>
+		<string>Merriweather-Medium.ttf</string>
+		<string>Merriweather-SemiBold.ttf</string>
+		<string>Merriweather-Bold.ttf</string>
+		<string>Merriweather-ExtraBold.ttf</string>
+		<string>Merriweather-Italic.ttf</string>
+		<string>Merriweather-BoldItalic.ttf</string>
+	</array>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>remote-notification</string>

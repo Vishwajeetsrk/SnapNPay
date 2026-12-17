@@ -1,3 +1,17 @@
+import { Platform } from 'react-native';
+import { ANDROID_MERRIWEATHER_FACES, IOS_MERRIWEATHER_FAMILY, IOS_MERRIWEATHER_POSTSCRIPT } from './fontResolver';
+
+export const APP_FONTS = {
+  family: Platform.OS === 'ios' ? IOS_MERRIWEATHER_FAMILY : ANDROID_MERRIWEATHER_FACES.regular,
+  regular: Platform.OS === 'ios' ? IOS_MERRIWEATHER_POSTSCRIPT.regular : ANDROID_MERRIWEATHER_FACES.regular,
+  medium: Platform.OS === 'ios' ? IOS_MERRIWEATHER_POSTSCRIPT.medium : ANDROID_MERRIWEATHER_FACES.medium,
+  semiBold: Platform.OS === 'ios' ? IOS_MERRIWEATHER_POSTSCRIPT.semiBold : ANDROID_MERRIWEATHER_FACES.semiBold,
+  bold: Platform.OS === 'ios' ? IOS_MERRIWEATHER_POSTSCRIPT.bold : ANDROID_MERRIWEATHER_FACES.bold,
+  extraBold: Platform.OS === 'ios' ? IOS_MERRIWEATHER_POSTSCRIPT.extraBold : ANDROID_MERRIWEATHER_FACES.extraBold,
+  italic: Platform.OS === 'ios' ? IOS_MERRIWEATHER_POSTSCRIPT.italic : ANDROID_MERRIWEATHER_FACES.italic,
+  boldItalic: Platform.OS === 'ios' ? IOS_MERRIWEATHER_POSTSCRIPT.boldItalic : ANDROID_MERRIWEATHER_FACES.boldItalic,
+} as const;
+
 export interface AppTheme {
   primary: string;
   darkGreen: string;

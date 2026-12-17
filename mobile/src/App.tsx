@@ -5,7 +5,10 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { SnapNPayLogo } from './components/BrandMark';
 import { PrimaryButton } from './components/UiComponents';
 import { DEFAULT_MOBILE_THEME as T } from './constants/theme';
+import { installGlobalMerriweatherFonts } from './constants/fonts';
 import { RootNavigator } from './navigation/RootNavigator';
+
+installGlobalMerriweatherFonts();
 
 const queryClient = new QueryClient({
   defaultOptions: {

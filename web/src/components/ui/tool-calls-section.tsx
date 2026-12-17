@@ -77,7 +77,7 @@ function StatusLabel({ status }: { status?: ToolOperationalStatus }) {
   if (!status) return null;
   if (status === "COMPLETE") {
     return (
-      <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-[10.5px] font-bold text-emerald-800">
+      <span className="inline-flex items-center gap-1 rounded-full bg-[#f0f7f2] px-2 py-0.5 text-[10.5px] font-bold text-[#2D7F4A]">
         <HugeiconsIcon icon={CheckStatusIcon} size={11} />
         Complete
       </span>
@@ -93,7 +93,7 @@ function StatusLabel({ status }: { status?: ToolOperationalStatus }) {
   }
   if (status === "REQUIRES_APPROVAL") {
     return (
-      <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-[10.5px] font-bold text-amber-800">
+      <span className="inline-flex items-center gap-1 rounded-full bg-[#f0f5ff] px-2 py-0.5 text-[10.5px] font-bold text-[#0052CC]">
         <HugeiconsIcon icon={WaitingStatusIcon} size={11} />
         Requires approval
       </span>
@@ -199,18 +199,17 @@ export function ToolCallsSection({
         {displayIcons.map((call, index) => (
           <div
             key={`${call.tool_name}-${index}`}
-            className="relative flex min-w-8 items-center justify-center"
+            className="relative flex min-w-8 items-center justify-center transition-transform duration-150 group-hover:-translate-y-0.5 motion-reduce:transition-none"
             style={{
-              transform:
-                displayIcons.length > 1 ? (index % 2 === 0 ? "rotate(5deg)" : "rotate(-5deg)") : "none",
-              zIndex: index,
+              zIndex: Math.max(10, 40 - index * 10),
+              transitionDelay: `${index * 45}ms`,
             }}
           >
             {iconRenderer(call, iconSize)}
           </div>
         ))}
         {uniqueIcons.length > maxIconsToShow && (
-          <div className="z-0 flex size-7 min-h-7 min-w-7 items-center justify-center rounded-lg border border-slate-200 bg-slate-100 text-xs font-semibold text-slate-600">
+          <div className="z-0 flex size-7 min-h-7 min-w-7 items-center justify-center rounded-lg border border-[#e2e8f0] bg-[#f8fafc] text-xs font-semibold text-[#64748b]">
             +{uniqueIcons.length - maxIconsToShow}
           </div>
         )}
@@ -219,24 +218,24 @@ export function ToolCallsSection({
   };
 
   return (
-    <div className={cn("w-full max-w-full rounded-xl border border-slate-200/80 bg-white/80 px-3 py-1.5 backdrop-blur-sm", className)}>
+    <div className={cn("w-full max-w-full border-t border-[#E8E6E3] pt-3", className)}>
       <button
         type="button"
         onClick={() => setIsExpanded(!isExpanded)}
         aria-expanded={isExpanded}
-        className="flex min-h-[40px] w-full cursor-pointer items-center justify-between gap-2 border-0 bg-transparent py-1 text-left text-slate-600 hover:text-[#142847]"
+        className="group flex min-h-[44px] w-full sm:w-auto cursor-pointer items-center justify-between sm:justify-start gap-3 rounded-lg border-0 bg-transparent px-2 -ml-2 text-left text-[13px] font-medium text-[#64748b] transition-colors hover:bg-black/5 hover:text-[#1A1F2E]"
       >
-        <div className="flex items-center gap-2.5 min-w-0">
+        <div className="flex items-center gap-3 min-w-0">
           {renderStackedIcons()}
-          <span className="text-[12.5px] font-bold text-[#142847]">
-            Used {toolCalls.length} check{toolCalls.length > 1 ? "s" : ""}
+          <span className="truncate">
+            Used {toolCalls.length} {toolCalls.length === 1 ? "tool" : "tools"}
           </span>
         </div>
-        <ChevronIcon isExpanded={isExpanded} />
+        <ChevronIcon isExpanded={isExpanded} className="shrink-0" />
       </button>
 
       {isExpanded ? (
-        <div className="space-y-1 border-t border-slate-100 pb-2 pt-2.5">
+        <div className="mt-2 space-y-1.5 rounded-2xl border border-[#E8E6E3] bg-white p-3.5 shadow-xs">
           {toolCalls.map((call, index) => {
             const hasCategoryText =
               call.show_category !== false && call.tool_category && call.tool_category !== "unknown";

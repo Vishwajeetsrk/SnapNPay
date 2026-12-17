@@ -9,24 +9,19 @@ import {
 import { MarkdownTextPrimitive } from "@assistant-ui/react-markdown";
 import remarkGfm from "remark-gfm";
 import {
-  Activity,
   AlertTriangle,
-  BarChart3,
-  BookOpen,
+  Bell,
   Bot,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
+  Clock,
   Copy,
   ExternalLink,
-  KeyRound,
-  Lock,
   OctagonX,
   PanelRightClose,
   PanelRightOpen,
   RefreshCw,
-  Shield,
-  Sparkles,
   Wrench,
 } from "lucide-react";
 import {
@@ -38,7 +33,7 @@ import {
   type AiProviderId,
   type AiQueryResultDto,
 } from "../apiAiOps";
-import { AiProviderBrandSvg } from "./BrandMark";
+import { AiProviderBrandSvg, GuardiansUmbrellaSvg } from "./BrandMark";
 import AiMascotInput, {
   AnthropicIcon,
   GeminiIcon,
@@ -146,7 +141,7 @@ const AssistantSummaryMarkdown = () => (
   <MarkdownTextPrimitive
     remarkPlugins={[remarkGfm]}
     smooth={false}
-    className="text-[14px] font-semibold leading-relaxed text-[#142847] [&_p]:m-0 [&_ul]:my-1 [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:my-1 [&_ol]:list-decimal [&_ol]:pl-5 [&_code]:rounded [&_code]:bg-slate-200/70 [&_code]:px-1 [&_code]:py-0.5 [&_code]:text-[12.5px]"
+    className="text-[15px] leading-relaxed text-[#1A1F2E] [&_p]:m-0 [&_p+p]:mt-2 [&_ul]:my-1.5 [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:my-1.5 [&_ol]:list-decimal [&_ol]:pl-5 [&_code]:rounded [&_code]:bg-[#F3F1EF] [&_code]:px-1.5 [&_code]:py-0.5 [&_code]:text-[13px]"
   />
 );
 
@@ -191,255 +186,275 @@ function AssistantMessageCard({
   if (!res) return null;
 
   const toolCalls = useMemo(() => mapStepsToToolCalls(res.steps), [res.steps]);
+  const hasDiagnosticSummary = Boolean(res.whatHappened || res.why || res.result);
+  const isComplexTurn = toolCalls.length > 0 || hasDiagnosticSummary || Boolean(res.nextStep);
+  const summaryImpactText = toFriendlyText(res.result || res.nextStep || "");
 
   return (
-    <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
-      {/* Top summary badges */}
-      <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-[#142847] text-white">
-            <Bot size={15} />
-          </div>
-          <span className="text-xs font-extrabold text-[#142847]">SnapNPay AI</span>
-          <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-700">
-            <AiProviderBrandSvg provider={res.providerUsed as AiProviderId} size={14} />
-            {res.providerUsed}
-          </span>
-        </div>
-        <span
-          className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
-            /HIGH|CRITICAL/i.test(res.risk)
-              ? "bg-amber-100 text-amber-900"
-              : "bg-emerald-100 text-emerald-800"
+    <div className="flex gap-3 md:gap-4 max-w-full sm:max-w-3xl">
+      <div className="flex-shrink-0 mt-1">
+        <div
+          className={`w-8 h-8 md:w-9 md:h-9 rounded-full flex items-center justify-center shadow-xs ${
+            isComplexTurn ? "bg-[#1A1F2E] text-white" : "bg-white border border-[#E8E6E3] text-[#1A1F2E]"
           }`}
         >
-          <CheckCircle2 size={11} />
-          {res.risk === "LOW" || res.risk === "LEVEL_1_READ" ? "Read-only check" : `${res.risk} risk`}
-        </span>
+          <AiProviderBrandSvg provider={res.providerUsed as AiProviderId} size={18} />
+        </div>
       </div>
 
-      {/* 1. Summary (rendered with @assistant-ui/react-markdown GFM) */}
-      <div className="rounded-xl border border-slate-200/80 bg-[#F8FAFC] p-3.5">
-        <div className="text-[11px] font-bold uppercase tracking-wide text-slate-500">Summary</div>
-        <div className="mt-1">
+      <div className="min-w-0 flex-1 space-y-4 pt-0.5">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-xs font-bold text-[#1A1F2E]">SnapNPay AI</span>
+          <span className="inline-flex items-center gap-1 rounded-full border border-[#E8E6E3] bg-white px-2 py-0.5 text-[11px] font-medium text-[#64748b]">
+            {res.providerUsed}
+          </span>
+          <span
+            className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+              /HIGH|CRITICAL/i.test(res.risk)
+                ? "bg-amber-100 text-amber-900"
+                : "bg-[#f0f7f2] text-[#2D7F4A]"
+            }`}
+          >
+            <CheckCircle2 size={11} />
+            {res.risk === "LOW" || res.risk === "LEVEL_1_READ" ? "Read-only check" : `${res.risk} risk`}
+          </span>
+        </div>
+
+        <div>
           <MessagePrimitive.Parts
             components={{
               Text: AssistantSummaryMarkdown,
             }}
           />
         </div>
-      </div>
 
-      {/* 2. Problem / Cause / Result */}
-      <div className="mt-3 grid gap-2 text-[13px] text-slate-700 md:grid-cols-2">
-        {res.whatHappened ? (
-          <div className="rounded-xl border border-slate-100 bg-white p-2.5">
-            <div className="text-[11px] font-bold uppercase text-slate-500">Problem / Findings</div>
-            <div className="mt-0.5 leading-snug text-slate-800">{toFriendlyText(res.whatHappened)}</div>
+        {res.steps && res.steps.length > 0 ? (
+          <div className="flex flex-col gap-2.5 py-0.5">
+            {res.steps.slice(0, 6).map((s, idx) => {
+              const stRaw = String(s.status || "").toUpperCase();
+              const isFail = stRaw.includes("FAIL") || stRaw.includes("ERR");
+              const isWait = stRaw.includes("WARN") || stRaw.includes("STOP") || stRaw.includes("WAIT") || stRaw.includes("PENDING");
+              return (
+                <div key={`${s.label}-${idx}`} className="flex items-start gap-3 text-[14.5px]">
+                  {isFail ? (
+                    <AlertTriangle size={18} className="mt-0.5 shrink-0 text-[#dc2626]" />
+                  ) : isWait ? (
+                    <Clock size={18} className="mt-0.5 shrink-0 text-[#eab308]" />
+                  ) : (
+                    <CheckCircle2 size={18} className="mt-0.5 shrink-0 text-[#2D7F4A]" />
+                  )}
+                  <span className="font-medium text-[#64748b] leading-snug">{toFriendlyText(s.label)}</span>
+                </div>
+              );
+            })}
           </div>
         ) : null}
-        {res.why ? (
-          <div className="rounded-xl border border-slate-100 bg-white p-2.5">
-            <div className="text-[11px] font-bold uppercase text-slate-500">Cause &amp; Location</div>
-            <div className="mt-0.5 leading-snug text-slate-800">
-              {toFriendlyText(res.why)}
-              {res.where ? ` (${toFriendlyText(res.where)})` : ""}
+
+        {hasDiagnosticSummary ? (
+          <div className="bg-[#f0f5ff] border border-[#d6e4ff] rounded-2xl p-4 md:p-5 shadow-xs">
+            <div className="space-y-3 md:space-y-3.5">
+              {res.whatHappened ? (
+                <div className="flex flex-col sm:flex-row gap-1 sm:gap-4">
+                  <div className="w-full sm:w-20 flex-shrink-0 text-sm font-semibold text-[#0052CC]">Problem</div>
+                  <div className="text-[15px] text-[#1A1F2E] leading-relaxed">{toFriendlyText(res.whatHappened)}</div>
+                </div>
+              ) : null}
+              {res.why ? (
+                <div className="flex flex-col sm:flex-row gap-1 sm:gap-4">
+                  <div className="w-full sm:w-20 flex-shrink-0 text-sm font-semibold text-[#0052CC]">Cause</div>
+                  <div className="text-[15px] text-[#1A1F2E] leading-relaxed">
+                    {toFriendlyText(res.why)}
+                    {res.where ? ` (${toFriendlyText(res.where)})` : ""}
+                  </div>
+                </div>
+              ) : null}
+              {summaryImpactText ? (
+                <div className="flex flex-col sm:flex-row gap-1 sm:gap-4">
+                  <div className="w-full sm:w-20 flex-shrink-0 text-sm font-semibold text-[#0052CC]">
+                    {res.result ? "Result" : "Next Step"}
+                  </div>
+                  <div className="text-[15px] text-[#1A1F2E] leading-relaxed">{summaryImpactText}</div>
+                </div>
+              ) : null}
             </div>
           </div>
         ) : null}
-      </div>
 
-      {/* 3. What the Agent checked (ToolCallsSection) */}
-      {toolCalls.length > 0 ? (
-        <div className="mt-3">
-          <ToolCallsSection toolCalls={toolCalls} />
-        </div>
-      ) : null}
-
-      {/* 4. Result + Preview Table + Quick Links */}
-      {res.result ? (
-        <div className="mt-3 rounded-xl border border-slate-200/80 bg-white p-3 text-[13px] text-slate-800">
-          <div className="text-[11px] font-bold uppercase text-slate-500">Result</div>
-          <div className="mt-0.5 leading-relaxed">{toFriendlyText(res.result)}</div>
-        </div>
-      ) : null}
-
-      {res.previewTable && res.previewTable.rows.length > 0 ? (
-        <div className="table-scroll mt-3 rounded-xl border border-slate-200 bg-white p-3">
-          <div className="mb-2 text-xs font-extrabold text-[#142847]">{res.previewTable.title}</div>
-          <table className="data-table text-xs">
-            <thead>
-              <tr>
-                {res.previewTable.columns.map((col) => (
-                  <th key={col}>{col}</th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {res.previewTable.rows.map((row, rIdx) => (
-                <tr key={rIdx}>
-                  {row.map((cell, cIdx) => (
-                    <td key={cIdx}>{String(cell)}</td>
+        {res.previewTable && res.previewTable.rows.length > 0 ? (
+          <div className="table-scroll rounded-2xl border border-[#E8E6E3] bg-white p-3.5 shadow-xs">
+            <div className="mb-2 text-xs font-bold text-[#1A1F2E]">{res.previewTable.title}</div>
+            <table className="data-table text-xs">
+              <thead>
+                <tr>
+                  {res.previewTable.columns.map((col) => (
+                    <th key={col}>{col}</th>
                   ))}
                 </tr>
-              ))}
-            </tbody>
-          </table>
-          {res.previewTable.footer ? (
-            <div className="mt-2 text-xs font-bold text-[#142847]">{res.previewTable.footer}</div>
-          ) : null}
-        </div>
-      ) : null}
+              </thead>
+              <tbody>
+                {res.previewTable.rows.map((row, rIdx) => (
+                  <tr key={rIdx}>
+                    {row.map((cell, cIdx) => (
+                      <td key={cIdx}>{String(cell)}</td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            {res.previewTable.footer ? (
+              <div className="mt-2 text-xs font-bold text-[#1A1F2E]">{res.previewTable.footer}</div>
+            ) : null}
+          </div>
+        ) : null}
 
-      {res.links && res.links.length > 0 ? (
-        <div className="mt-3 flex flex-wrap gap-2">
-          {res.links.map((lnk, idx) => (
-            <a
-              key={`${lnk.url}_${idx}`}
-              href={lnk.url}
-              target="_blank"
-              rel="noreferrer"
-              className="btn btn-secondary min-h-[38px] px-3 py-1.5 text-xs"
-            >
-              <ExternalLink size={13} /> {lnk.label}
-            </a>
-          ))}
-        </div>
-      ) : null}
+        {res.links && res.links.length > 0 ? (
+          <div className="flex flex-wrap gap-2">
+            {res.links.map((lnk, idx) => (
+              <a
+                key={`${lnk.url}_${idx}`}
+                href={lnk.url}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-[#E8E6E3] bg-white px-3.5 py-2 text-xs font-semibold text-[#1A1F2E] no-underline transition-colors hover:border-[#0052CC]/50 hover:text-[#0052CC]"
+              >
+                <ExternalLink size={13} /> {lnk.label}
+              </a>
+            ))}
+          </div>
+        ) : null}
 
-      {/* 5. Recommended Action + Quick Follow-ups */}
-      {res.nextStep ? (
-        <div className="mt-3 rounded-xl border border-yellow-300 bg-yellow-50 p-3">
-          <div className="text-[11px] font-bold uppercase text-yellow-900">Recommended Action</div>
-          <div className="mt-0.5 text-[13px] font-semibold text-[#142847]">{toFriendlyText(res.nextStep)}</div>
-          <div className="mt-2.5 flex flex-wrap gap-2">
+        {res.nextStep || res.whatHappened ? (
+          <div className="flex flex-wrap items-center gap-2.5 pt-1">
+            {res.nextStep ? (
+              <button
+                type="button"
+                className="min-h-[44px] px-5 py-2.5 bg-[#0052CC] border border-transparent rounded-xl text-[14.5px] font-medium text-white hover:bg-[#003d99] shadow-xs transition-all flex items-center justify-center gap-2 cursor-pointer"
+                onClick={() => onFollowUp(`Prepare a safe fix for: ${res.nextStep}`, "FIX")}
+              >
+                <Wrench size={15} />
+                Fix Safely
+              </button>
+            ) : null}
             <button
               type="button"
-              className="btn btn-secondary min-h-[38px] px-3 py-1.5 text-xs"
+              className="min-h-[44px] px-5 py-2.5 bg-white border border-[#cbd5e1] rounded-xl text-[14.5px] font-medium text-[#334155] hover:bg-[#f8fafc] hover:border-[#94a3b8] hover:text-[#0052CC] transition-all flex items-center justify-center cursor-pointer"
+              onClick={() => onFollowUp(`Diagnose deeper root cause for: ${res.summary}`, "DIAGNOSE")}
+            >
+              Diagnose
+            </button>
+            <button
+              type="button"
+              className="min-h-[44px] px-5 py-2.5 bg-white border border-[#cbd5e1] rounded-xl text-[14.5px] font-medium text-[#334155] hover:bg-[#f8fafc] hover:border-[#94a3b8] hover:text-[#0052CC] transition-all flex items-center justify-center cursor-pointer"
               onClick={() => onFollowUp(`Explain clearly what this means for our team: ${res.summary}`, "EXPLAIN")}
             >
               Explain
             </button>
-            <button
-              type="button"
-              className="btn btn-primary min-h-[38px] px-3 py-1.5 text-xs"
-              onClick={() => onFollowUp(`Prepare a safe fix for: ${res.nextStep}`, "FIX")}
-            >
-              Fix Safely
-            </button>
-            <button
-              type="button"
-              className="btn btn-secondary min-h-[38px] px-3 py-1.5 text-xs"
-              onClick={() => setTechOpen(true)}
-            >
-              View Details
-            </button>
-          </div>
-        </div>
-      ) : null}
-
-      {/* Pending Approvals surfaced directly inside conversation */}
-      {res.proposedApprovals.map((apr) => {
-        const isHighRisk = /HIGH|CRITICAL|FINANCIAL|LEVEL_3|LEVEL_4|DESTRUCTIVE/i.test(String(apr.risk || ""));
-        const confirming = confirmAprId === apr.approvalId;
-        return (
-          <div key={apr.approvalId} className="mt-3 rounded-xl border border-amber-300 bg-amber-50 p-3.5">
-            <div className="text-xs font-extrabold uppercase tracking-wide text-amber-900">
-              Review Change • {apr.risk} Risk
-            </div>
-            <div className="mt-1 text-sm font-extrabold text-[#142847]">{apr.title}</div>
-            <div className="mt-2 space-y-1 text-xs text-slate-800">
-              <div><strong>Where:</strong> {toFriendlyText(apr.where)}</div>
-              <div><strong>Before:</strong> {apr.oldValue} → <strong>After:</strong> {apr.newValue}</div>
-              <div><strong>Rollback:</strong> {apr.rollbackMethod}</div>
-            </div>
-            {confirming ? (
-              <div className="mt-3 rounded-lg border border-amber-400 bg-white p-2.5 text-xs text-amber-950">
-                <div className="font-bold">Confirm {apr.risk} execution?</div>
-                <div className="mt-2 flex flex-wrap gap-2">
-                  <button
-                    type="button"
-                    className="btn btn-primary min-h-[44px] text-xs"
-                    disabled={busyKey === apr.approvalId}
-                    onClick={async () => {
-                      setConfirmAprId(null);
-                      await onDecideApproval(apr, "APPROVE");
-                    }}
-                  >
-                    Confirm &amp; Execute
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-secondary min-h-[44px] text-xs"
-                    onClick={() => setConfirmAprId(null)}
-                  >
-                    Go Back
-                  </button>
-                </div>
-              </div>
-            ) : (
-              <div className="mt-3 flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  className="btn btn-secondary min-h-[44px] text-xs"
-                  disabled={busyKey === apr.approvalId}
-                  onClick={() => void onDecideApproval(apr, "CANCEL")}
-                >
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-primary min-h-[44px] text-xs"
-                  disabled={busyKey === apr.approvalId}
-                  onClick={() => (isHighRisk ? setConfirmAprId(apr.approvalId) : void onDecideApproval(apr, "APPROVE"))}
-                >
-                  <CheckCircle2 size={14} /> Approve &amp; Execute
-                </button>
-              </div>
-            )}
-          </div>
-        );
-      })}
-
-      {/* 6. Collapsible Technical Details */}
-      <div className="mt-3 border-t border-slate-100 pt-2">
-        <button
-          type="button"
-          aria-expanded={techOpen}
-          className="inline-flex min-h-[40px] cursor-pointer items-center gap-1 border-0 bg-transparent p-0 text-xs font-semibold text-slate-500 hover:text-[#142847]"
-          onClick={() => setTechOpen((v) => !v)}
-        >
-          {techOpen ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
-          Technical details
-        </button>
-
-        {techOpen ? (
-          <div className="mt-2 space-y-2 rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs text-slate-700">
-            <div><strong>Request ID:</strong> {res.agentRequestId}</div>
-            <div><strong>Model:</strong> {res.providerUsed} • {res.modelUsed}</div>
-            {res.technicalExplanation ? (
-              <div className="whitespace-pre-wrap leading-relaxed text-slate-700">{res.technicalExplanation}</div>
-            ) : null}
-            {res.readyPrompt ? (
-              <div className="mt-2 rounded-lg border border-slate-200 bg-white p-2.5">
-                <div className="mb-1 flex items-center justify-between gap-2">
-                  <strong>Prompt for {res.readyPrompt.targetTool}</strong>
-                  <button
-                    type="button"
-                    className="btn btn-secondary min-h-[28px] px-2 py-1 text-[11px]"
-                    onClick={() => {
-                      void navigator.clipboard.writeText(res.readyPrompt!.promptText);
-                      onCopySuccess("Copied prompt.");
-                    }}
-                  >
-                    <Copy size={12} /> Copy
-                  </button>
-                </div>
-                <pre className="m-0 whitespace-pre-wrap text-[11.5px] text-slate-600">{res.readyPrompt.promptText}</pre>
-              </div>
-            ) : null}
           </div>
         ) : null}
+
+        {res.proposedApprovals.map((apr) => {
+          const isHighRisk = /HIGH|CRITICAL|FINANCIAL|LEVEL_3|LEVEL_4|DESTRUCTIVE/i.test(String(apr.risk || ""));
+          const confirming = confirmAprId === apr.approvalId;
+          return (
+            <div key={apr.approvalId} className="rounded-2xl border border-amber-300 bg-amber-50 p-4">
+              <div className="text-xs font-bold uppercase tracking-wide text-amber-900">
+                Review Change • {apr.risk} Risk
+              </div>
+              <div className="mt-1 text-sm font-bold text-[#1A1F2E]">{apr.title}</div>
+              <div className="mt-2 space-y-1 text-xs text-slate-800">
+                <div><strong>Where:</strong> {toFriendlyText(apr.where)}</div>
+                <div><strong>Before:</strong> {apr.oldValue} → <strong>After:</strong> {apr.newValue}</div>
+                <div><strong>Rollback:</strong> {apr.rollbackMethod}</div>
+              </div>
+              {confirming ? (
+                <div className="mt-3 rounded-xl border border-amber-400 bg-white p-3 text-xs text-amber-950">
+                  <div className="font-bold">Confirm {apr.risk} execution?</div>
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      className="min-h-[44px] rounded-xl border-0 bg-[#0052CC] px-4 text-xs font-semibold text-white hover:bg-[#003d99] cursor-pointer"
+                      disabled={busyKey === apr.approvalId}
+                      onClick={async () => {
+                        setConfirmAprId(null);
+                        await onDecideApproval(apr, "APPROVE");
+                      }}
+                    >
+                      Confirm &amp; Execute
+                    </button>
+                    <button
+                      type="button"
+                      className="min-h-[44px] rounded-xl border border-[#cbd5e1] bg-white px-4 text-xs font-semibold text-[#334155] cursor-pointer"
+                      onClick={() => setConfirmAprId(null)}
+                    >
+                      Go Back
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    className="min-h-[44px] rounded-xl border border-[#cbd5e1] bg-white px-4 text-xs font-semibold text-[#334155] cursor-pointer"
+                    disabled={busyKey === apr.approvalId}
+                    onClick={() => void onDecideApproval(apr, "CANCEL")}
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border-0 bg-[#0052CC] px-4 text-xs font-semibold text-white hover:bg-[#003d99] cursor-pointer"
+                    disabled={busyKey === apr.approvalId}
+                    onClick={() => (isHighRisk ? setConfirmAprId(apr.approvalId) : void onDecideApproval(apr, "APPROVE"))}
+                  >
+                    <CheckCircle2 size={14} /> Approve &amp; Execute
+                  </button>
+                </div>
+              )}
+            </div>
+          );
+        })}
+
+        {toolCalls.length > 0 ? <ToolCallsSection toolCalls={toolCalls} /> : null}
+
+        <div className="pt-1">
+          <button
+            type="button"
+            aria-expanded={techOpen}
+            className="inline-flex min-h-[38px] cursor-pointer items-center gap-1 border-0 bg-transparent p-0 text-xs font-semibold text-[#64748b] hover:text-[#1A1F2E]"
+            onClick={() => setTechOpen((v) => !v)}
+          >
+            {techOpen ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+            Technical details
+          </button>
+
+          {techOpen ? (
+            <div className="mt-2 space-y-2 rounded-2xl border border-[#E8E6E3] bg-white p-3.5 text-xs text-[#64748b]">
+              <div className="text-[#1A1F2E]"><strong>Request ID:</strong> {res.agentRequestId}</div>
+              <div className="text-[#1A1F2E]"><strong>Model:</strong> {res.providerUsed} • {res.modelUsed}</div>
+              {res.technicalExplanation ? (
+                <div className="whitespace-pre-wrap leading-relaxed text-[#64748b]">{res.technicalExplanation}</div>
+              ) : null}
+              {res.readyPrompt ? (
+                <div className="mt-2 rounded-xl border border-[#E8E6E3] bg-[#faf9f7] p-2.5">
+                  <div className="mb-1 flex items-center justify-between gap-2 text-[#1A1F2E]">
+                    <strong>Prompt for {res.readyPrompt.targetTool}</strong>
+                    <button
+                      type="button"
+                      className="inline-flex min-h-[30px] items-center gap-1 rounded-lg border border-[#cbd5e1] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#1A1F2E] cursor-pointer"
+                      onClick={() => {
+                        void navigator.clipboard.writeText(res.readyPrompt!.promptText);
+                        onCopySuccess("Copied prompt.");
+                      }}
+                    >
+                      <Copy size={12} /> Copy
+                    </button>
+                  </div>
+                  <pre className="m-0 whitespace-pre-wrap text-[11.5px] text-[#64748b]">{res.readyPrompt.promptText}</pre>
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
       </div>
     </div>
   );
@@ -469,6 +484,7 @@ export function AiOperationsView() {
   const [liveCatalog, setLiveCatalog] = useState<Partial<Record<AiProviderId, AiModelOptionDto[]>>>({});
   const [modelSource, setModelSource] = useState<Partial<Record<AiProviderId, string>>>({});
   const [busyKey, setBusyKey] = useState("");
+  const [logoImgErr, setLogoImgErr] = useState(false);
   const chatBottomRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -754,15 +770,15 @@ export function AiOperationsView() {
   const pendingApprovals = (overview?.approvals || []).filter((a) => a.status === "PENDING");
   const openErrorsCount = overview?.errorCenter.openCount ?? 0;
 
-  const aiTabs: Array<{ id: AiSubTab; label: string; icon: JSX.Element }> = [
-    { id: "AGENT", label: "Agent", icon: <Bot size={14} /> },
-    { id: "ERRORS", label: `Errors (${openErrorsCount})`, icon: <AlertTriangle size={14} /> },
-    { id: "REPAIRS", label: `Repairs (${pendingApprovals.length})`, icon: <Wrench size={14} /> },
-    { id: "PROVIDERS", label: "Providers", icon: <KeyRound size={14} /> },
-    { id: "PERMISSIONS", label: "Permissions", icon: <Lock size={14} /> },
-    { id: "USAGE", label: "Usage", icon: <BarChart3 size={14} /> },
-    { id: "ACTIVITY", label: "Activity & Health", icon: <Activity size={14} /> },
-    { id: "MEMORY", label: "Memory", icon: <BookOpen size={14} /> },
+  const aiTabs: Array<{ id: AiSubTab; label: string }> = [
+    { id: "AGENT", label: "Agent" },
+    { id: "ERRORS", label: openErrorsCount > 0 ? `Errors (${openErrorsCount})` : "Errors" },
+    { id: "REPAIRS", label: pendingApprovals.length > 0 ? `Repairs (${pendingApprovals.length})` : "Repairs" },
+    { id: "PROVIDERS", label: "Providers" },
+    { id: "PERMISSIONS", label: "Permissions" },
+    { id: "USAGE", label: "Usage" },
+    { id: "ACTIVITY", label: "Activity" },
+    { id: "MEMORY", label: "Memory" },
   ];
 
   const todayStr = new Date().toISOString().slice(0, 10);
@@ -774,72 +790,125 @@ export function AiOperationsView() {
     .filter((u) => u.month === monthStr)
     .reduce((s, u) => s + u.estimatedUsd, 0);
 
+  const activeProviderCfg = overview?.providers?.[activeProvider];
+  const activeModelDisplay = selectedModel || activeProviderCfg?.model || "Gemini 2.5 Flash";
+  const isProviderOnline = Boolean(
+    activeProviderCfg?.configured && activeProviderCfg?.enabled && activeProviderCfg?.status !== "FAILED",
+  );
   const activeModeObj = PRIMARY_MODES.find((m) => m.id === mode);
 
   return (
-    <div className="space-y-4">
-      {/* Header & Calm AI Navigation */}
-      <div className="card mb-0">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="min-w-0">
-            <div className="flex items-center gap-2">
-              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#142847] text-white">
-                <Shield size={18} />
-              </div>
-              <div>
-                <h3 className="m-0 text-base font-extrabold text-[#142847] sm:text-lg">
-                  SnapNPay AI Operations
-                </h3>
-                <p className="m-0 text-xs text-slate-500">{TAB_DESCRIPTIONS[subTab]}</p>
-              </div>
+    <div className="rounded-3xl border border-[#E8E6E3] bg-[#faf9f7] overflow-hidden shadow-xs">
+      <header className="sticky top-0 z-30 bg-white border-b border-[#E8E6E3]">
+        <div className="min-h-16 px-4 md:px-6 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-9 h-9 rounded-lg bg-[#000000] border border-[#E8E6E3] flex items-center justify-center shrink-0 overflow-hidden shadow-xs">
+              {!logoImgErr ? (
+                <img
+                  src="/guardians-logo.png"
+                  alt="Guardians of Dreams"
+                  className="w-full h-full object-cover"
+                  onError={() => setLogoImgErr(true)}
+                />
+              ) : (
+                <div className="w-full h-full bg-white flex items-center justify-center p-1">
+                  <GuardiansUmbrellaSvg size={22} />
+                </div>
+              )}
+            </div>
+            <div className="flex items-center gap-2.5 min-w-0">
+              <h3 className="m-0 font-semibold text-[#1A1F2E] text-base sm:text-lg tracking-tight truncate">
+                SnapNPay Admin
+              </h3>
+              <span className="text-[#E8E6E3] hidden sm:inline">|</span>
+              <span className="font-medium text-[#64748b] text-sm hidden sm:inline truncate">
+                AI Operations
+              </span>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             {runningId ? (
-              <button type="button" className="btn btn-danger min-h-[40px] px-3 py-1.5 text-xs" onClick={() => void handleStopAgent()}>
+              <button
+                type="button"
+                className="min-h-[40px] px-3 py-1.5 rounded-xl bg-rose-600 text-white text-xs font-semibold border-0 cursor-pointer flex items-center gap-1.5 hover:bg-rose-700"
+                onClick={() => void handleStopAgent()}
+              >
                 <OctagonX size={15} /> Stop Agent
               </button>
             ) : null}
+
+            <button
+              type="button"
+              onClick={() => setSubTab("ERRORS")}
+              aria-label={`View errors (${openErrorsCount} open)`}
+              title={`Open Errors (${openErrorsCount})`}
+              className="relative min-h-[44px] min-w-[44px] flex items-center justify-center text-[#64748b] hover:bg-[#F3F1EF] hover:text-[#1A1F2E] rounded-xl border-0 bg-transparent cursor-pointer transition-colors"
+            >
+              <Bell size={19} />
+              {openErrorsCount > 0 ? (
+                <span className="absolute top-2 right-2 h-2 w-2 rounded-full bg-[#0052CC]" />
+              ) : null}
+            </button>
+
             {subTab === "AGENT" ? (
               <button
                 type="button"
-                className="btn btn-secondary hidden min-h-[40px] px-3 py-1.5 text-xs lg:inline-flex"
+                className="hidden lg:inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-[#E8E6E3] bg-white px-3 py-1.5 text-xs font-medium text-[#64748b] hover:text-[#1A1F2E] hover:bg-[#F3F1EF] cursor-pointer transition-colors"
                 onClick={() => setContextOpen((v) => !v)}
               >
                 {contextOpen ? <PanelRightClose size={14} /> : <PanelRightOpen size={14} />}
-                {contextOpen ? "Hide Live Panel" : "Live Panel"}
+                {contextOpen ? "Hide Panel" : "Live Panel"}
               </button>
             ) : null}
-            <button type="button" className="btn btn-secondary min-h-[40px] px-3 py-1.5 text-xs" onClick={() => void reloadOverview()}>
-              <RefreshCw size={14} className={loading ? "snp-spin" : ""} /> Refresh
+
+            <button
+              type="button"
+              aria-label="Refresh AI Operations"
+              title={TAB_DESCRIPTIONS[subTab]}
+              onClick={() => void reloadOverview()}
+              className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl border border-[#E8E6E3] bg-white text-[#64748b] hover:bg-[#F3F1EF] hover:text-[#1A1F2E] cursor-pointer transition-colors"
+            >
+              <RefreshCw size={17} className={loading ? "snp-spin" : ""} />
             </button>
           </div>
         </div>
 
-        <div className="nav-pills mt-3" role="tablist" aria-label="AI Operations sections">
-          {aiTabs.map((t) => (
-            <button
-              key={t.id}
-              type="button"
-              role="tab"
-              aria-selected={subTab === t.id}
-              className={`nav-btn ${subTab === t.id ? "active" : ""}`}
-              onClick={() => setSubTab(t.id)}
-            >
-              {t.icon} {t.label}
-            </button>
-          ))}
+        <div className="px-4 md:px-6 overflow-x-auto no-scrollbar border-t border-[#F3F1EF]">
+          <nav className="flex gap-5 sm:gap-6 min-w-max" role="tablist" aria-label="AI Operations sections">
+            {aiTabs.map((t) => {
+              const active = subTab === t.id;
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => setSubTab(t.id)}
+                  className={`h-12 flex items-center text-sm px-1 border-0 border-b-2 bg-transparent cursor-pointer transition-colors whitespace-nowrap ${
+                    active
+                      ? "font-semibold text-[#0052CC] border-b-[#0052CC]"
+                      : "font-medium text-[#64748b] border-b-transparent hover:text-[#1A1F2E]"
+                  }`}
+                >
+                  {t.label}
+                </button>
+              );
+            })}
+          </nav>
         </div>
 
         {notice ? (
-          <div className="mt-3 flex items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-900">
-            <span className="flex items-center gap-2"><CheckCircle2 size={14} className="text-emerald-600" /> {notice}</span>
-            <button type="button" className="border-0 bg-transparent text-xs font-bold text-emerald-800 cursor-pointer" onClick={() => setNotice("")}>Dismiss</button>
+          <div className="mx-4 md:mx-6 my-2.5 flex items-center justify-between gap-2 rounded-xl border border-[#2D7F4A]/25 bg-[#f0f7f2] px-3.5 py-2 text-xs font-semibold text-[#2D7F4A]">
+            <span className="flex items-center gap-2"><CheckCircle2 size={14} /> {notice}</span>
+            <button type="button" className="border-0 bg-transparent text-xs font-bold text-[#2D7F4A] cursor-pointer" onClick={() => setNotice("")}>
+              Dismiss
+            </button>
           </div>
         ) : null}
+
         {err && overview ? (
-          <div className="mt-3 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2.5 text-xs text-rose-900">
+          <div className="mx-4 md:mx-6 my-2.5 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-900">
             <div className="flex items-center justify-between gap-2">
               <strong className="font-bold">Action could not finish cleanly</strong>
               <button type="button" className="border-0 bg-transparent text-xs font-bold text-rose-800 cursor-pointer" onClick={() => setErr("")}>
@@ -852,44 +921,67 @@ export function AiOperationsView() {
             </details>
           </div>
         ) : null}
-      </div>
+      </header>
 
-      {/* Loading Skeleton or Honest Error Banner */}
-      {loading && !overview ? (
-        <div className="grid gap-3">
-          <div className="card h-36 animate-pulse motion-reduce:animate-none bg-white/80" />
-          <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-            <div className="card h-28 animate-pulse motion-reduce:animate-none bg-white/80" />
-            <div className="card h-28 animate-pulse motion-reduce:animate-none bg-white/80" />
+      <div className="p-4 md:p-6">
+        {loading && !overview ? (
+          <div className="grid gap-3">
+            <div className="rounded-2xl border border-[#E8E6E3] h-36 animate-pulse motion-reduce:animate-none bg-white/80" />
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+              <div className="rounded-2xl border border-[#E8E6E3] h-28 animate-pulse motion-reduce:animate-none bg-white/80" />
+              <div className="rounded-2xl border border-[#E8E6E3] h-28 animate-pulse motion-reduce:animate-none bg-white/80" />
+            </div>
           </div>
-        </div>
-      ) : null}
+        ) : null}
 
-      {err && !overview ? <AiErrorFallbackCard message={err} onRetry={() => void reloadOverview()} /> : null}
+        {err && !overview ? <AiErrorFallbackCard message={err} onRetry={() => void reloadOverview()} /> : null}
 
-      {/* ====================================================================
-          PRIMARY EXPERIENCE: CONVERSATIONAL AI AGENT WORKSPACE
-         ==================================================================== */}
-      {subTab === "AGENT" ? (
-        <div className={`grid grid-cols-1 gap-4 ${contextOpen ? "lg:grid-cols-12" : ""}`}>
-          <div className={`${contextOpen ? "lg:col-span-8" : "col-span-full"} flex flex-col gap-3`}>
-            {/* Conversation Canvas powered by @assistant-ui/react ExternalStoreRuntime */}
-            <AssistantRuntimeProvider runtime={auiRuntime}>
-              <ThreadPrimitive.Root className="card mb-0 flex min-h-[380px] flex-col justify-between gap-4 overflow-visible bg-[#FAFCFF]">
-                <ThreadPrimitive.Viewport
-                  autoScroll
-                  className="relative flex max-h-[560px] flex-1 flex-col gap-4 overflow-y-auto pr-1"
-                >
-                  <ThreadPrimitive.Empty>
-                    {!runningId ? (
-                      <div className="my-auto flex flex-col items-center px-2 py-5 text-center">
-                        <h2 className="m-0 text-xl font-extrabold text-[#142847] sm:text-2xl">How can I help?</h2>
-                        <p className="mt-1.5 max-w-lg text-sm text-slate-500">
-                          Ask about expenses, Sheets, Drive, users, errors, code or system health.
-                        </p>
+        {subTab === "AGENT" ? (
+          <div className={`grid grid-cols-1 gap-5 ${contextOpen ? "lg:grid-cols-12" : ""}`}>
+            <div className={`${contextOpen ? "lg:col-span-8" : "max-w-4xl w-full mx-auto"} flex flex-col`}>
+              <AssistantRuntimeProvider runtime={auiRuntime}>
+                <ThreadPrimitive.Root className="flex min-h-[520px] flex-col justify-between">
+                  <ThreadPrimitive.Viewport
+                    autoScroll
+                    className="relative flex max-h-[600px] flex-1 flex-col gap-6 overflow-y-auto px-1 pb-6"
+                  >
+                    <div className="pt-2 pb-2 text-center">
+                      <h2 className="m-0 text-2xl md:text-3xl font-semibold text-[#1A1F2E]">How can I help?</h2>
+                      <p className="mt-2 mb-0 text-[15px] text-[#64748b]">
+                        Ask about expenses, sheets, users, or system health.
+                      </p>
 
-                        {/* Beginner-friendly Quick Actions that fill composer */}
-                        <div className="mt-4 grid w-full max-w-2xl grid-cols-1 gap-2 sm:grid-cols-2">
+                      <button
+                        type="button"
+                        onClick={() => setSubTab("PROVIDERS")}
+                        className="inline-flex items-center gap-3 mt-5 bg-white border border-[#E8E6E3] rounded-full px-4 py-1.5 shadow-xs hover:border-[#0052CC]/40 cursor-pointer transition-colors"
+                      >
+                        <div className="flex items-center gap-1.5">
+                          <AiProviderBrandSvg provider={activeProvider} size={15} />
+                          <span className="text-xs font-semibold text-[#1A1F2E]">{activeModelDisplay}</span>
+                        </div>
+                        <div className="w-px h-3 bg-[#E8E6E3]" />
+                        <span className="text-[11px] text-[#64748b] font-medium">
+                          {activeProviderCfg?.configured ? "Admin Vault" : "Setup"}
+                        </span>
+                        <div className="w-px h-3 bg-[#E8E6E3]" />
+                        {isProviderOnline ? (
+                          <span className="text-[11px] font-semibold text-[#2D7F4A] flex items-center gap-1">
+                            <span className="w-1.5 h-1.5 rounded-full bg-[#2D7F4A]" />
+                            Online
+                          </span>
+                        ) : (
+                          <span className="text-[11px] font-semibold text-amber-700 flex items-center gap-1">
+                            <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
+                            Key Needed
+                          </span>
+                        )}
+                      </button>
+                    </div>
+
+                    <ThreadPrimitive.Empty>
+                      {!runningId ? (
+                        <div className="grid w-full max-w-2xl mx-auto grid-cols-1 gap-2 sm:grid-cols-2 pb-2">
                           {QUICK_SHORTCUTS.map((qs) => (
                             <button
                               key={qs.label}
@@ -898,276 +990,283 @@ export function AiOperationsView() {
                                 if (qs.mode) setMode(qs.mode);
                                 setDraftPrompt(qs.prompt);
                               }}
-                              className="flex min-h-[44px] cursor-pointer items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-left text-[13px] font-semibold text-[#142847] transition-colors hover:border-[#142847]/40 hover:bg-slate-50"
+                              className="flex min-h-[44px] cursor-pointer items-center justify-between gap-2 rounded-2xl border border-[#E8E6E3] bg-white px-4 py-2.5 text-left text-[13px] font-medium text-[#1A1F2E] transition-colors hover:border-[#0052CC]/40 hover:bg-[#f0f5ff]/60 hover:text-[#0052CC]"
                             >
                               <span className="line-clamp-2">{qs.label}</span>
-                              <span className="shrink-0 text-[11px] font-bold text-slate-400">Use</span>
+                              <span className="shrink-0 text-[11px] font-semibold text-[#0052CC]">Ask</span>
                             </button>
                           ))}
                         </div>
-                      </div>
-                    ) : null}
-                  </ThreadPrimitive.Empty>
+                      ) : null}
+                    </ThreadPrimitive.Empty>
 
-                  <ThreadPrimitive.Messages>
-                    {({ message }) => {
-                      const turn = turnById.get(message.id);
-                      if (!turn) return null;
-                      if (turn.role === "user") {
-                        return (
-                          <MessagePrimitive.Root className="flex justify-end">
-                            <div className="max-w-[85%] rounded-2xl rounded-br-sm bg-[#142847] px-4 py-2.5 text-sm font-medium text-white shadow-xs">
-                              <div className="mb-1 flex items-center gap-2 text-[10.5px] font-bold uppercase tracking-wide text-slate-300">
-                                <span>{turn.mode || "DIAGNOSE"}</span>
-                                <span>•</span>
-                                <span>{turn.timestamp}</span>
+                    <ThreadPrimitive.Messages>
+                      {({ message }) => {
+                        const turn = turnById.get(message.id);
+                        if (!turn) return null;
+                        if (turn.role === "user") {
+                          return (
+                            <MessagePrimitive.Root className="flex flex-col items-end gap-1">
+                              <div className="bg-[#F3F1EF] px-5 py-3.5 rounded-2xl rounded-tr-sm shadow-xs max-w-[90%] sm:max-w-xl text-[#1A1F2E]">
+                                <div className="mb-1 flex items-center gap-2 text-[10.5px] font-semibold uppercase tracking-wide text-[#64748b]">
+                                  <span>{turn.mode || "DIAGNOSE"}</span>
+                                  <span>•</span>
+                                  <span>{turn.timestamp}</span>
+                                </div>
+                                <div className="text-[15px] leading-relaxed whitespace-pre-wrap">{turn.text}</div>
                               </div>
-                              <div className="whitespace-pre-wrap">{turn.text}</div>
-                            </div>
-                          </MessagePrimitive.Root>
-                        );
-                      }
-                      if (turn.role === "error") {
+                            </MessagePrimitive.Root>
+                          );
+                        }
+                        if (turn.role === "error") {
+                          return (
+                            <MessagePrimitive.Root className="rounded-2xl border border-rose-200 bg-rose-50 p-4 text-xs text-rose-900">
+                              <div className="font-bold">The AI check could not complete cleanly.</div>
+                              <details className="mt-1">
+                                <summary className="cursor-pointer font-semibold text-rose-700">Technical details</summary>
+                                <div className="mt-1 whitespace-pre-wrap text-rose-800">{turn.text}</div>
+                              </details>
+                            </MessagePrimitive.Root>
+                          );
+                        }
                         return (
-                          <MessagePrimitive.Root className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-900">
-                            <div className="font-bold">The AI check could not complete cleanly.</div>
-                            <details className="mt-1">
-                              <summary className="cursor-pointer font-semibold text-rose-700">Technical details</summary>
-                              <div className="mt-1 whitespace-pre-wrap text-rose-800">{turn.text}</div>
-                            </details>
+                          <MessagePrimitive.Root>
+                            <AssistantMessageCard
+                              turn={turn}
+                              busyKey={busyKey}
+                              onFollowUp={(p, m) => void handleRunQuery(p, m)}
+                              onDecideApproval={handleApprovalDecision}
+                              onCopySuccess={(msg) => setNotice(msg)}
+                            />
                           </MessagePrimitive.Root>
                         );
-                      }
-                      return (
-                        <MessagePrimitive.Root>
-                          <AssistantMessageCard
-                            turn={turn}
-                            busyKey={busyKey}
-                            onFollowUp={(p, m) => void handleRunQuery(p, m)}
-                            onDecideApproval={handleApprovalDecision}
-                            onCopySuccess={(msg) => setNotice(msg)}
-                          />
-                        </MessagePrimitive.Root>
-                      );
-                    }}
-                  </ThreadPrimitive.Messages>
+                      }}
+                    </ThreadPrimitive.Messages>
 
-                  {runningId ? (
-                    <div className="rounded-2xl border border-slate-200 bg-white p-4">
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-2.5">
-                          <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-[#142847]/10 text-[#142847]">
-                            <Bot size={15} className="snp-spin" />
-                          </div>
-                          <div>
-                            <div className="text-sm font-extrabold text-[#142847]">Analyzing request…</div>
-                            <div className="text-xs text-slate-500">
-                              Running {mode.toLowerCase()} checks across SnapNPay &amp; Google Workspace ({elapsedSec}s)
-                            </div>
+                    {runningId ? (
+                      <div className="flex gap-3 md:gap-4 max-w-full sm:max-w-3xl">
+                        <div className="flex-shrink-0 mt-1">
+                          <div className="w-8 h-8 md:w-9 md:h-9 rounded-full bg-[#1A1F2E] text-white flex items-center justify-center shadow-xs">
+                            <Bot size={16} className="snp-spin" />
                           </div>
                         </div>
-                        <button type="button" className="btn btn-danger min-h-[36px] px-3 py-1 text-xs" onClick={() => void handleStopAgent()}>
-                          <OctagonX size={13} /> Stop
-                        </button>
+                        <div className="flex-1 rounded-2xl border border-[#d6e4ff] bg-[#f0f5ff] p-4 flex items-center justify-between gap-3">
+                          <div>
+                            <div className="text-sm font-semibold text-[#0052CC]">Analyzing SnapNPay workspace…</div>
+                            <div className="text-xs text-[#64748b] mt-0.5">
+                              Checking backend, Apps Script, and Google Sheets ({elapsedSec}s)
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-rose-600 text-white text-xs font-semibold border-0 cursor-pointer flex items-center gap-1.5"
+                            onClick={() => void handleStopAgent()}
+                          >
+                            <OctagonX size={13} /> Stop
+                          </button>
+                        </div>
+                      </div>
+                    ) : null}
+
+                    <ThreadPrimitive.ScrollToBottom
+                      aria-label="Scroll to latest message"
+                      className="sticky bottom-2 ml-auto flex h-9 w-9 cursor-pointer items-center justify-center rounded-full border border-[#E8E6E3] bg-white/95 text-[#0052CC] shadow-md backdrop-blur-sm hover:bg-[#f0f5ff] disabled:hidden"
+                    >
+                      <ChevronDown size={16} />
+                    </ThreadPrimitive.ScrollToBottom>
+
+                    <div ref={chatBottomRef} />
+                  </ThreadPrimitive.Viewport>
+
+                  <div className="sticky bottom-0 z-20 pt-2 bg-gradient-to-t from-[#faf9f7] via-[#faf9f7]/95 to-transparent space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Agent mode">
+                        {PRIMARY_MODES.map((m) => (
+                          <button
+                            key={m.id}
+                            type="button"
+                            aria-pressed={mode === m.id}
+                            title={m.hint}
+                            onClick={() => setMode(m.id)}
+                            className={`min-h-[34px] cursor-pointer rounded-full border px-3 py-1 text-xs font-semibold transition-colors ${
+                              mode === m.id
+                                ? "border-[#0052CC] bg-[#0052CC] text-white shadow-xs"
+                                : "border-[#E8E6E3] bg-white text-[#64748b] hover:text-[#1A1F2E] hover:bg-[#F3F1EF]"
+                            }`}
+                          >
+                            {m.label}
+                          </button>
+                        ))}
+                        <select
+                          aria-label="Additional agent modes"
+                          value={EXTRA_MODES.some((e) => e.id === mode) ? mode : ""}
+                          onChange={(e) => e.target.value && setMode(e.target.value as AiMode)}
+                          className="min-h-[34px] rounded-full border border-[#E8E6E3] bg-white px-2.5 text-xs font-semibold text-[#64748b]"
+                        >
+                          <option value="">More…</option>
+                          {EXTRA_MODES.map((em) => (
+                            <option key={em.id} value={em.id}>
+                              {em.label}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div className="text-[11.5px] font-medium text-[#64748b]">
+                        {activeModeObj ? activeModeObj.hint : `Mode: ${mode}`}
+                      </div>
+                    </div>
+
+                    <AiMascotInput
+                      showWelcome={false}
+                      showMascot={false}
+                      showFooterHint
+                      quickActions={QUICK_SHORTCUTS}
+                      onQuickAction={(qa) => {
+                        if (qa.mode) setMode(qa.mode as AiMode);
+                        setDraftPrompt(qa.prompt);
+                      }}
+                      value={draftPrompt}
+                      onChange={setDraftPrompt}
+                      isProcessing={Boolean(runningId)}
+                      onCancel={() => void handleStopAgent()}
+                      onOpenProviders={() => setSubTab("PROVIDERS")}
+                      models={mascotModels}
+                      selectedModelId={selectedModel || overview?.providers[activeProvider]?.model || mascotModels[0]?.id}
+                      defaultModelId={overview?.providers[activeProvider]?.model || "gemini-2.5-flash"}
+                      onModelSelect={(chosen) => {
+                        if (chosen.providerKey && chosen.providerKey !== "SYSTEM") {
+                          setSelectedProvider(chosen.providerKey as AiProviderId);
+                          setSelectedModel(chosen.id);
+                        }
+                      }}
+                      onEffortChange={(nextEffort) => {
+                        if (nextEffort) setMode(nextEffort as AiMode);
+                      }}
+                      enableVoice
+                      enableWebSearch={false}
+                      enableAttachments
+                      placeholder="Ask SnapNPay AI anything… (e.g. Check today's failed expenses, Trace RNP-...)"
+                      onSubmit={async ({ prompt: textPrompt, model: chosenModel, attachedFile: picked }) => {
+                        const chosenProv =
+                          chosenModel.providerKey && chosenModel.providerKey !== "SYSTEM"
+                            ? (chosenModel.providerKey as AiProviderId)
+                            : activeProvider;
+                        if (chosenProv) setSelectedProvider(chosenProv);
+                        if (chosenModel.id) setSelectedModel(chosenModel.id);
+                        const filePayload =
+                          picked && picked.textContent !== undefined
+                            ? { filename: picked.name, content: picked.textContent }
+                            : null;
+                        setDraftPrompt("");
+                        await handleRunQuery(textPrompt, mode, filePayload);
+                      }}
+                    />
+                  </div>
+                </ThreadPrimitive.Root>
+              </AssistantRuntimeProvider>
+            </div>
+
+            {contextOpen ? (
+              <aside className="space-y-3 lg:col-span-4">
+                <div className="rounded-2xl border border-[#E8E6E3] bg-white p-4 shadow-xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <h4 className="m-0 text-sm font-semibold text-[#1A1F2E]">Live Operation</h4>
+                    <span
+                      className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                        runningId
+                          ? "bg-[#f0f5ff] text-[#0052CC]"
+                          : pendingApprovals.length > 0
+                            ? "bg-amber-100 text-amber-900"
+                            : "bg-[#f0f7f2] text-[#2D7F4A]"
+                      }`}
+                    >
+                      {runningId
+                        ? "Analyzing..."
+                        : pendingApprovals.length > 0
+                          ? `${pendingApprovals.length} Approval Pending`
+                          : "Online"}
+                    </span>
+                  </div>
+
+                  <div className="mt-3 space-y-2 text-xs">
+                    <div className="flex items-center justify-between rounded-xl border border-[#E8E6E3] bg-[#faf9f7] px-3 py-2">
+                      <span className="text-[#64748b]">AI Connection</span>
+                      <span className="flex items-center gap-1.5 font-semibold text-[#1A1F2E]">
+                        <AiProviderBrandSvg provider={activeProvider} size={16} />
+                        {activeProvider}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between rounded-xl border border-[#E8E6E3] bg-[#faf9f7] px-3 py-2">
+                      <span className="text-[#64748b]">Active Model</span>
+                      <span className="max-w-[160px] truncate font-mono font-semibold text-[#1A1F2E]">
+                        {selectedModel || overview?.providers[activeProvider]?.model || "Default"}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between rounded-xl border border-[#E8E6E3] bg-[#faf9f7] px-3 py-2">
+                      <span className="text-[#64748b]">Open Errors</span>
+                      <button
+                        type="button"
+                        onClick={() => setSubTab("ERRORS")}
+                        className="cursor-pointer border-0 bg-transparent p-0 font-semibold text-[#0052CC] hover:underline"
+                      >
+                        {openErrorsCount} open
+                      </button>
+                    </div>
+                    <div className="flex items-center justify-between rounded-xl border border-[#E8E6E3] bg-[#faf9f7] px-3 py-2">
+                      <span className="text-[#64748b]">Waiting Approvals</span>
+                      <button
+                        type="button"
+                        onClick={() => setSubTab("REPAIRS")}
+                        className="cursor-pointer border-0 bg-transparent p-0 font-semibold text-[#0052CC] hover:underline"
+                      >
+                        {pendingApprovals.length} pending
+                      </button>
+                    </div>
+                  </div>
+
+                  {latestAssistantResult?.links && latestAssistantResult.links.length > 0 ? (
+                    <div className="mt-3 border-t border-[#E8E6E3] pt-3">
+                      <div className="mb-1.5 text-[11px] font-bold uppercase text-[#64748b]">Recent Workspace Links</div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {latestAssistantResult.links.map((l, idx) => (
+                          <a
+                            key={idx}
+                            href={l.url}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex min-h-[34px] items-center gap-1 rounded-xl border border-[#E8E6E3] bg-white px-2.5 py-1 text-[11.5px] font-semibold text-[#0052CC] no-underline hover:bg-[#f0f5ff]"
+                          >
+                            <ExternalLink size={12} /> {l.label}
+                          </a>
+                        ))}
                       </div>
                     </div>
                   ) : null}
-
-                  <ThreadPrimitive.ScrollToBottom
-                    aria-label="Scroll to latest message"
-                    className="sticky bottom-2 ml-auto flex h-9 w-9 cursor-pointer items-center justify-center rounded-full border border-slate-200 bg-white/95 text-[#142847] shadow-md backdrop-blur-sm hover:bg-slate-50 disabled:hidden"
-                  >
-                    <ChevronDown size={16} />
-                  </ThreadPrimitive.ScrollToBottom>
-
-                  <div ref={chatBottomRef} />
-                </ThreadPrimitive.Viewport>
-
-              {/* Bottom AI Composer Section with Mascot + Available AI Droplist */}
-              <div className="space-y-2.5 border-t border-slate-200/70 pt-3">
-                {/* Secondary compact Mode strip (uncluttered) */}
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Agent mode">
-                    {PRIMARY_MODES.map((m) => (
-                      <button
-                        key={m.id}
-                        type="button"
-                        aria-pressed={mode === m.id}
-                        title={m.hint}
-                        onClick={() => setMode(m.id)}
-                        className={`min-h-[40px] sm:min-h-[34px] cursor-pointer rounded-full border px-3 py-1 text-xs font-bold transition-colors ${
-                          mode === m.id
-                            ? "border-[#142847] bg-[#142847] text-white"
-                            : "border-slate-200 bg-white text-[#142847] hover:bg-slate-50"
-                        }`}
-                      >
-                        {m.label}
-                      </button>
-                    ))}
-                    <select
-                      aria-label="Additional agent modes"
-                      value={EXTRA_MODES.some((e) => e.id === mode) ? mode : ""}
-                      onChange={(e) => e.target.value && setMode(e.target.value as AiMode)}
-                      className="min-h-[40px] sm:min-h-[34px] rounded-full border border-slate-200 bg-white px-2.5 text-xs font-bold text-[#142847]"
-                    >
-                      <option value="">More…</option>
-                      {EXTRA_MODES.map((em) => (
-                        <option key={em.id} value={em.id}>
-                          {em.label}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div className="text-[11.5px] font-medium text-slate-500">
-                    {activeModeObj ? activeModeObj.hint : `Mode: ${mode}`}
-                  </div>
                 </div>
 
-                <AiMascotInput
-                  showWelcome={false}
-                  value={draftPrompt}
-                  onChange={setDraftPrompt}
-                  isProcessing={Boolean(runningId)}
-                  onCancel={() => void handleStopAgent()}
-                  onOpenProviders={() => setSubTab("PROVIDERS")}
-                  models={mascotModels}
-                  selectedModelId={selectedModel || overview?.providers[activeProvider]?.model || mascotModels[0]?.id}
-                  defaultModelId={overview?.providers[activeProvider]?.model || "gemini-2.5-flash"}
-                  onModelSelect={(chosen) => {
-                    if (chosen.providerKey && chosen.providerKey !== "SYSTEM") {
-                      setSelectedProvider(chosen.providerKey as AiProviderId);
-                      setSelectedModel(chosen.id);
-                    }
-                  }}
-                  onEffortChange={(nextEffort) => {
-                    if (nextEffort) setMode(nextEffort as AiMode);
-                  }}
-                  enableVoice
-                  enableWebSearch={false}
-                  enableAttachments
-                  placeholder="Ask SnapNPay AI anything… (e.g. Check today's failed expenses, Trace RNP-...)"
-                  onSubmit={async ({ prompt: textPrompt, model: chosenModel, attachedFile: picked }) => {
-                    const chosenProv =
-                      chosenModel.providerKey && chosenModel.providerKey !== "SYSTEM"
-                        ? (chosenModel.providerKey as AiProviderId)
-                        : activeProvider;
-                    if (chosenProv) setSelectedProvider(chosenProv);
-                    if (chosenModel.id) setSelectedModel(chosenModel.id);
-                    const filePayload =
-                      picked && picked.textContent !== undefined
-                        ? { filename: picked.name, content: picked.textContent }
-                        : null;
-                    setDraftPrompt("");
-                    await handleRunQuery(textPrompt, mode, filePayload);
-                  }}
-                />
-              </div>
-              </ThreadPrimitive.Root>
-            </AssistantRuntimeProvider>
-          </div>
-
-          {/* Right Panel: Collapsible Live Operation Sidebar (Desktop) */}
-          {contextOpen ? (
-            <aside className="space-y-3 lg:col-span-4">
-              <div className="card mb-0">
-                <div className="flex items-center justify-between gap-2">
-                  <h4 className="card-title m-0 text-sm">Live Operation</h4>
-                  <span
-                    className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
-                      runningId
-                        ? "bg-sky-50 text-sky-700"
-                        : pendingApprovals.length > 0
-                          ? "bg-amber-100 text-amber-900"
-                          : "bg-emerald-100 text-emerald-800"
-                    }`}
-                  >
-                    {runningId
-                      ? "Analyzing..."
-                      : pendingApprovals.length > 0
-                        ? `${pendingApprovals.length} Approval Pending`
-                        : "Ready"}
-                  </span>
-                </div>
-
-                <div className="mt-3 space-y-2.5 text-xs">
-                  <div className="flex items-center justify-between rounded-xl border border-slate-100 bg-slate-50 px-3 py-2">
-                    <span className="text-slate-500">AI Connection</span>
-                    <span className="flex items-center gap-1.5 font-bold text-[#142847]">
-                      <AiProviderBrandSvg provider={activeProvider} size={16} />
-                      {activeProvider}
-                    </span>
-                  </div>
-                  <div className="flex items-center justify-between rounded-xl border border-slate-100 bg-slate-50 px-3 py-2">
-                    <span className="text-slate-500">Active Model</span>
-                    <span className="max-w-[160px] truncate font-mono font-bold text-[#142847]">
-                      {selectedModel || overview?.providers[activeProvider]?.model || "Default"}
-                    </span>
-                  </div>
-                  <div className="flex items-center justify-between rounded-xl border border-slate-100 bg-slate-50 px-3 py-2">
-                    <span className="text-slate-500">Open Errors</span>
-                    <button
-                      type="button"
-                      onClick={() => setSubTab("ERRORS")}
-                      className="cursor-pointer border-0 bg-transparent p-0 font-bold text-[#142847] underline"
-                    >
-                      {openErrorsCount} open
-                    </button>
-                  </div>
-                  <div className="flex items-center justify-between rounded-xl border border-slate-100 bg-slate-50 px-3 py-2">
-                    <span className="text-slate-500">Waiting Approvals</span>
-                    <button
-                      type="button"
-                      onClick={() => setSubTab("REPAIRS")}
-                      className="cursor-pointer border-0 bg-transparent p-0 font-bold text-[#142847] underline"
-                    >
-                      {pendingApprovals.length} pending
-                    </button>
-                  </div>
-                </div>
-
-                {latestAssistantResult?.links && latestAssistantResult.links.length > 0 ? (
-                  <div className="mt-3 border-t border-slate-100 pt-3">
-                    <div className="mb-1.5 text-[11px] font-bold uppercase text-slate-500">Recent Workspace Links</div>
-                    <div className="flex flex-wrap gap-1.5">
-                      {latestAssistantResult.links.map((l, idx) => (
-                        <a
-                          key={idx}
-                          href={l.url}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="btn btn-secondary min-h-[34px] px-2.5 py-1 text-[11.5px]"
-                        >
-                          <ExternalLink size={12} /> {l.label}
-                        </a>
-                      ))}
+                {pendingApprovals.length > 0 ? (
+                  <div className="rounded-2xl border border-[#d6e4ff] bg-[#f0f5ff] p-4 shadow-xs">
+                    <div className="text-xs font-bold uppercase tracking-wide text-[#0052CC]">
+                      Needs Your Approval
                     </div>
+                    <div className="mt-1 text-sm font-semibold text-[#1A1F2E]">{pendingApprovals[0].title}</div>
+                    <div className="mt-1 text-xs text-[#64748b]">
+                      Risk: {pendingApprovals[0].risk} • {pendingApprovals[0].affectedRecords.length || 1} item(s)
+                    </div>
+                    <button
+                      type="button"
+                      className="mt-3 min-h-[42px] w-full rounded-xl border-0 bg-[#0052CC] text-xs font-semibold text-white hover:bg-[#003d99] cursor-pointer"
+                      onClick={() => setSubTab("REPAIRS")}
+                    >
+                      Review in Repairs
+                    </button>
                   </div>
                 ) : null}
-              </div>
-
-              {pendingApprovals.length > 0 ? (
-                <div className="card mb-0 border border-amber-200 bg-[#FFFDF7]">
-                  <div className="text-xs font-extrabold uppercase tracking-wide text-amber-900">
-                    Needs Your Approval
-                  </div>
-                  <div className="mt-1 text-sm font-bold text-[#142847]">{pendingApprovals[0].title}</div>
-                  <div className="mt-1 text-xs text-slate-600">
-                    Risk: {pendingApprovals[0].risk} • {pendingApprovals[0].affectedRecords.length || 1} item(s)
-                  </div>
-                  <button
-                    type="button"
-                    className="btn btn-primary mt-3 min-h-[40px] w-full text-xs"
-                    onClick={() => setSubTab("REPAIRS")}
-                  >
-                    Review in Repairs
-                  </button>
-                </div>
-              ) : null}
-            </aside>
-          ) : null}
-        </div>
-      ) : null}
+              </aside>
+            ) : null}
+          </div>
+        ) : null}
 
       {/* ====================================================================
           SECONDARY TABS (DELEGATED TO CLEAN MODULAR PANELS)
@@ -1353,6 +1452,7 @@ export function AiOperationsView() {
       {subTab === "ACTIVITY" && overview ? <ActivityAndSystemPanel overview={overview} /> : null}
 
       {subTab === "MEMORY" && overview ? <MemoryPanel memory={overview.memory} /> : null}
+      </div>
     </div>
   );
 }

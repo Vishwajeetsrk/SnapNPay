@@ -155,6 +155,72 @@ export function AiProviderBrandSvg({
   );
 }
 
+export type WorkspaceToolKind = 'sheets' | 'apps_script' | 'drive' | 'gmail' | 'ai' | 'server';
+
+export function WorkspaceToolSvg({
+  tool,
+  size = 16,
+}: {
+  tool: WorkspaceToolKind;
+  size?: number;
+}) {
+  if (tool === 'sheets') {
+    return (
+      <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+        <Path d="M14.5 2H6.5A2 2 0 0 0 4.5 4v16a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2V7L14.5 2Z" fill="#0F9D58" />
+        <Path d="M14.5 2v5h5L14.5 2Z" fill="#87CEAC" />
+        <Path d="M7.5 11.5h9v7h-9v-7Zm1.3 1.3v1.6h2.6v-1.6H8.8Zm3.9 0v1.6h2.5v-1.6h-2.5Zm-3.9 2.9v1.5h2.6v-1.5H8.8Zm3.9 0v1.5h2.5v-1.5h-2.5Z" fill="#FFFFFF" />
+      </Svg>
+    );
+  }
+  if (tool === 'apps_script') {
+    return (
+      <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+        <Rect x={2.5} y={2.5} width={19} height={19} rx={4.5} fill="#4285F4" />
+        <Path d="M11.6 7.5 16.5 12l-4.9 4.5v-2.8H7.2v-3.4h4.4V7.5Z" fill="#FFFFFF" />
+      </Svg>
+    );
+  }
+  if (tool === 'drive') {
+    return (
+      <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+        <Path d="M8.7 3.5h6.6l5.8 10h-6.6L8.7 3.5Z" fill="#FFBA00" />
+        <Path d="M2.9 13.5 8.7 3.5l3.3 5.7-5.8 10L2.9 13.5Z" fill="#00AC47" />
+        <Path d="M6.2 19.2h11.6l3.3-5.7H9.5l-3.3 5.7Z" fill="#2684FC" />
+        <Path d="M17.8 19.2 21.1 13.5h-6.6l3.3 5.7Z" fill="#0066DA" />
+        <Path d="M8.7 3.5 12 9.2 15.3 3.5H8.7Z" fill="#EA4335" />
+      </Svg>
+    );
+  }
+  if (tool === 'gmail') {
+    return (
+      <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+        <Path d="M3 7.5v10a1.5 1.5 0 0 0 1.5 1.5H6V11l6 4.5L18 11v8h1.5A1.5 1.5 0 0 0 21 17.5v-10a1.5 1.5 0 0 0-2.4-1.2L12 11.2 5.4 6.3A1.5 1.5 0 0 0 3 7.5Z" fill="#EA4335" />
+        <Path d="M3 9v8.5A1.5 1.5 0 0 0 4.5 19H6v-7.8L3 9Z" fill="#4285F4" />
+        <Path d="M21 9v8.5a1.5 1.5 0 0 1-1.5 1.5H18v-7.8L21 9Z" fill="#34A853" />
+      </Svg>
+    );
+  }
+  if (tool === 'ai') {
+    return (
+      <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+        <Path
+          d="M11.04 19.32Q12 21.51 12 24q0-2.49.93-4.68.96-2.19 2.58-3.81t3.81-2.55Q21.51 12 24 12q-2.49 0-4.68-.93a12.3 12.3 0 0 1-3.81-2.58 12.3 12.3 0 0 1-2.58-3.81Q12 2.49 12 0q0 2.49-.96 4.68-.93 2.19-2.55 3.81a12.3 12.3 0 0 1-3.81 2.58Q2.49 12 0 12q2.49 0 4.68.96 2.19.93 3.81 2.55t2.55 3.81"
+          fill="#0052CC"
+        />
+      </Svg>
+    );
+  }
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Rect x={3} y={4} width={18} height={6.5} rx={2} stroke="#64748B" strokeWidth={2} />
+      <Rect x={3} y={13.5} width={18} height={6.5} rx={2} stroke="#64748B" strokeWidth={2} />
+      <Circle cx={7} cy={7.25} r={1.1} fill="#0052CC" />
+      <Circle cx={7} cy={16.75} r={1.1} fill="#2D7F4A" />
+    </Svg>
+  );
+}
+
 const styles = StyleSheet.create({
   frame: {
     alignItems: 'center',

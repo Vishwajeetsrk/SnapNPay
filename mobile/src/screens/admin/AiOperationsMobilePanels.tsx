@@ -15,9 +15,16 @@ import {
   type MobileAiModelOption,
   type MobileAiProviderId,
 } from '../../api/aiOpsClient';
-import { AiProviderBrandSvg } from '../../components/BrandMark';
+import { AiProviderBrandSvg, WorkspaceToolSvg, type WorkspaceToolKind } from '../../components/BrandMark';
 import { Card, PrimaryButton, StatusBadge } from '../../components/UiComponents';
 import { DEFAULT_MOBILE_THEME as T } from '../../constants/theme';
+
+const AI_BLUE = '#0052CC';
+const AI_INK = '#1A1F2E';
+const AI_MUTED = '#64748B';
+const AI_BORDER = '#E8E6E3';
+const AI_GREEN = '#2D7F4A';
+const AI_GREEN_BG = '#F0F7F2';
 
 function redactMobileSecrets(input: string): string {
   return String(input || '')
@@ -75,14 +82,24 @@ export function MobileToolCallsAccordion({
   const [expanded, setExpanded] = useState(false);
   if (!steps || steps.length === 0) return null;
 
-  const iconForLabel = (label: string): string => {
+  const toolKindForLabel = (label: string): WorkspaceToolKind => {
     const l = label.toLowerCase();
-    if (l.includes('sheet') || l.includes('formula') || l.includes('tab') || l.includes('registry')) return 'grid-outline';
-    if (l.includes('drive') || l.includes('receipt') || l.includes('file')) return 'folder-outline';
-    if (l.includes('mail') || l.includes('notif')) return 'mail-outline';
-    if (l.includes('ocr') || l.includes('ai')) return 'sparkles-outline';
-    return 'shield-checkmark-outline';
+    if (l.includes('sheet') || l.includes('formula') || l.includes('tab') || l.includes('registry') || l.includes('excel')) {
+      return 'sheets';
+    }
+    if (l.includes('script') || l.includes('bridge') || l.includes('workspace')) return 'apps_script';
+    if (l.includes('drive') || l.includes('receipt') || l.includes('file') || l.includes('folder')) return 'drive';
+    if (l.includes('mail') || l.includes('notif')) return 'gmail';
+    if (l.includes('ocr') || l.includes('ai') || l.includes('vision')) return 'ai';
+    return 'server';
   };
+
+  const uniqueTools: WorkspaceToolKind[] = [];
+  for (const s of steps) {
+    const k = toolKindForLabel(`${s.label} ${s.detail || ''}`);
+    if (!uniqueTools.includes(k)) uniqueTools.push(k);
+    if (uniqueTools.length >= 4) break;
+  }
 
   return (
     <View style={styles.toolBox}>
@@ -91,15 +108,22 @@ export function MobileToolCallsAccordion({
         onPress={() => setExpanded((v) => !v)}
         style={styles.toolHeader}
       >
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-          <View style={styles.toolStackBadge}>
-            <Ionicons name="construct-outline" size={14} color={T.primary} />
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+            {uniqueTools.map((toolKind, idx) => (
+              <View
+                key={`${toolKind}-${idx}`}
+                style={[styles.toolStackBadge, idx > 0 && { marginLeft: -8 }, { zIndex: 40 - idx * 5 }]}
+              >
+                <WorkspaceToolSvg tool={toolKind} size={15} />
+              </View>
+            ))}
           </View>
           <Text style={styles.toolTitle}>
-            Used {steps.length} check{steps.length === 1 ? '' : 's'}
+            Used {steps.length} {steps.length === 1 ? 'tool' : 'tools'}
           </Text>
         </View>
-        <Ionicons name={expanded ? 'chevron-up' : 'chevron-down'} size={18} color={T.muted} />
+        <Ionicons name={expanded ? 'chevron-up' : 'chevron-down'} size={18} color={AI_MUTED} />
       </Pressable>
 
       {expanded ? (
@@ -109,9 +133,12 @@ export function MobileToolCallsAccordion({
             const isOk = st === 'DONE' || st === 'COMPLETE' || st === 'PASS';
             const isFail = st.includes('FAIL') || st.includes('ERR');
             const labelTxt = isOk ? 'Complete' : isFail ? 'Failed' : st === 'STOPPED' ? 'Waiting' : 'Checked';
+            const toolKind = toolKindForLabel(`${s.label} ${s.detail || ''}`);
             return (
               <View key={`${s.label}-${idx}`} style={styles.toolRow}>
-                <Ionicons name={iconForLabel(s.label)} size={16} color={T.secondary} style={{ marginTop: 2 }} />
+                <View style={styles.toolStepIconTile}>
+                  <WorkspaceToolSvg tool={toolKind} size={14} />
+                </View>
                 <View style={{ flex: 1 }}>
                   <Text style={styles.toolStepName}>{friendlyMobileText(s.label)}</Text>
                   {s.detail ? <Text style={styles.toolStepDetail}>{friendlyMobileText(s.detail)}</Text> : null}
@@ -728,12 +755,9 @@ export function MobileProvidersTab({
 const styles = StyleSheet.create({
   toolBox: {
     marginTop: 10,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: T.border,
-    backgroundColor: '#FFFFFF',
-    paddingHorizontal: 12,
-    paddingVertical: 6,
+    borderTopWidth: 1,
+    borderTopColor: AI_BORDER,
+    paddingTop: 6,
   },
   toolHeader: {
     minHeight: 44,
@@ -742,54 +766,75 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
   },
   toolStackBadge: {
-    width: 26,
-    height: 26,
+    width: 30,
+    height: 30,
     borderRadius: 8,
-    backgroundColor: '#EFF4FA',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    backgroundColor: '#FFFFFF',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  toolTitle: { fontSize: 13, fontWeight: '700', color: T.deepGreen },
-  toolList: { borderTopWidth: 1, borderTopColor: T.border, paddingTop: 8, gap: 8, paddingBottom: 4 },
-  toolRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 8 },
-  toolStepName: { fontSize: 12.5, fontWeight: '600', color: T.text },
-  toolStepDetail: { fontSize: 11.5, color: T.muted, marginTop: 2 },
+  toolStepIconTile: {
+    width: 28,
+    height: 28,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    backgroundColor: '#FFFFFF',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  toolTitle: { fontSize: 13, fontWeight: '600', color: AI_MUTED },
+  toolList: {
+    marginTop: 6,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: AI_BORDER,
+    backgroundColor: '#FFFFFF',
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    gap: 10,
+  },
+  toolRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
+  toolStepName: { fontSize: 12.5, fontWeight: '600', color: AI_INK },
+  toolStepDetail: { fontSize: 11.5, color: AI_MUTED, marginTop: 2 },
   statusChip: { borderRadius: 999, paddingHorizontal: 8, paddingVertical: 2 },
-  chipOk: { backgroundColor: '#DCFCE7' },
+  chipOk: { backgroundColor: AI_GREEN_BG },
   chipWarn: { backgroundColor: '#FEF3C7' },
   chipErr: { backgroundColor: '#FEE2E2' },
   statusChipTxt: { fontSize: 10.5, fontWeight: '700' },
-  txtOk: { color: '#166534' },
+  txtOk: { color: AI_GREEN },
   txtWarn: { color: '#92400E' },
   txtErr: { color: '#991B1B' },
   emptyWrap: { alignItems: 'center', paddingVertical: 20, gap: 6 },
-  emptyTitle: { fontSize: 15, fontWeight: '800', color: T.deepGreen, textAlign: 'center' },
-  emptySub: { fontSize: 13, color: T.muted, textAlign: 'center' },
-  codeMono: { fontSize: 13, fontWeight: '800', color: T.deepGreen },
-  metaLine: { fontSize: 12.5, color: T.muted, marginTop: 2 },
-  cardHeading: { fontSize: 15, fontWeight: '800', color: T.deepGreen },
-  cardBodyBold: { fontSize: 13.5, fontWeight: '600', color: T.text, marginTop: 4 },
+  emptyTitle: { fontSize: 15, fontWeight: '800', color: AI_INK, textAlign: 'center' },
+  emptySub: { fontSize: 13, color: AI_MUTED, textAlign: 'center' },
+  codeMono: { fontSize: 13, fontWeight: '800', color: AI_INK },
+  metaLine: { fontSize: 12.5, color: AI_MUTED, marginTop: 2 },
+  cardHeading: { fontSize: 15, fontWeight: '800', color: AI_INK },
+  cardBodyBold: { fontSize: 13.5, fontWeight: '600', color: AI_INK, marginTop: 4 },
   secondaryRow: { flexDirection: 'row', justifyContent: 'space-between', marginTop: 8 },
   textLinkBtn: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 4 },
-  textLinkLabel: { fontSize: 12.5, fontWeight: '700', color: T.primary },
-  techBox: { marginTop: 8, borderRadius: 10, backgroundColor: '#F4F7FA', padding: 10, gap: 4 },
-  techText: { fontSize: 12, color: T.secondary },
-  diffBox: { marginTop: 8, borderRadius: 10, backgroundColor: '#F8FAFC', borderWidth: 1, borderColor: T.border, padding: 10, gap: 3 },
-  diffText: { fontSize: 12.5, color: T.text },
-  rollbackText: { fontSize: 12, color: T.success, fontWeight: '700' },
-  timelineRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 10, paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: T.border },
-  timePill: { borderRadius: 8, backgroundColor: '#EFF4FA', paddingHorizontal: 8, paddingVertical: 4 },
-  timePillText: { fontSize: 11.5, fontWeight: '700', color: T.primary },
+  textLinkLabel: { fontSize: 12.5, fontWeight: '700', color: AI_BLUE },
+  techBox: { marginTop: 8, borderRadius: 10, backgroundColor: '#FAF9F7', padding: 10, gap: 4 },
+  techText: { fontSize: 12, color: AI_MUTED },
+  diffBox: { marginTop: 8, borderRadius: 10, backgroundColor: '#F0F5FF', borderWidth: 1, borderColor: '#D6E4FF', padding: 10, gap: 3 },
+  diffText: { fontSize: 12.5, color: AI_INK },
+  rollbackText: { fontSize: 12, color: AI_GREEN, fontWeight: '700' },
+  timelineRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 10, paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: AI_BORDER },
+  timePill: { borderRadius: 8, backgroundColor: '#F0F5FF', paddingHorizontal: 8, paddingVertical: 4 },
+  timePillText: { fontSize: 11.5, fontWeight: '700', color: AI_BLUE },
   kpiGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  kpiTile: { width: '48%', borderRadius: 12, borderWidth: 1, borderColor: T.border, backgroundColor: T.warmSurface, padding: 12 },
-  kpiVal: { fontSize: 18, fontWeight: '800', color: T.primary },
-  kpiLbl: { fontSize: 11.5, color: T.muted, marginTop: 2 },
+  kpiTile: { width: '48%', borderRadius: 12, borderWidth: 1, borderColor: AI_BORDER, backgroundColor: '#FAF9F7', padding: 12 },
+  kpiVal: { fontSize: 18, fontWeight: '800', color: AI_BLUE },
+  kpiLbl: { fontSize: 11.5, color: AI_MUTED, marginTop: 2 },
   barTrack: { height: 8, borderRadius: 4, backgroundColor: '#E2E8F0', overflow: 'hidden' },
-  barFill: { height: '100%', backgroundColor: T.primary, borderRadius: 4 },
-  switchRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: T.border },
-  filterChip: { minHeight: 44, paddingHorizontal: 14, justifyContent: 'center', borderRadius: 999, borderWidth: 1, borderColor: T.border, backgroundColor: '#fff' },
-  filterChipActive: { backgroundColor: T.primary, borderColor: T.primary },
-  filterChipTxt: { fontSize: 12.5, fontWeight: '700', color: T.deepGreen },
+  barFill: { height: '100%', backgroundColor: AI_BLUE, borderRadius: 4 },
+  switchRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: AI_BORDER },
+  filterChip: { minHeight: 44, paddingHorizontal: 14, justifyContent: 'center', borderRadius: 999, borderWidth: 1, borderColor: AI_BORDER, backgroundColor: '#fff' },
+  filterChipActive: { backgroundColor: AI_BLUE, borderColor: AI_BLUE },
+  filterChipTxt: { fontSize: 12.5, fontWeight: '700', color: AI_INK },
   ruleOk: { fontSize: 13, color: '#166534', fontWeight: '600', marginBottom: 6 },
   ruleWarn: { fontSize: 13, color: '#92400E', fontWeight: '600', marginBottom: 6 },
   ruleBlock: { fontSize: 13, color: '#991B1B', fontWeight: '600' },

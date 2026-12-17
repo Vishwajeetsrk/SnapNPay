@@ -336,7 +336,7 @@ export function AdminConsole({
     const isYellowBtn = /fdbf08|eab308|facc15|fef9c3|fde047/i.test(emailButtonColor);
     const btnTextColor = isYellowBtn ? '#142847' : '#ffffff';
 
-    return `<!doctype html><html><body style="margin:0;padding:16px;background:${escapeHtml(emailCanvas)};font-family:Arial,sans-serif;font-size:${compactFont};color:#142847;">
+    return `<!doctype html><html><body style="margin:0;padding:16px;background:${escapeHtml(emailCanvas)};font-family:'Merriweather',Georgia,Arial,sans-serif;font-size:${compactFont};color:#142847;">
       <div style="max-width:560px;margin:0 auto;background:#fff;border:1px solid #CDD8E9;border-radius:${emailLayout === 'COMPACT_EXEC' ? '8px' : '14px'};overflow:hidden;">
         <div style="background:${escapeHtml(emailHeaderColor)};color:#fff;padding:18px 20px;${isBanner ? 'text-align:center;' : 'display:flex;align-items:center;gap:12px;'}">
           ${logoTag ? `<div style="${isBanner ? 'margin:0 auto 8px;display:inline-block;' : ''}">${logoTag}</div>` : ''}

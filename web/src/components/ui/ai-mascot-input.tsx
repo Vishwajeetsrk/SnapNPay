@@ -14,6 +14,7 @@ import {
   PiMicrophoneBold,
   PiMicrophoneFill,
   PiPaperclipBold,
+  PiPlusBold,
   PiSlidersBold,
   PiSparkleFill,
   PiXBold,
@@ -134,6 +135,14 @@ export interface AiMascotInputProps {
   enableAttachments?: boolean;
   /** Hint/banner note inside composer (e.g. receipt OCR note) */
   attachmentNote?: string;
+  /** Whether to show the animated peeking robot mascot */
+  showMascot?: boolean;
+  /** Quick shortcut prompts for the '+' button popover */
+  quickActions?: Array<{ label: string; prompt: string; mode?: string }>;
+  /** Callback when a quick shortcut from '+' menu is selected */
+  onQuickAction?: (qa: { label: string; prompt: string; mode?: string }) => void;
+  /** Whether to render footer helper hint beneath the composer */
+  showFooterHint?: boolean;
   /** Compact mode / extra controls shown on left toolbar */
   toolbarExtra?: React.ReactNode;
   /** Extra CSS classes for the inner input card */
@@ -389,6 +398,10 @@ export function AiMascotInput({
   enableWebSearch = false,
   enableAttachments = true,
   attachmentNote,
+  showMascot = false,
+  quickActions,
+  onQuickAction,
+  showFooterHint = true,
   toolbarExtra,
   className = "",
   containerClassName = "",
@@ -428,12 +441,14 @@ export function AiMascotInput({
   });
 
   const [isModelMenuOpen, setIsModelMenuOpen] = useState(false);
+  const [isQuickMenuOpen, setIsQuickMenuOpen] = useState(false);
   const [isListening, setIsListening] = useState(false);
   const [attachedFile, setAttachedFile] = useState<AttachedFile | null>(null);
 
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const modelMenuRef = useRef<HTMLDivElement>(null);
+  const quickMenuRef = useRef<HTMLDivElement>(null);
   const sendTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const recognitionRef = useRef<ISpeechRecognitionInstance | null>(null);
   const isListeningRef = useRef(false);
@@ -468,17 +483,24 @@ export function AiMascotInput({
   }, []);
 
   useEffect(() => {
-    if (!isModelMenuOpen) {
+    if (!isModelMenuOpen && !isQuickMenuOpen) {
       setModelSearch("");
       return;
     }
     const handleClickOutside = (e: MouseEvent) => {
-      if (modelMenuRef.current && !modelMenuRef.current.contains(e.target as Node)) {
+      const targetNode = e.target as Node;
+      if (isModelMenuOpen && modelMenuRef.current && !modelMenuRef.current.contains(targetNode)) {
         setIsModelMenuOpen(false);
+      }
+      if (isQuickMenuOpen && quickMenuRef.current && !quickMenuRef.current.contains(targetNode)) {
+        setIsQuickMenuOpen(false);
       }
     };
     const handleEsc = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setIsModelMenuOpen(false);
+      if (e.key === "Escape") {
+        setIsModelMenuOpen(false);
+        setIsQuickMenuOpen(false);
+      }
     };
     document.addEventListener("mousedown", handleClickOutside);
     document.addEventListener("keydown", handleEsc);
@@ -486,7 +508,7 @@ export function AiMascotInput({
       document.removeEventListener("mousedown", handleClickOutside);
       document.removeEventListener("keydown", handleEsc);
     };
-  }, [isModelMenuOpen]);
+  }, [isModelMenuOpen, isQuickMenuOpen]);
 
   useEffect(() => {
     if (textareaRef.current) {
@@ -690,10 +712,24 @@ export function AiMascotInput({
 
   const availableCount = models.filter((m) => m.available !== false).length;
 
+  const quickProviderPills = useMemo(() => {
+    const picked: AIModel[] = [];
+    const seenProviders = new Set<string>();
+    const ordered = [...models].sort((a, b) => Number(b.available !== false) - Number(a.available !== false));
+    for (const m of ordered) {
+      const pKey = String(m.providerKey || m.provider);
+      if (seenProviders.has(pKey)) continue;
+      seenProviders.add(pKey);
+      picked.push(m);
+      if (picked.length >= 2) break;
+    }
+    return picked;
+  }, [models]);
+
   return (
     <div className={`relative w-full flex flex-col items-center ${containerClassName}`}>
       <AnimatePresence>
-        {showWelcome && !isTyping && (
+        {showMascot && showWelcome && !isTyping && (
           <motion.div
             key="welcome-header"
             initial={reduceMotion ? false : { opacity: 0, y: -6, height: 0 }}
@@ -707,11 +743,11 @@ export function AiMascotInput({
             </motion.div>
 
             <div>
-              <h2 className="text-lg sm:text-xl font-extrabold tracking-tight text-[#142847]">
+              <h2 className="text-lg sm:text-xl font-extrabold tracking-tight text-[#1A1F2E]">
                 {title}
               </h2>
               {subtitle && (
-                <p className="text-xs sm:text-sm text-slate-500 font-medium mt-0.5">
+                <p className="text-xs sm:text-sm text-[#64748b] font-medium mt-0.5">
                   {subtitle}
                 </p>
               )}
@@ -722,10 +758,10 @@ export function AiMascotInput({
 
       <motion.div
         className="relative w-full"
-        animate={reduceMotion ? undefined : { paddingTop: isTyping ? 66 : 0 }}
+        animate={reduceMotion ? undefined : { paddingTop: showMascot && isTyping ? 66 : 0 }}
         transition={{ type: "spring", stiffness: 320, damping: 26 }}
       >
-        {isTyping && (
+        {showMascot && isTyping && (
           <motion.div
             layoutId={reduceMotion ? undefined : "robot-mascot-container"}
             transition={reduceMotion ? { duration: 0 } : { type: "spring", stiffness: 320, damping: 26 }}
@@ -740,7 +776,7 @@ export function AiMascotInput({
         )}
 
         <div
-          className={`relative z-10 w-full p-3.5 sm:p-4 rounded-2xl bg-white/95 backdrop-blur-md border border-slate-200/90 shadow-[0_10px_32px_rgba(20,40,71,0.06)] transition-all duration-200 focus-within:border-[#142847]/40 focus-within:shadow-[0_14px_38px_rgba(20,40,71,0.10)] ${disabled ? "opacity-60 cursor-not-allowed" : ""} ${className}`}
+          className={`relative z-10 w-full px-4 pt-4 pb-3 sm:px-5 sm:pt-5 sm:pb-3.5 rounded-[24px] bg-white/85 backdrop-blur-md border border-[#E8E6E3] shadow-[0_-8px_32px_rgba(0,0,0,0.05),0_12px_32px_rgba(26,31,46,0.06)] transition-all duration-200 focus-within:ring-2 focus-within:ring-[#0052CC]/30 focus-within:border-[#0052CC]/50 ${disabled ? "opacity-60 cursor-not-allowed" : ""} ${className}`}
         >
           {attachedFile && (
             <div className="flex items-center gap-2 mb-2 px-3 py-1.5 rounded-xl bg-slate-100 border border-slate-200 w-fit text-xs font-semibold text-[#142847]">
@@ -798,13 +834,113 @@ export function AiMascotInput({
                     ? "Analyzing SnapNPay workspace…"
                     : placeholder
               }
-              className="w-full bg-transparent border-0 resize-none outline-none focus:outline-none font-medium text-[15px] text-[#142847] placeholder:text-slate-400 leading-relaxed max-h-60 overflow-y-auto transition-[height] duration-150"
-              style={{ minHeight: "54px" }}
+              className="w-full bg-transparent border-0 resize-none outline-none focus:outline-none text-[15.5px] font-medium text-[#1A1F2E] placeholder:text-[#94a3b8] leading-relaxed max-h-60 overflow-y-auto transition-[height] duration-150"
+              style={{ minHeight: "58px" }}
             />
           </div>
 
-          <div className="flex flex-wrap sm:flex-nowrap items-center justify-between pt-2.5 border-t border-slate-200/80 gap-2 min-w-0">
-            <div className="flex items-center gap-1.5 sm:gap-2 relative min-w-0 flex-wrap sm:flex-nowrap">
+          <div className="flex flex-wrap sm:flex-nowrap items-center justify-between pt-2.5 gap-2 min-w-0">
+            <div className="flex items-center gap-1 sm:gap-1.5 relative min-w-0 flex-wrap sm:flex-nowrap">
+              {quickActions && quickActions.length > 0 && (
+                <div ref={quickMenuRef} className="relative shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setIsQuickMenuOpen((prev) => !prev)}
+                    disabled={disabled}
+                    aria-label="Quick actions and prompt suggestions"
+                    aria-expanded={isQuickMenuOpen}
+                    className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-xl border-0 bg-transparent text-[#64748b] hover:bg-black/5 hover:text-[#1A1F2E] transition-all cursor-pointer disabled:opacity-50"
+                  >
+                    <PiPlusBold size={18} />
+                  </button>
+
+                  <AnimatePresence>
+                    {isQuickMenuOpen && !disabled && (
+                      <motion.div
+                        initial={reduceMotion ? false : { opacity: 0, y: 8, scale: 0.97 }}
+                        animate={{ opacity: 1, y: 0, scale: 1 }}
+                        exit={reduceMotion ? undefined : { opacity: 0, y: 8, scale: 0.97 }}
+                        transition={{ duration: 0.14 }}
+                        className="absolute bottom-full mb-2 left-0 z-40 w-[min(320px,calc(100vw-2.5rem))] p-2 rounded-2xl bg-white border border-[#E8E6E3] shadow-[0_18px_45px_rgba(26,31,46,0.14)]"
+                      >
+                        <div className="px-2.5 py-1.5 text-[11px] font-bold uppercase tracking-wider text-[#64748b]">
+                          Quick Admin Checks
+                        </div>
+                        <div className="max-h-[240px] overflow-y-auto space-y-0.5">
+                          {quickActions.map((qa) => (
+                            <button
+                              key={qa.label}
+                              type="button"
+                              onClick={() => {
+                                onQuickAction?.(qa);
+                                if (!onQuickAction) handlePromptChange(qa.prompt);
+                                setIsQuickMenuOpen(false);
+                              }}
+                              className="w-full min-h-[40px] flex items-center justify-between gap-2 rounded-xl border-0 bg-transparent px-2.5 py-2 text-left text-xs font-medium text-[#1A1F2E] hover:bg-[#f0f5ff] hover:text-[#0052CC] cursor-pointer transition-colors"
+                            >
+                              <span className="line-clamp-2">{qa.label}</span>
+                            </button>
+                          ))}
+                        </div>
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
+                </div>
+              )}
+
+              {enableAttachments && (
+                <>
+                  <input
+                    type="file"
+                    ref={fileInputRef}
+                    accept=".csv,.json,.md,.txt,.log,image/*"
+                    onChange={(e) => void handleFileChange(e)}
+                    disabled={disabled}
+                    className="hidden"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    disabled={disabled}
+                    title="Attach workbook export (.csv, .json, .log)"
+                    aria-label="Attach workbook export or log"
+                    className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-xl text-[#64748b] bg-transparent border-0 hover:text-[#1A1F2E] hover:bg-black/5 transition-all cursor-pointer shrink-0 disabled:opacity-50 disabled:cursor-not-allowed"
+                  >
+                    <PiPaperclipBold size={17} />
+                  </button>
+                </>
+              )}
+
+              {/* Quick Segmented Provider Pills (Desktop/Tablet) */}
+              {quickProviderPills.length > 1 && (
+                <div className="hidden md:flex bg-black/5 p-1 rounded-xl gap-1 shrink-0">
+                  {quickProviderPills.map((qm) => {
+                    const isProvActive =
+                      (selectedModel.providerKey || selectedModel.provider) === (qm.providerKey || qm.provider);
+                    const QIcon = qm.icon;
+                    return (
+                      <button
+                        key={`quick-${qm.providerKey || qm.provider}`}
+                        type="button"
+                        disabled={disabled}
+                        onClick={() => {
+                          setLocalSelectedModelId(qm.id);
+                          onModelSelect?.(qm);
+                        }}
+                        className={`min-h-[36px] px-3 flex items-center gap-1.5 text-[12.5px] font-medium rounded-lg border-0 transition-all cursor-pointer ${
+                          isProvActive
+                            ? "bg-white text-[#1A1F2E] shadow-xs ring-1 ring-black/5"
+                            : "bg-transparent text-[#64748b] hover:text-[#1A1F2E]"
+                        }`}
+                      >
+                        <QIcon size={14} className={`${qm.badgeColor} shrink-0`} />
+                        <span>{qm.provider === "Anthropic" ? "Claude" : qm.provider}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
               {/* Available AI Provider + Model Droplist */}
               <div ref={modelMenuRef} className="relative shrink-0 max-w-full">
                 <button
@@ -813,11 +949,11 @@ export function AiMascotInput({
                   disabled={disabled}
                   aria-haspopup="listbox"
                   aria-expanded={isModelMenuOpen}
-                  className="flex min-h-[44px] items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-100/90 hover:bg-slate-200/70 border border-slate-200 text-xs font-bold text-[#142847] transition-all cursor-pointer max-w-[235px] sm:max-w-[290px] disabled:opacity-50 disabled:cursor-not-allowed"
+                  className="flex min-h-[40px] items-center gap-2 px-3 py-1.5 rounded-xl bg-black/[0.04] hover:bg-black/[0.08] border border-[#E8E6E3] text-xs font-semibold text-[#1A1F2E] transition-all cursor-pointer max-w-[220px] sm:max-w-[270px] disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   <span
                     className={`h-2 w-2 shrink-0 rounded-full ${
-                      selectedModel.available !== false ? "bg-emerald-500" : "bg-amber-400"
+                      selectedModel.available !== false ? "bg-[#2D7F4A]" : "bg-amber-400"
                     }`}
                     title={selectedModel.available !== false ? "Connected & Ready" : "API Key Needed"}
                   />
@@ -827,16 +963,16 @@ export function AiMascotInput({
                   <span
                     className={`hidden sm:inline-flex px-1.5 py-0.5 rounded-md text-[10px] font-bold tracking-tight shrink-0 whitespace-nowrap ${
                       selectedModel.available !== false
-                        ? "bg-emerald-100 text-emerald-800"
+                        ? "bg-[#f0f7f2] text-[#2D7F4A]"
                         : "bg-amber-100 text-amber-900"
                     }`}
                   >
-                    {selectedModel.available !== false ? "Available" : "Setup"}
+                    {selectedModel.available !== false ? "Online" : "Setup"}
                   </span>
 
                   <PiCaretDownBold
                     size={12}
-                    className={`text-slate-500 transition-transform shrink-0 ${isModelMenuOpen ? "rotate-180" : ""}`}
+                    className={`text-[#64748b] transition-transform shrink-0 ${isModelMenuOpen ? "rotate-180" : ""}`}
                   />
                 </button>
 
@@ -847,11 +983,11 @@ export function AiMascotInput({
                       animate={{ opacity: 1, y: 0, scale: 1 }}
                       exit={reduceMotion ? undefined : { opacity: 0, y: 8, scale: 0.97 }}
                       transition={{ duration: 0.15 }}
-                      className="absolute bottom-full mb-2 left-0 z-40 w-[min(340px,calc(100vw-2.5rem))] p-2.5 rounded-2xl bg-white border border-slate-200 shadow-[0_18px_45px_rgba(20,40,71,0.16)]"
+                      className="absolute bottom-full mb-2 left-0 z-40 w-[min(340px,calc(100vw-2.5rem))] p-2.5 rounded-2xl bg-white border border-[#E8E6E3] shadow-[0_18px_45px_rgba(26,31,46,0.16)]"
                     >
-                      <div className="px-1.5 py-1 text-[11px] uppercase tracking-wider text-slate-500 font-bold flex items-center justify-between gap-2">
-                        <span className="flex items-center gap-1.5 text-[#142847]">
-                          <PiSparkleFill size={12} className="text-emerald-600" />
+                      <div className="px-1.5 py-1 text-[11px] uppercase tracking-wider text-[#64748b] font-bold flex items-center justify-between gap-2">
+                        <span className="flex items-center gap-1.5 text-[#1A1F2E]">
+                          <PiSparkleFill size={12} className="text-[#0052CC]" />
                           Available AI ({availableCount})
                         </span>
                         {onOpenProviders ? (
@@ -861,7 +997,7 @@ export function AiMascotInput({
                               setIsModelMenuOpen(false);
                               onOpenProviders();
                             }}
-                            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2 py-0.5 text-[10.5px] font-bold normal-case tracking-normal text-[#142847] hover:bg-slate-100 cursor-pointer"
+                            className="inline-flex items-center gap-1 rounded-lg border border-[#E8E6E3] bg-[#faf9f7] px-2 py-0.5 text-[10.5px] font-bold normal-case tracking-normal text-[#0052CC] hover:bg-[#f0f5ff] cursor-pointer"
                           >
                             <PiSlidersBold size={11} /> Manage Keys
                           </button>
@@ -872,7 +1008,7 @@ export function AiMascotInput({
                         <div className="relative my-1.5">
                           <PiMagnifyingGlassBold
                             size={13}
-                            className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400"
+                            className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[#94a3b8]"
                           />
                           <input
                             type="text"
@@ -880,14 +1016,14 @@ export function AiMascotInput({
                             onChange={(e) => setModelSearch(e.target.value)}
                             placeholder="Search available AI models…"
                             aria-label="Search available AI models"
-                            className="w-full rounded-xl border border-slate-200 bg-slate-50 py-1.5 pl-8 pr-3 text-xs text-[#142847] placeholder:text-slate-400 focus:border-[#142847]/40 focus:bg-white focus:outline-none"
+                            className="w-full rounded-xl border border-[#E8E6E3] bg-[#faf9f7] py-1.5 pl-8 pr-3 text-xs text-[#1A1F2E] placeholder:text-[#94a3b8] focus:border-[#0052CC]/50 focus:bg-white focus:outline-none"
                           />
                         </div>
                       )}
 
                       <div className="max-h-[220px] overflow-y-auto space-y-1 pr-0.5">
                         {filteredModels.available.length === 0 && filteredModels.unavailable.length === 0 ? (
-                          <div className="px-2 py-4 text-center text-xs text-slate-500">
+                          <div className="px-2 py-4 text-center text-xs text-[#64748b]">
                             No matching AI models found.
                           </div>
                         ) : null}
@@ -908,29 +1044,29 @@ export function AiMascotInput({
                                   }}
                                   className={`w-full min-h-[44px] flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl text-xs transition-colors cursor-pointer border-0 ${
                                     isSelected
-                                      ? "bg-emerald-50/90 text-[#142847] font-bold ring-1 ring-emerald-200"
-                                      : "bg-transparent hover:bg-slate-50 text-slate-700 font-medium"
+                                      ? "bg-[#f0f5ff] text-[#0052CC] font-bold ring-1 ring-[#d6e4ff]"
+                                      : "bg-transparent hover:bg-[#F3F1EF] text-[#1A1F2E] font-medium"
                                   }`}
                                 >
                                   <div className="flex min-w-0 items-center gap-2.5">
                                     <Icon size={16} className={`${model.badgeColor} shrink-0`} />
                                     <div className="min-w-0 text-left">
-                                      <div className="truncate font-semibold text-[#142847] flex items-center gap-1.5">
+                                      <div className="truncate font-semibold text-[#1A1F2E] flex items-center gap-1.5">
                                         <span className="truncate">{model.name}</span>
                                         {model.tag ? (
-                                          <span className="shrink-0 rounded bg-slate-100 px-1.5 py-0.5 text-[9.5px] font-semibold text-slate-600">
+                                          <span className="shrink-0 rounded bg-[#F3F1EF] px-1.5 py-0.5 text-[9.5px] font-semibold text-[#64748b]">
                                             {model.tag}
                                           </span>
                                         ) : null}
                                       </div>
-                                      <div className="text-[10.5px] text-emerald-700 font-semibold flex items-center gap-1">
+                                      <div className="text-[10.5px] text-[#2D7F4A] font-semibold flex items-center gap-1">
                                         <span>{model.provider}</span>
                                         <span>•</span>
-                                        <span>{model.statusLabel || "Connected"}</span>
+                                        <span>{model.statusLabel || "Online"}</span>
                                       </div>
                                     </div>
                                   </div>
-                                  {isSelected && <PiCheckBold size={14} className="text-emerald-600 shrink-0" />}
+                                  {isSelected && <PiCheckBold size={14} className="text-[#0052CC] shrink-0" />}
                                 </button>
                               );
                             })}
@@ -938,8 +1074,8 @@ export function AiMascotInput({
                         )}
 
                         {filteredModels.unavailable.length > 0 && (
-                          <div className="pt-1.5 mt-1 border-t border-slate-100">
-                            <div className="px-2 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                          <div className="pt-1.5 mt-1 border-t border-[#E8E6E3]">
+                            <div className="px-2 pb-1 text-[10px] font-bold uppercase tracking-wider text-[#94a3b8]">
                               Needs API Key (Not Configured)
                             </div>
                             <div className="space-y-0.5">
@@ -954,18 +1090,18 @@ export function AiMascotInput({
                                       onModelSelect?.(model);
                                       setIsModelMenuOpen(false);
                                     }}
-                                    className="w-full min-h-[40px] flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl text-xs bg-transparent hover:bg-slate-50 text-slate-500 border-0 cursor-pointer"
+                                    className="w-full min-h-[40px] flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl text-xs bg-transparent hover:bg-[#F3F1EF] text-[#64748b] border-0 cursor-pointer"
                                   >
                                     <div className="flex min-w-0 items-center gap-2.5">
-                                      <Icon size={15} className="text-slate-400 shrink-0" />
+                                      <Icon size={15} className="text-[#94a3b8] shrink-0" />
                                       <div className="min-w-0 text-left">
-                                        <div className="truncate font-semibold text-slate-700">{model.name}</div>
-                                        <div className="text-[10px] text-slate-400">
+                                        <div className="truncate font-semibold text-[#1A1F2E]">{model.name}</div>
+                                        <div className="text-[10px] text-[#64748b]">
                                           {model.provider} • Add key in Providers
                                         </div>
                                       </div>
                                     </div>
-                                    <span className="shrink-0 rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-500">
+                                    <span className="shrink-0 rounded-full bg-[#F3F1EF] px-2 py-0.5 text-[10px] font-bold text-[#64748b]">
                                       Add Key
                                     </span>
                                   </button>
@@ -977,17 +1113,17 @@ export function AiMascotInput({
                       </div>
 
                       {selectedModel.levels.length > 0 && (
-                        <div className="mt-2 pt-2 border-t border-slate-200/80">
+                        <div className="mt-2 pt-2 border-t border-[#E8E6E3]">
                           <div className="px-1.5 pb-1.5 flex items-center justify-between">
-                            <span className="text-[10px] uppercase tracking-wider text-slate-500 font-bold">
+                            <span className="text-[10px] uppercase tracking-wider text-[#64748b] font-bold">
                               {selectedModel.reasoningTitle}
                             </span>
-                            <span className="text-[10.5px] font-bold text-[#142847]">
+                            <span className="text-[10.5px] font-bold text-[#0052CC]">
                               {currentEffortObj.label}
                             </span>
                           </div>
                           <div
-                            className="grid gap-1 p-1 rounded-xl bg-slate-100"
+                            className="grid gap-1 p-1 rounded-xl bg-[#faf9f7] border border-[#E8E6E3]"
                             style={{
                               gridTemplateColumns: `repeat(${selectedModel.levels.length}, minmax(0, 1fr))`,
                             }}
@@ -1001,8 +1137,8 @@ export function AiMascotInput({
                                   onClick={() => handleSelectEffort(lvl.id)}
                                   className={`min-h-[34px] rounded-lg text-[11px] font-bold transition-all cursor-pointer border-0 text-center ${
                                     isActive
-                                      ? "bg-white text-[#142847] shadow-xs"
-                                      : "bg-transparent text-slate-600 hover:text-[#142847]"
+                                      ? "bg-white text-[#0052CC] shadow-xs ring-1 ring-[#d6e4ff]"
+                                      : "bg-transparent text-[#64748b] hover:text-[#1A1F2E]"
                                   }`}
                                 >
                                   {lvl.label}
@@ -1010,7 +1146,7 @@ export function AiMascotInput({
                               );
                             })}
                           </div>
-                          <div className="px-1.5 pt-1 text-[10.5px] text-slate-500 leading-tight">
+                          <div className="px-1.5 pt-1 text-[10.5px] text-[#64748b] leading-tight">
                             {currentEffortObj.desc}
                           </div>
                         </div>
@@ -1020,42 +1156,19 @@ export function AiMascotInput({
                 </AnimatePresence>
               </div>
 
-              {enableAttachments && (
-                <>
-                  <input
-                    type="file"
-                    ref={fileInputRef}
-                    accept=".csv,.json,.md,.txt,.log,image/*"
-                    onChange={(e) => void handleFileChange(e)}
-                    disabled={disabled}
-                    className="hidden"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => fileInputRef.current?.click()}
-                    disabled={disabled}
-                    title="Attach workbook export (.csv, .json, .log)"
-                    aria-label="Attach workbook export or log"
-                    className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-xl text-slate-600 bg-transparent border-0 hover:text-[#142847] hover:bg-slate-100 transition-all cursor-pointer shrink-0 disabled:opacity-50 disabled:cursor-not-allowed"
-                  >
-                    <PiPaperclipBold size={17} />
-                  </button>
-                </>
-              )}
-
               {enableWebSearch && (
                 <button
                   type="button"
                   onClick={() => setUseWebSearch((prev) => !prev)}
                   disabled={disabled}
                   title={useWebSearch ? "Deep check enabled" : "Enable deep workspace lookup"}
-                  className={`flex min-h-[44px] items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs transition-all cursor-pointer shrink-0 whitespace-nowrap disabled:opacity-50 ${
+                  className={`flex min-h-[40px] items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs transition-all cursor-pointer shrink-0 whitespace-nowrap disabled:opacity-50 ${
                     useWebSearch
-                      ? "bg-emerald-50 text-emerald-800 font-semibold border border-emerald-200"
-                      : "bg-transparent border-0 text-slate-600 hover:text-[#142847] hover:bg-slate-100 font-medium"
+                      ? "bg-[#f0f5ff] text-[#0052CC] font-semibold border border-[#d6e4ff]"
+                      : "bg-transparent border-0 text-[#64748b] hover:text-[#1A1F2E] hover:bg-black/5 font-medium"
                   }`}
                 >
-                  <PiGlobeBold size={15} className={`shrink-0 ${useWebSearch ? "text-emerald-700" : ""}`} />
+                  <PiGlobeBold size={15} className={`shrink-0 ${useWebSearch ? "text-[#0052CC]" : ""}`} />
                   <span>{useWebSearch ? "Deep check on" : "Deep check"}</span>
                 </button>
               )}
@@ -1096,12 +1209,16 @@ export function AiMascotInput({
                   className={`min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-xl transition-all duration-200 cursor-pointer shrink-0 border-0 ${
                     isListening
                       ? "bg-rose-600 text-white animate-pulse"
-                      : "bg-transparent text-slate-600 hover:text-[#142847] hover:bg-slate-100"
+                      : "bg-transparent text-[#64748b] hover:text-[#1A1F2E] hover:bg-black/5"
                   }`}
                 >
                   {isListening ? <PiMicrophoneFill size={17} /> : <PiMicrophoneBold size={17} />}
                 </button>
               )}
+
+              <span className="text-xs text-[#94a3b8] font-medium hidden md:inline-block mr-1 whitespace-nowrap">
+                Press Enter ↵
+              </span>
 
               <button
                 type="button"
@@ -1113,20 +1230,28 @@ export function AiMascotInput({
                   isSending
                     ? "bg-amber-100 border border-amber-300 text-amber-800 hover:bg-amber-200"
                     : promptText.trim() || attachedFile
-                      ? "bg-[#142847] text-white hover:bg-[#1c3150] shadow-sm"
-                      : "bg-slate-200 text-slate-400 cursor-not-allowed"
+                      ? "bg-[#0052CC] text-white hover:bg-[#003d99] hover:scale-105 shadow-md"
+                      : "bg-[#cbd5e1] text-white cursor-not-allowed"
                 }`}
               >
                 {isSending ? (
                   <PiBrainFill className={reduceMotion ? "" : "animate-spin"} size={18} />
                 ) : (
-                  <PiArrowUpBold size={17} />
+                  <PiArrowUpBold size={18} />
                 )}
               </button>
             </div>
           </div>
         </div>
       </motion.div>
+
+      {showFooterHint && (
+        <div className="text-center mt-2.5 hidden sm:block">
+          <p className="m-0 text-xs text-[#94a3b8] font-medium">
+            AI can make mistakes. Verify important fixes.
+          </p>
+        </div>
+      )}
     </div>
   );
 }
