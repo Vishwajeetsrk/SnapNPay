@@ -488,17 +488,43 @@ function appendToEmployeeSheet_(user, payload, reimbursementId, billUrls, amount
     const compatible = dv
       ? resolveValidationValue_(dv, value, fieldLabel || aliases[0])
       : value;
-    if (dv && String(compatible).indexOf(', ') !== -1) {
+    if (dv) {
       const allowed = extractAllowedValidationValues_(dv);
-      if (allowed && allowed.indexOf(String(compatible)) === -1 && typeof dv.getAllowInvalid === 'function' && !dv.getAllowInvalid()) {
+      const isOutdatedStrictRule =
+        allowed &&
+        allowed.indexOf(String(compatible)) === -1 &&
+        (typeof dv.getAllowInvalid !== 'function' || !dv.getAllowInvalid());
+      if (isOutdatedStrictRule) {
         if (typeof dv.copy === 'function' && typeof range.setDataValidation === 'function') {
-          range.setDataValidation(dv.copy().setAllowInvalid(true).build());
+          try {
+            range.setDataValidation(dv.copy().setAllowInvalid(true).build());
+          } catch (dvErr) {
+            if (typeof range.clearDataValidations === 'function') range.clearDataValidations();
+          }
         } else if (typeof range.clearDataValidations === 'function') {
           range.clearDataValidations();
         }
       }
     }
-    range.setValue(compatible);
+    try {
+      range.setValue(compatible);
+    } catch (setErr) {
+      const setMsg = setErr && setErr.message ? String(setErr.message) : String(setErr);
+      if (/data validation/i.test(setMsg)) {
+        if (dv && typeof dv.copy === 'function' && typeof range.setDataValidation === 'function') {
+          try {
+            range.setDataValidation(dv.copy().setAllowInvalid(true).build());
+          } catch (dvErr2) {
+            if (typeof range.clearDataValidations === 'function') range.clearDataValidations();
+          }
+        } else if (typeof range.clearDataValidations === 'function') {
+          range.clearDataValidations();
+        }
+        range.setValue(compatible);
+      } else {
+        throw setErr;
+      }
+    }
   };
 
   const sanitizeSheetText = function(val) {
