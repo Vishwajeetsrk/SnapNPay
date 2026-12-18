@@ -1,14 +1,6 @@
 import { getPublicApiUrl } from '../config/environment';
 import { getSessionToken } from '../services/secureSession';
-import type { MobileBranding, MobileDocument, MobileDropdownOption, MobileUser } from '../types/models';
-
-export interface MobileEmailTemplate {
-  templateKey: string;
-  enabled: boolean;
-  recipientsRule: string;
-  subjectTemplate: string;
-  bodyTemplate: string;
-}
+import type { MobileDocument, MobileUser } from '../types/models';
 
 async function mobileExtendedRequest<T>(
   path: string,
@@ -67,58 +59,5 @@ export const mobileExtendedApi = {
     billNumber?: number;
   }) {
     return mobileExtendedRequest<{ document: MobileDocument }>('/api/documents/upload', 'POST', payload);
-  },
-
-  adminSaveUserExtended(user: Record<string, unknown>) {
-    return mobileExtendedRequest<{ user: MobileUser }>('/api/admin/users', 'POST', user);
-  },
-
-  adminSaveDropdownExtended(opt: Record<string, unknown>) {
-    return mobileExtendedRequest<{ option: MobileDropdownOption }>('/api/admin/lists', 'POST', opt);
-  },
-
-  adminUpdateBrandingFull(patch: Record<string, unknown>) {
-    return mobileExtendedRequest<{ branding: MobileBranding }>('/api/admin/branding', 'PUT', patch);
-  },
-
-  adminListEmailTemplates() {
-    return mobileExtendedRequest<{ items: MobileEmailTemplate[] }>('/api/admin/email-templates');
-  },
-
-  adminSaveEmailTemplate(tpl: MobileEmailTemplate) {
-    return mobileExtendedRequest<{ template: MobileEmailTemplate }>('/api/admin/email-templates', 'POST', tpl);
-  },
-
-  adminGetHealth(full = false) {
-    return mobileExtendedRequest<{
-      health: {
-        status: string;
-        categories: Array<{ name: string; status: string; detail: string; action?: string }>;
-      };
-    }>(`/api/admin/health${full ? '?full=1' : ''}`);
-  },
-
-  adminRepairSheets(forceFormulaRepair = false) {
-    return mobileExtendedRequest<{ result: { ok: boolean; checkedCount: number } }>(
-      '/api/admin/health/repair-sheets',
-      'POST',
-      { forceFormulaRepair }
-    );
-  },
-
-  adminResolveNotes(mode: 'ALL' | 'OPEN' = 'ALL') {
-    return mobileExtendedRequest<{ ok: boolean; resolvedCount: number }>(
-      '/api/admin/health/resolve-notes',
-      'POST',
-      { mode }
-    );
-  },
-
-  adminSendTestEmail() {
-    return mobileExtendedRequest<{ result: { ok?: boolean; error?: string; skipped?: boolean; reason?: string } }>(
-      '/api/admin/emails/test',
-      'POST',
-      {}
-    );
   },
 };

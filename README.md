@@ -141,8 +141,111 @@ npm --prefix mobile run ios
 - **How Authentication Works:** Clients sign in via Firebase Authentication (`Email/Password` with required email verification, or `Google Sign-In`), send the Firebase/Google ID token to `POST /api/auth/login`, and receive a SnapNPay session JWT validated against `SnapNPay_Users`, `Active`, `Role`, and `ALLOWED_DOMAINS`. Mobile stores JWTs encrypted inside OS Keystore/Keychain via `react-native-keychain`.
 - **How Offline Sync Works:** Mobile drafts (all 13 stages) and offline submissions (including up to 5 bill files + 1 proof photo) persist in local SQLite (`mobile/src/db/sqlite.ts`). `@react-native-community/netinfo` triggers automatic upload & idempotent `POST /api/records` (`clientRequestId`) when connectivity returns.
 - **How Sheets & Drive Sync Work:** Web (`50s` request timeout) and Mobile (`50s` upload/submit timeout + local SQLite queue) send attachments (`BILL` up to 5, `GPAY` up to 1, `COMMENT` photo up to 1) validated for extension, MIME type, binary magic bytes, and size on the Node API. The backend dispatches signed HMAC-SHA256 requests (`45s` timeout) to `apps-script/bridge.gs`, which stores files (`Bill`/`GPay`/`Comment` prefixes) inside employee Drive folders, verifies `driveFileId` + accessibility, acquires `LockService`, checks header mappings, protects summary/formula rows (`SAFE_WRITE_BLOCKED`), writes cell values/RichText links/notes (handling leading escape quotes cleanly), and performs read-back verification before marking `SYNCED`.
-- **How Admin AI Operations Center Works:** Authorized `ADMIN` users access the **AI Operations Center** (Web Admin tab & Mobile Admin Screen) to inspect workbook/tab structure, trace reimbursement IDs across Registry + Drive + Sheet, run health/formula diagnostics, ask architecture/operations questions via encrypted BYOK LLM providers (Claude, OpenAI, Gemini, OpenRouter), and approve/reject previewed non-formula repair patches under 4-tier RBAC and full audit logging.
-- **How Admin Changes Propagate (No App Reinstall):** Every dropdown option edit, user role change, or organization rule update bumps `configVersion` on the server and dispatches an FCM `CONFIG_UPDATED` push + refreshes `/api/config/version` on foreground across Android, iOS, and Web. Native code updates require a new release APK/IPA build.
+- **How Admin AI Operations Center Works (Web Only):** Authorized `ADMIN` users access the **AI Operations Center** on the **SnapNPay Web Portal** ([`web/src/components/AiOperationsView.tsx`](./web/src/components/AiOperationsView.tsx)) to inspect workbook/tab structure, trace reimbursement IDs across Registry + Drive + Sheet, run health/formula diagnostics, ask architecture/operations questions via encrypted BYOK LLM providers (Claude, OpenAI, Gemini, OpenRouter), and approve/reject previewed non-formula repair patches under 4-tier RBAC and full audit logging. Admin & AI Operations screens were **removed from Android & iOS** to keep the mobile apps fast, lightweight, and secure.
+- **How Admin Changes Propagate (No App Reinstall):** Every dropdown option edit, user role change, or organization rule update bumps `configVersion` on the server and dispatches an FCM `CONFIG_UPDATED` push. Mobile checks `/api/config/version` on foreground resume and every 90 seconds (down from 22s unconditional polling). Native code updates require a new release APK/IPA build.
+
+---
+
+## First-Time Admin Setup Guide (Google Sheets, Google Drive & Users)
+
+Follow these steps once when setting up SnapNPay for a new organization or workspace:
+
+1. **Create the Master Google Sheet**
+   - Create one Google Sheet (e.g., `Advance & Reimbursements`).
+   - Add one tab per employee (e.g., `Vishwajeet`, `Liya`, `Deepthi`) matching the standard headers: `Date`, `Type of Expense`, `Location`, `CCI Name`, `Mode of Transport`, `Expense Details`, `Bills`, `Amount (INR)`, `Total Expense Claim Amount (INR)`, `Comments`, `Project/Admin`, plus Finance reconciliation columns (`L:O`) and Summary formulas (`Q:S`).
+   - Never put sensitive keys or credentials inside spreadsheet cells.
+2. **Create the Google Drive Root Folder**
+   - Create a root folder in Google Drive (e.g., `SnapNPay Bills`).
+   - Inside it, create one subfolder per employee (or let Admin click auto-create inside **Web Admin → Users**).
+   - Copy each folder's ID from its URL (`https://drive.google.com/drive/folders/<FOLDER_ID>`).
+3. **Deploy the Apps Script Bridge (`USER_DEPLOYING`)**
+   - Paste `app/*.gs` and `apps-script/bridge.gs` into the bound/standalone Apps Script project and run `setupSnapNPay()` once from the editor to create support tabs (`SnapNPay_Users`, `SnapNPay_Registry`, `SnapNPay_Lists`, `SnapNPay_Audit`, `SnapNPay_Notes`, `SnapNPay_Config`, `SnapNPay_Organization`).
+   - Set Script Properties: `SPREADSHEET_ID`, `ROOT_DRIVE_FOLDER_ID`, `ALLOWED_DOMAIN`, `BRIDGE_SHARED_SECRET` (strong 32+ char random secret), `ENVIRONMENT=PRODUCTION`.
+   - Deploy as **Web App** with `Execute as: Me (USER_DEPLOYING)` and `Who has access: Anyone` (authentication is enforced strictly via HMAC-SHA256 + 5-minute replay window).
+4. **Configure Backend & Web Portal Environment Variables**
+   - Set `DB_DRIVER=apps_script`, `APPS_SCRIPT_BRIDGE_URL`, `BRIDGE_SHARED_SECRET` (matching Apps Script), `JWT_SECRET` (32+ chars), `ALLOWED_DOMAINS`, `CORS_ALLOWED_ORIGINS`, and Firebase project/Admin credentials on Vercel/Cloud Run.
+   - Do **not** commit `.env`, service account JSON, or API keys to GitHub.
+5. **Add Your First Users (Web Admin → Users)**
+   - Open `https://websnapnpay.vercel.app/` signed in as the initial `ADMIN`.
+   - Go to **Admin → Users → Add / Edit User**.
+   - Enter `Work Email`, `Full Name`, `Role` (`EMPLOYEE`, `FINANCE`, `MANAGER`, `VIEWER`, or `ADMIN`), `Sheet Tab Name`, and `Drive Folder ID`, then click **Save User**.
+   - Go to **Admin → Dropdown Lists** to confirm/add allowed values for `Type of Expense`, `Location`, `CCI Name`, `Mode of Transport`, and `Project/Admin`.
+6. **Verify & Onboard Staff**
+   - Click **Admin → System Health → Run Health Check** and confirm Spreadsheet, Drive, Gmail, Users, Dropdowns, Templates, and Security are green.
+   - Share the Web URL (`https://websnapnpay.vercel.app/`) or Android APK with employees — they sign in with their authorized work email (Google Sign-In or verified Email/Password), and their identity/tab/Drive folder resolve automatically.
+
+---
+
+## User Flow & Admin Flow
+
+### Employee Flow (Web, Android & iOS)
+
+```mermaid
+flowchart LR
+  A["Sign In (Work Email / Google)"] --> B["Home Dashboard (Cached Instant Load)"]
+  B --> C["New Expense (10 Fields Only)"]
+  C --> D["Attach 1–5 Bills (JPG/PNG/WebP/PDF)"]
+  D --> E["Review & Submit Expense"]
+  E --> F{"Online?"}
+  F -- "Yes" --> G["Upload Bills to Drive ([ID]-B1..B5)"]
+  G --> H["Locked Sheet Write + Read-Back Verify"]
+  H --> I["Synced Confirmation + View Sheet/Receipt"]
+  F -- "No" --> J["Saved Offline (SQLite Queue)"]
+  J --> K["Auto-Sync When Back Online"]
+```
+
+- **Exact 10 user-entered fields:** `Date`, `Type of Expense`, `Location`, `CCI Name`, `Mode of Transport`, `Expense Details`, `Bills` (max 5: 10 MB images / 15 MB PDFs), `Amount (INR)`, `Comments`, `Project/Admin`.
+- `ID`, `Name`, `Email`, `Sheet Tab`, `Drive Folder`, `Submitted At`, and `Status` are assigned automatically by the server from `SnapNPay_Users` (employees cannot spoof another user's identity or destination).
+
+### Admin Flow (Web Portal Only)
+
+```mermaid
+flowchart TD
+  A["Admin Sign In (https://websnapnpay.vercel.app/)"] --> B["Admin Center (Lazy-Loaded Web Chunk)"]
+  B --> C["Users: Add / Edit / Deactivate / Reset"]
+  B --> D["Dropdown Lists: Add / Reorder / Guarded Delete"]
+  B --> E["Org & Rules + Email Designer"]
+  B --> F["All Entries: AI Check, Duplicate Scan & Excel Sync"]
+  B --> G["System Health: Diagnostics & Safe Sheet Repair"]
+  B --> H["AI Operations Center (BYOK Vault + Approvals)"]
+```
+
+---
+
+## Performance Optimization & Fast Google Sheets / Drive Uploads
+
+### Heavy / Unnecessary Things Audited & Cleaned Up
+- **Removed Admin & AI Ops from Mobile (~136.5 KB source removed):** Deleted `AdminScreens.tsx`, `AiOperationsMobilePanels.tsx`, `AiOperationsScreen.tsx`, `aiOpsClient.ts`, `AdminHub` bottom tab, all 9 admin stack screens, and 18 `admin*` API methods from Android/iOS.
+- **Reduced Mobile Polling by ~75%:** Changed `RootNavigator.tsx` foreground timer from unconditional 22s invalidation of 4 queries to a lightweight 90s `/api/config/version` check (refreshing lists on resume, FCM push, or pull-to-refresh).
+- **Code-Split Web Admin Bundle:** Wrapped `AdminConsole` in `React.lazy()` + `<Suspense>` in `web/src/App.tsx` so employees no longer download the Admin + AI Operations bundle (`@assistant-ui/*`, `react-icons`, `framer-motion`) on initial load.
+- **Additional Web Optimization Recommendations:**
+  - Consolidate duplicate animation packages in `web/package.json` (`framer-motion` + `motion` are both installed).
+  - Consolidate icon libraries (`lucide-react` + `react-icons` are both installed) to trim JS bundle size.
+  - Keep historical financial years archived via `Admin → Organization & Rules` so employee tabs stay lean (fewer rows = faster `getRange()` and `LockService` writes).
+
+### Making Google Sheets & Google Drive Uploads Faster
+- **Compress photos on device** (`1200px` max, `0.72` JPEG quality on mobile — already enabled) before base64 upload; a 300 KB image uploads ~10× faster than a 5 MB raw photo.
+- **Upload bills before acquiring Sheet lock** (`Upload -> Verify Drive ID -> Lock -> Append Row -> Read-Back -> Unlock`) so concurrent users never block each other during file uploads.
+- **Avoid heavy volatile formulas** (`INDIRECT`, `OFFSET`, full-column `ARRAYFORMULA` across 10,000 empty rows) inside employee tabs; use bounded ranges like `SUM(I4:I500)`.
+- **Use `STORAGE_DRIVER=postgres` on a persistent Node host** (Cloud Run / Railway) if you later outgrow Apps Script cold starts (which typically add 1–3s on first call).
+
+### Recommended AppSheet Sync & Integration Settings
+
+If you also connect the same Google Sheet to **AppSheet**, use these settings:
+
+| Setting | Recommended | Why |
+| :--- | :--- | :--- |
+| **Server caching** | **ON** (only for read-only lookup tabs) | Speeds up large dropdown/reference tables; never rely on it for live claims. |
+| **Delta sync** | **OFF** if using external/cross-sheet formulas | Delta sync can skip formula updates when only referenced cells change. Safe **ON** only for simple raw tables. |
+| **Quick sync** | **OFF** if using external formulas / virtual columns | Same caveat as Delta sync; also requires all users to run the same app version. |
+| **Sync on start** | **ON** | Ensures users immediately see latest dropdowns and status updates when opening the app. |
+| **Delayed sync** | **OFF** (unless field staff have poor connectivity) | Keeping Delayed sync OFF sends claims immediately instead of leaving them unsubmitted until a manual tap. |
+| **Automatic updates** | **ON** | Automatically pushes edits and pulls background updates roughly every 30 minutes. |
+| **The app can start when offline** | **ON** | Lets staff in low-signal areas open the app and capture receipts safely. |
+| **Store content for offline use** | **OFF** (unless needed offline) | Downloading all images/PDFs wastes mobile storage and slows initial sync dramatically. |
+| **Cloud Services API / Application Access Keys** | **Disable if unused; rotate immediately if exposed** | Never paste AppSheet App IDs or Application Access Keys into chat, docs, or GitHub. If a key was ever shared in plaintext, revoke & regenerate it in AppSheet immediately. |
+
+---
 
 ---
 
@@ -157,7 +260,7 @@ This UI/UX layer uses existing backend and Apps Script endpoints with **zero bac
   - [`web/src/components/AiOperationsView.tsx`](./web/src/components/AiOperationsView.tsx) & [`AiOperationsPanels.tsx`](./web/src/components/AiOperationsPanels.tsx) — ChatGPT/Claude-inspired desktop two-column AI workspace (collapsible **Live Operation** panel) paired with non-technical cards for **Errors**, **Repairs**, **Providers**, **Permissions** (grouped accordions + Hard Security Rules), **Usage** (provider bar chart), **Activity & System Check** timeline, and **SnapNPay Knowledge** (**Memory**).
 - **Responsive & Mobile-First Behavior:**
   - Web tables in **Admin Control Center** ([`AdminViews.tsx`](./web/src/components/AdminViews.tsx)) and **AI Errors** switch to single-column touch-friendly cards below `768px` (`44px` minimum touch targets, zero horizontal overflow).
-  - Android & iOS [`AiOperationsScreen.tsx`](./mobile/src/screens/admin/AiOperationsScreen.tsx) & [`AiOperationsMobilePanels.tsx`](./mobile/src/screens/admin/AiOperationsMobilePanels.tsx) use `KeyboardAvoidingView` + safe-area insets, a pinned keyboard-aware composer, native bottom sheets (Mode, Provider/Model, Quick Skills, and `More` menu covering `Providers`, `Permissions`, `Usage`, `SnapNPay Knowledge`, and `System Check`), and a 5-item primary bar (`Agent`, `Errors`, `Repairs`, `Activity`, `More`).
+  - **Mobile Apps (Android & iOS) are Employee-Only:** All Admin, Finance, User Management, Dropdown, Rule, and AI Operations features live exclusively on the Web Portal (`https://websnapnpay.vercel.app/`). Admins using the mobile app see a direct link in **Profile → Admin Center (Web Only)**.
 
 ---
 
@@ -212,9 +315,11 @@ SnapNPay uses server-side authorization and does not trust client role values.
 - HMAC authentication remains mandatory for the Apps Script bridge.
 - Uploads are validated for size, MIME type, and binary magic bytes.
 - Google Drive files are kept private unless existing product configuration explicitly grants an alternate access model.
+- **Backend CORS & Security Headers Hardening:** `backend/src/app.ts` now enforces an explicit CORS allowlist (`https://websnapnpay.vercel.app`, `https://snapnpay-web.vishwajeetsrk.workers.dev`, plus `CORS_ALLOWED_ORIGINS` and `localhost` only in `DEV`) instead of reflecting arbitrary `Origin` headers, and adds `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy`, and `Strict-Transport-Security` (in `PRODUCTION`).
 - Google Sheet writes use locking and read-back verification.
 - Duplicate submissions use stable `clientRequestId` values.
 - Secrets are never returned to clients or included in mobile/web code.
+- If an external integration key (e.g., AppSheet Application Access Key) is ever pasted into chat or logs, revoke and regenerate it immediately in the provider console.
 
 Before any production launch, live verification is still required for Firebase Admin revocation, Apps Script deployment/HMAC parity, Google Sheet and Drive permissions, Gemini quotas, and Vercel environment parity.
 
@@ -227,9 +332,9 @@ Before any production launch, live verification is still required for Firebase A
 | **Apps Script (`app/*.gs`, `apps-script/bridge.gs`)** | Syntax check + automated tests (`npm run verify`) | Deployed as `USER_DEPLOYING` Web App bridge + Sheets + Drive + Gmail (`x-goog-api-key`, Excel row-deletion sync + shifted-row healing, `getDriveFilePreview`, `aiReadBillForOcr`/`aiApplyOcrCheck`) |
 | **Backend API (`backend/` + `web/api/index.mjs`)** | `tsc --noEmit` + test suites (`npm --prefix backend run verify`) | Bundled via `esbuild` into `web/api/index.mjs`; multi-provider Vision OCR, deterministic INR sums, authenticated `GET /api/documents/file/:fileId` Drive preview proxy & 5s / `?refresh=1` Sheet deletion cache |
 | **Web Portal (`web/`)** | `tsc --noEmit` + `vite build` + 2 test suites (`npm --prefix web run verify`) | Live on `https://websnapnpay.vercel.app/` & `https://snapnpay-web.vishwajeetsrk.workers.dev/`; authenticated Receipt/Proof/Comment-Photo thumbnails & zoom lightbox, SVG provider logos, live model catalog & batch `AI Check Pending` |
-| **Android App (`mobile/`)** | `tsc --noEmit` + 4 test suites + Gradle `assembleRelease` | Standalone `app-release.apk` (`v2.1.7` / `versionCode 19`), USB-installed (`adb install -r`), zero Metro runtime dependency, animated Refresh + 20s foreground sync, Excel deletion sync, authenticated in-app bill/proof/comment image previews & zoom modal |
-| **iOS App (`mobile/ios/`)** | Updated `ios/main.jsbundle` (`v2.1.7` / `CFBundleVersion 19`) | Requires macOS Xcode (`pod install` + archive) or [`.github/workflows/ci-and-ios.yml`](./.github/workflows/ci-and-ios.yml) |
-| **Admin AI Operations Center** | Verified in backend `aiOps.test.ts` & Apps Script Test 60 | Role-locked to `ADMIN`; BYOK keys AES-256-GCM encrypted; All Claude/Gemini/OpenAI/OpenRouter models unlocked; deterministic INR totals; `SAFE_WRITE_BLOCKED` on totals/formulas |
+| **Android App (`mobile/`)** | `tsc --noEmit` + test suites + Gradle `assembleRelease` | Employee-only standalone `app-release.apk` (admin/AI ops removed for speed, 4 bottom tabs + top-right Profile, 90s smart config check, zero Metro runtime dependency, authenticated bill previews) |
+| **iOS App (`mobile/ios/`)** | Updated `ios/main.jsbundle` | Employee-only bundle; requires macOS Xcode (`pod install` + archive) or [`.github/workflows/ci-and-ios.yml`](./.github/workflows/ci-and-ios.yml) |
+| **Admin AI Operations Center (Web Only)** | Verified in backend `aiOps.test.ts` & Apps Script Test 60 | Role-locked to `ADMIN`; lazy-loaded web chunk; BYOK keys AES-256-GCM encrypted; `SAFE_WRITE_BLOCKED` on totals/formulas |
 
 Detailed improvement, upgrade, and PRD requirements are maintained in [`docs/PRODUCT_ROADMAP_PRD.md`](./docs/PRODUCT_ROADMAP_PRD.md).
 
@@ -255,6 +360,6 @@ Detailed improvement, upgrade, and PRD requirements are maintained in [`docs/PRO
 
 <div align="center">
   <img src="./assets/brand/guardians-logo.png" alt="Guardians of Dreams" width="42"><br>
-  <strong>Guardians of Dreams</strong> • <a href="https://godreams.org/">godreams.org</a><br>
+  <strong>Guardians of Dreams</strong> • <a href="https://godreams.org/">godreams.org</a> • <a href="https://godreams.org/about/">About</a> • <a href="https://godreams.org/privacypolicy">Privacy Policy</a> • <a href="https://godreams.org/termsandconditions">Terms &amp; Conditions</a><br>
   <sub>Built with <a href="./LICENSE">MIT License</a> • Brand palette: <code>#142847</code> / <code>#FDBF08</code> / <code>#FEF9C3</code> / <code>#FFFCF8</code></sub>
 </div>

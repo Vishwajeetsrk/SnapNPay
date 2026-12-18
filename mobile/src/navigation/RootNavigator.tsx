@@ -12,17 +12,6 @@ import { GuardiansUmbrellaSvg, SnapNPayLogo } from '../components/BrandMark';
 import { PrimaryButton, ProfileBadge } from '../components/UiComponents';
 import { APP_FONTS, applyMobileBranding, DEFAULT_MOBILE_THEME as T } from '../constants/theme';
 import { IOS_MERRIWEATHER_FAMILY } from '../constants/fontResolver';
-import {
-  AdminAuditScreen,
-  AdminDashboardScreen,
-  AdminEmailsScreen,
-  AdminEntriesScreen,
-  AdminHealthScreen,
-  AdminListsScreen,
-  AdminOrganizationScreen,
-  AdminUsersScreen,
-} from '../screens/admin/AdminScreens';
-import { AiOperationsScreen } from '../screens/admin/AiOperationsScreen';
 import { ForgotPasswordScreen } from '../screens/auth/ForgotPasswordScreen';
 import { LoginScreen } from '../screens/auth/LoginScreen';
 import { VerifyEmailScreen } from '../screens/auth/VerifyEmailScreen';
@@ -224,11 +213,9 @@ const navStyles = StyleSheet.create({
 });
 
 function EmployeeTabs({
-  isAdminOrFinance,
   user,
   onSignedOut,
 }: {
-  isAdminOrFinance: boolean;
   user?: MobileUser;
   onSignedOut: () => Promise<void>;
 }) {
@@ -299,18 +286,6 @@ function EmployeeTabs({
           ),
         }}
       />
-      {isAdminOrFinance ? (
-        <TabNav.Screen
-          name="AdminHub"
-          component={AdminDashboardScreen}
-          options={{
-            title: 'Admin',
-            tabBarIcon: ({ color, size, focused }) => (
-              <Ionicons name={focused ? 'shield-checkmark' : 'shield-checkmark-outline'} size={size} color={color} />
-            ),
-          }}
-        />
-      ) : null}
       {/* Hide Profile from bottom tabs since it's now accessible via the top-right header avatar */}
       <TabNav.Screen
         name="Profile"
@@ -479,7 +454,6 @@ export function RootNavigator() {
       unsubFcm = subscribeRealtimeFcmEvents({
         onConfigUpdated: () => {
           qc.invalidateQueries({ queryKey: ['bootstrap'] });
-          qc.invalidateQueries({ queryKey: ['adminLists'] });
         },
         onReimbursementUpdated: (rid) => {
           if (rid) qc.invalidateQueries({ queryKey: ['record', rid] });
@@ -518,17 +492,18 @@ export function RootNavigator() {
       // Safe fallback
     }
 
-    const performRealtimeRefresh = async () => {
+    const performRealtimeRefresh = async (includeLists = false) => {
       try {
         const ver = await mobileApi.getConfigVersion();
         const cached = await loadCachedBootstrapConfig<{ branding: MobileBranding }>();
         if (ver.version && cached?.version !== ver.version) {
           void qc.invalidateQueries({ queryKey: ['bootstrap'] });
-          void qc.invalidateQueries({ queryKey: ['adminLists'] });
         }
-        void qc.invalidateQueries({ queryKey: ['records'] });
-        void qc.invalidateQueries({ queryKey: ['dashboard'] });
-        void qc.invalidateQueries({ queryKey: ['notifications'] });
+        if (includeLists) {
+          void qc.invalidateQueries({ queryKey: ['records'] });
+          void qc.invalidateQueries({ queryKey: ['dashboard'] });
+          void qc.invalidateQueries({ queryKey: ['notifications'] });
+        }
       } catch {
         // Offline or transient network pause
       }
@@ -536,13 +511,13 @@ export function RootNavigator() {
 
     const fgTimer = setInterval(() => {
       if (AppState.currentState === 'active') {
-        void performRealtimeRefresh();
+        void performRealtimeRefresh(false);
       }
-    }, 22_000);
+    }, 90_000);
 
     const appStateSub = AppState.addEventListener('change', (state) => {
       if (state === 'active') {
-        void performRealtimeRefresh();
+        void performRealtimeRefresh(true);
       }
     });
 
@@ -598,9 +573,6 @@ export function RootNavigator() {
     );
   }
 
-  const role = bootQuery.data?.user.role;
-  const isAdminOnly = role === 'ADMIN';
-
   return (
     <NavigationContainer>
       {!authenticated ? (
@@ -652,38 +624,12 @@ export function RootNavigator() {
           <MainStackNav.Screen name="EmployeeTabs" options={{ headerShown: false }}>
             {() => (
               <EmployeeTabs
-                isAdminOrFinance={isAdminOnly}
                 user={bootQuery.data?.user}
                 onSignedOut={handleSignOut}
               />
             )}
           </MainStackNav.Screen>
           <MainStackNav.Screen name="SubmissionDetail" component={SubmissionDetailScreen} options={{ title: 'Expense Details' }} />
-          {isAdminOnly ? (
-            <>
-              <MainStackNav.Screen name="AdminDashboard" component={AdminDashboardScreen} options={{ title: 'Admin Console' }} />
-              <MainStackNav.Screen name="AdminUsers" component={AdminUsersScreen} options={{ title: 'Manage Users' }} />
-              <MainStackNav.Screen name="AdminLists" component={AdminListsScreen} options={{ title: 'Manage Lists' }} />
-              <MainStackNav.Screen name="AdminOrganization" component={AdminOrganizationScreen} options={{ title: 'Organization Rules' }} />
-              <MainStackNav.Screen name="AdminEmails" component={AdminEmailsScreen} options={{ title: 'Email Templates' }} />
-              <MainStackNav.Screen
-                name="AdminEntries"
-                component={AdminEntriesScreen}
-                options={({ navigation }) => ({
-                  title: 'All Entries',
-                  headerRight: () => (
-                    <Pressable onPress={() => navigation.navigate('AdminAiOps')} style={{ flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 10, paddingVertical: 5, minHeight: 34, borderRadius: 999, backgroundColor: '#142847' }}>
-                      <Ionicons name="sparkles" size={14} color="#FDBF08" />
-                      <Text style={{ color: '#FFFFFF', fontWeight: '700', fontSize: 12 }}>AI Agent</Text>
-                    </Pressable>
-                  ),
-                })}
-              />
-              <MainStackNav.Screen name="AdminAudit" component={AdminAuditScreen} options={{ title: 'Audit Trail' }} />
-              <MainStackNav.Screen name="AdminHealth" component={AdminHealthScreen} options={{ title: 'System Health' }} />
-              <MainStackNav.Screen name="AdminAiOps" component={AiOperationsScreen} options={{ title: 'AI Operations Center' }} />
-            </>
-          ) : null}
         </MainStackNav.Navigator>
       )}
     </NavigationContainer>

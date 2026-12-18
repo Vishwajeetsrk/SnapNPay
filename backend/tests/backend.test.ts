@@ -453,3 +453,23 @@ test('Backend Phase 2+ Hardening: Firebase ID token, VIEWER read-only, config ve
   assert.equal(recCreated.status, 201);
   assert.equal(recCreated.json.emailNotificationStatus, 'SKIPPED');
 });
+
+test('Backend Security: CORS allowlist rejects untrusted origins and sets hardening headers', async (t) => {
+  const { server, baseUrl } = await startTestServer();
+  t.after(() => new Promise<void>((resolve) => server.close(() => resolve())));
+
+  const evilRes = await fetch(`${baseUrl}/health`, {
+    headers: { Origin: 'https://evil.example.com' },
+  });
+  assert.equal(evilRes.status, 200);
+  assert.equal(evilRes.headers.get('access-control-allow-origin'), null);
+  assert.equal(evilRes.headers.get('x-content-type-options'), 'nosniff');
+  assert.equal(evilRes.headers.get('x-frame-options'), 'DENY');
+  assert.equal(evilRes.headers.get('referrer-policy'), 'strict-origin-when-cross-origin');
+
+  const okRes = await fetch(`${baseUrl}/health`, {
+    headers: { Origin: 'https://websnapnpay.vercel.app' },
+  });
+  assert.equal(okRes.status, 200);
+  assert.equal(okRes.headers.get('access-control-allow-origin'), 'https://websnapnpay.vercel.app');
+});

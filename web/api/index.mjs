@@ -584,10 +584,10 @@ function sanitizeUploadFilename(filename) {
 }
 function validateUploadedFile(filename, mimeType, base64Content, branding) {
   const safeFilename = sanitizeUploadFilename(filename);
-  const cleanMime = String(mimeType || "").trim().toLowerCase();
+  const rawMime = String(mimeType || "").trim().toLowerCase();
+  const cleanMime = rawMime === "image/jpg" ? "image/jpeg" : rawMime;
   const supported = /* @__PURE__ */ new Set([
     "image/jpeg",
-    "image/jpg",
     "image/png",
     "image/webp",
     "application/pdf",
@@ -603,9 +603,13 @@ function validateUploadedFile(filename, mimeType, base64Content, branding) {
   if (!buffer.length) {
     throw new ValidationError(`Empty file "${safeFilename}".`);
   }
-  const maxBytes = branding.maxFileMb * 1024 * 1024;
+  const isPdf = cleanMime === "application/pdf";
+  const defaultLimitMb = isPdf ? 15 : 10;
+  const configuredMb = Number(branding.maxFileMb || 0);
+  const effectiveMaxMb = Math.max(defaultLimitMb, configuredMb);
+  const maxBytes = effectiveMaxMb * 1024 * 1024;
   if (buffer.length > maxBytes) {
-    throw new ValidationError(`File "${safeFilename}" exceeds ${branding.maxFileMb} MB limit.`);
+    throw new ValidationError("File is too large. Maximum allowed size is 10 MB for images and 15 MB for PDFs.");
   }
   const headHex = buffer.subarray(0, 12).toString("hex").toLowerCase();
   const headAscii = buffer.subarray(0, 5).toString("ascii");
@@ -2280,9 +2284,6 @@ var RecordService = class {
       }
     }
     const gpayUrl = String(rawInput.gpayUrl || "").trim();
-    if (branding.gpayPolicy === "ALWAYS_REQUIRED" && !gpayUrl) {
-      throw new ValidationError("Payment proof screenshot is required by organization policy.");
-    }
     const now = (/* @__PURE__ */ new Date()).toISOString();
     const reimbursementId = newReimbursementId();
     const record = {
@@ -5770,29 +5771,46 @@ async function handleAiOpsRoute(params) {
 }
 
 // ../backend/src/app.ts
+var DEFAULT_ALLOWED_ORIGINS = [
+  "https://websnapnpay.vercel.app",
+  "https://snapnpay-web.vishwajeetsrk.workers.dev"
+];
+function isAllowedCorsOrigin(origin, env) {
+  if (!origin) return false;
+  const normalized = origin.replace(/\/+$/, "");
+  const allowSet = /* @__PURE__ */ new Set([
+    ...DEFAULT_ALLOWED_ORIGINS,
+    ...env.corsAllowedOrigins.map((o) => o.replace(/\/+$/, ""))
+  ]);
+  if (allowSet.has(normalized)) return true;
+  if (env.environment === "DEV") {
+    if (/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(normalized)) return true;
+  }
+  return false;
+}
 function resolveCorsHeaders(req, env) {
   const origin = String(req.headers.origin || "").trim();
   const base = {
     "Access-Control-Allow-Methods": "GET,POST,PATCH,PUT,DELETE,OPTIONS",
     "Access-Control-Allow-Headers": "Content-Type,Authorization,X-Requested-With,X-Request-Id",
-    "Access-Control-Max-Age": "86400"
+    "Access-Control-Max-Age": "86400",
+    Vary: "Origin"
   };
-  if (origin) {
-    base["Access-Control-Allow-Origin"] = origin;
-    base.Vary = "Origin";
-  } else {
-    base["Access-Control-Allow-Origin"] = "*";
+  if (origin && isAllowedCorsOrigin(origin, env)) {
+    base["Access-Control-Allow-Origin"] = origin.replace(/\/+$/, "");
   }
   return base;
 }
-function sendJson(res, status, body, requestId, cacheControl, corsHeaders) {
+function sendJson(res, status, body, requestId, cacheControl, corsHeaders, isProd = false) {
   const headers = {
     "Content-Type": "application/json; charset=utf-8",
     "X-Content-Type-Options": "nosniff",
     "X-Frame-Options": "DENY",
+    "Referrer-Policy": "strict-origin-when-cross-origin",
+    "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
     "Cross-Origin-Opener-Policy": "same-origin-allow-popups",
+    ...isProd ? { "Strict-Transport-Security": "max-age=31536000; includeSubDomains" } : {},
     ...corsHeaders || {
-      "Access-Control-Allow-Origin": "*",
       "Access-Control-Allow-Methods": "GET,POST,PATCH,PUT,DELETE,OPTIONS",
       "Access-Control-Allow-Headers": "Content-Type,Authorization,X-Requested-With,X-Request-Id"
     }
@@ -5807,14 +5825,14 @@ function sendJson(res, status, body, requestId, cacheControl, corsHeaders) {
   res.end(JSON.stringify(body));
 }
 var MAX_JSON_BODY_BYTES = 6 * 1024 * 1024;
-async function readJsonBody(req) {
+async function readJsonBody(req, maxBytes = MAX_JSON_BODY_BYTES) {
   const chunks = [];
   let totalBytes = 0;
   for await (const chunk of req) {
     const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
     totalBytes += buf.length;
-    if (totalBytes > MAX_JSON_BODY_BYTES) {
-      throw new ValidationError("Request payload exceeds maximum 6 MB limit.");
+    if (totalBytes > maxBytes) {
+      throw new ValidationError(`Request payload exceeds maximum ${Math.round(maxBytes / (1024 * 1024))} MB limit.`);
     }
     chunks.push(buf);
   }
@@ -5877,7 +5895,7 @@ function createAppServer(env, repo, googleTokenVerifier, firebaseTokenVerifier) 
   return http.createServer(async (req, res) => {
     const requestId = newUuid();
     const cors = resolveCorsHeaders(req, env);
-    const respond = (status, body, cacheControl) => sendJson(res, status, body, requestId, cacheControl, cors);
+    const respond = (status, body, cacheControl) => sendJson(res, status, body, requestId, cacheControl, cors, env.environment === "PRODUCTION");
     if (req.method === "OPTIONS") {
       respond(204, {});
       return;
@@ -6166,7 +6184,7 @@ function createAppServer(env, repo, googleTokenVerifier, firebaseTokenVerifier) 
         if (user.role === "VIEWER") {
           throw new AuthError(403, "SNP-AUTH-005", "Viewer accounts have read-only access.");
         }
-        const body = await readJsonBody(req);
+        const body = await readJsonBody(req, 24 * 1024 * 1024);
         const branding = await repo.getBranding(user.email);
         const filename = String(body.filename || "receipt.bin");
         const mimeType = String(body.mimeType || "application/octet-stream");
@@ -6174,6 +6192,8 @@ function createAppServer(env, repo, googleTokenVerifier, firebaseTokenVerifier) 
         const recordId = String(body.recordId || "UNLINKED");
         const kindRaw = String(body.kind || "BILL").toUpperCase();
         const kind = kindRaw === "GPAY" || kindRaw === "COMMENT" || kindRaw === "REPORT" ? kindRaw : "BILL";
+        const billNumRaw = Number(body.billNumber);
+        const billNumber = Number.isInteger(billNumRaw) && billNumRaw >= 1 && billNumRaw <= 10 ? billNumRaw : void 0;
         const validated = validateUploadedFile(filename, mimeType, base64Content, branding);
         const fileHash = crypto5.createHash("sha256").update(base64Content).digest("hex");
         const doc = await repo.storeDocument({
@@ -6181,6 +6201,7 @@ function createAppServer(env, repo, googleTokenVerifier, firebaseTokenVerifier) 
           actorEmail: user.email,
           recordId,
           kind,
+          billNumber,
           originalFilename: validated.safeFilename,
           mimeType: validated.mimeType,
           fileSize: validated.fileSize,

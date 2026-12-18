@@ -191,6 +191,37 @@ export function ProfileScreen({ onSignedOut }: { onSignedOut: () => Promise<void
             ) : null}
           </View>
         </View>
+
+        {user?.role === 'ADMIN' || user?.role === 'FINANCE' ? (
+          <View style={[styles.glassCard, { marginTop: 16 }]}>
+            <Text style={styles.sectionTitle}>Admin Center (Web Only)</Text>
+            <Text style={styles.line}>
+              For faster mobile speed and security, Admin, Finance, User Management, Dropdowns, Rules, and AI Operations are managed on the SnapNPay Web Portal.
+            </Text>
+            <View style={{ marginTop: 10 }}>
+              <PrimaryButton
+                label="Open Admin Web Portal"
+                iconName="open-outline"
+                onPress={() => Linking.openURL('https://websnapnpay.vercel.app/')}
+              />
+            </View>
+          </View>
+        ) : null}
+
+        <View style={[styles.glassCard, { marginTop: 16 }]}>
+          <Text style={styles.sectionTitle}>About & Policies</Text>
+          <View style={{ gap: 8, marginTop: 4 }}>
+            <Pressable accessibilityRole="link" onPress={() => Linking.openURL('https://godreams.org/about/')}>
+              <Text style={styles.linkLine}>About Guardians of Dreams</Text>
+            </Pressable>
+            <Pressable accessibilityRole="link" onPress={() => Linking.openURL('https://godreams.org/privacypolicy')}>
+              <Text style={styles.linkLine}>Privacy Policy</Text>
+            </Pressable>
+            <Pressable accessibilityRole="link" onPress={() => Linking.openURL('https://godreams.org/termsandconditions')}>
+              <Text style={styles.linkLine}>Terms & Conditions</Text>
+            </Pressable>
+          </View>
+        </View>
       </ScrollView>
 
       {/* Glassmorphism Dropdown Menu */}

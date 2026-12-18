@@ -10,19 +10,9 @@ export type EmployeeTabParamList = {
   Submissions: undefined;
   Notifications: undefined;
   Profile: undefined;
-  AdminHub: undefined;
 };
 
 export type MainStackParamList = {
   EmployeeTabs: undefined;
   SubmissionDetail: { id: string };
-  AdminDashboard: undefined;
-  AdminUsers: undefined;
-  AdminLists: undefined;
-  AdminOrganization: undefined;
-  AdminEmails: undefined;
-  AdminEntries: undefined;
-  AdminAudit: undefined;
-  AdminHealth: undefined;
-  AdminAiOps: undefined;
 };

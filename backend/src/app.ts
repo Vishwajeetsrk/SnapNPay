@@ -19,18 +19,35 @@ import { executeAdminAiCheckForRecord } from './services/aiWorkspaceToolsHelpers
 import { validateEmail, validateUploadedFile, ValidationError } from './services/validationService.ts';
 import { newUuid } from './utils/crypto.ts';
 
+const DEFAULT_ALLOWED_ORIGINS = [
+  'https://websnapnpay.vercel.app',
+  'https://snapnpay-web.vishwajeetsrk.workers.dev',
+];
+
+function isAllowedCorsOrigin(origin: string, env: BackendEnv): boolean {
+  if (!origin) return false;
+  const normalized = origin.replace(/\/+$/, '');
+  const allowSet = new Set([
+    ...DEFAULT_ALLOWED_ORIGINS,
+    ...env.corsAllowedOrigins.map((o) => o.replace(/\/+$/, '')),
+  ]);
+  if (allowSet.has(normalized)) return true;
+  if (env.environment === 'DEV') {
+    if (/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(normalized)) return true;
+  }
+  return false;
+}
+
 function resolveCorsHeaders(req: http.IncomingMessage, env: BackendEnv): Record<string, string> {
   const origin = String(req.headers.origin || '').trim();
   const base: Record<string, string> = {
     'Access-Control-Allow-Methods': 'GET,POST,PATCH,PUT,DELETE,OPTIONS',
     'Access-Control-Allow-Headers': 'Content-Type,Authorization,X-Requested-With,X-Request-Id',
     'Access-Control-Max-Age': '86400',
+    Vary: 'Origin',
   };
-  if (origin) {
-    base['Access-Control-Allow-Origin'] = origin;
-    base.Vary = 'Origin';
-  } else {
-    base['Access-Control-Allow-Origin'] = '*';
+  if (origin && isAllowedCorsOrigin(origin, env)) {
+    base['Access-Control-Allow-Origin'] = origin.replace(/\/+$/, '');
   }
   return base;
 }
@@ -41,15 +58,18 @@ function sendJson(
   body: unknown,
   requestId?: string,
   cacheControl?: string,
-  corsHeaders?: Record<string, string>
+  corsHeaders?: Record<string, string>,
+  isProd = false
 ): void {
   const headers: Record<string, string> = {
     'Content-Type': 'application/json; charset=utf-8',
     'X-Content-Type-Options': 'nosniff',
     'X-Frame-Options': 'DENY',
+    'Referrer-Policy': 'strict-origin-when-cross-origin',
+    'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
     'Cross-Origin-Opener-Policy': 'same-origin-allow-popups',
+    ...(isProd ? { 'Strict-Transport-Security': 'max-age=31536000; includeSubDomains' } : {}),
     ...(corsHeaders || {
-      'Access-Control-Allow-Origin': '*',
       'Access-Control-Allow-Methods': 'GET,POST,PATCH,PUT,DELETE,OPTIONS',
       'Access-Control-Allow-Headers': 'Content-Type,Authorization,X-Requested-With,X-Request-Id',
     }),
@@ -148,7 +168,7 @@ export function createAppServer(
     const requestId = newUuid();
     const cors = resolveCorsHeaders(req, env);
     const respond = (status: number, body: unknown, cacheControl?: string) =>
-      sendJson(res, status, body, requestId, cacheControl, cors);
+      sendJson(res, status, body, requestId, cacheControl, cors, env.environment === 'PRODUCTION');
 
     if (req.method === 'OPTIONS') {
       respond(204, {});

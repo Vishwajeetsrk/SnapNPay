@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useState } from 'react';
 import {
   WebApiError,
   getWebToken,
@@ -19,7 +19,9 @@ import {
   ProfileView,
   SubmissionsView,
 } from './components/EmployeeViews';
-import { AdminConsole } from './components/AdminViews';
+const AdminConsole = lazy(() =>
+  import('./components/AdminViews').then((m) => ({ default: m.AdminConsole }))
+);
 
 interface CachedBootstrap {
   user: WebUserFull;
@@ -245,7 +247,15 @@ export function App() {
         />
       ) : null}
       {tab === 'ADMIN' && isPrivileged ? (
-        <AdminConsole branding={branding} userRole={user.role} onConfigMutated={() => void loadBootstrap()} />
+        <Suspense
+          fallback={
+            <div className="panel" style={{ padding: 28, textAlign: 'center', color: 'var(--muted)' }}>
+              Loading Admin Console…
+            </div>
+          }
+        >
+          <AdminConsole branding={branding} userRole={user.role} onConfigMutated={() => void loadBootstrap()} />
+        </Suspense>
       ) : null}
     </CorbelNavShell>
   );
