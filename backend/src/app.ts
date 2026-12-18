@@ -439,6 +439,10 @@ export function createAppServer(
       }
 
       if (method === 'GET' && path === '/api/dashboard') {
+        if (url.searchParams.get('refresh') === '1') {
+          const cacheCapable = repo as unknown as { clearRecordsCache?: () => void };
+          cacheCapable.clearRecordsCache?.();
+        }
         const summary = await recordsSvc.getDashboardSummary(user);
         respond(200, { ok: true, summary }, 'no-store');
         return;

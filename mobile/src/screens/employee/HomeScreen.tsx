@@ -17,6 +17,7 @@ type CachedDashboardSummary = {
   totalCount: number;
   totalAmount: number;
   syncedCount: number;
+  matchedCount?: number;
   pendingCount: number;
   mismatchCount: number;
   failedCount: number;
@@ -67,7 +68,22 @@ export function HomeScreen() {
     if (retrying) return;
     setRetrying(true);
     try {
-      await Promise.all([boot.refetch(), dash.refetch(), reports.refetch()]);
+      const [_, freshDash, __, freshRecs] = await Promise.all([
+        boot.refetch(),
+        mobileApi.getDashboard(true).catch(() => null),
+        reports.refetch(),
+        mobileApi.listRecords({ page: 1, pageSize: 50, refresh: 1 }).catch(() => null),
+      ]);
+      if (freshDash?.summary) {
+        qc.setQueryData(['dashboard'], freshDash);
+        setCachedSummary(freshDash.summary);
+        void cacheDashboardData(freshDash.summary);
+      }
+      if (freshRecs?.items?.length) {
+        await reconcileOfflineQueueWithRecords(freshRecs.items);
+      } else if (freshDash?.summary?.recentRecords?.length) {
+        await reconcileOfflineQueueWithRecords(freshDash.summary.recentRecords);
+      }
       await refreshQueueCount();
     } finally {
       setRetrying(false);
@@ -127,14 +143,14 @@ export function HomeScreen() {
   }, [reports.data?.report.byCategory]);
 
   const statusDistribution = useMemo(() => {
-    const synced = sum?.syncedCount ?? 0;
+    const matched = sum?.matchedCount ?? 0;
     const pending = sum?.pendingCount ?? 0;
     const mismatch = sum?.mismatchCount ?? 0;
     const failed = sum?.failedCount ?? 0;
-    const denom = Math.max(1, synced + pending + mismatch + failed);
+    const denom = Math.max(1, matched + pending + mismatch + failed);
     return [
-      { label: 'Matched / Synced', count: synced, pct: Math.round((synced / denom) * 100), color: T.success },
-      { label: 'Pending', count: pending, pct: Math.round((pending / denom) * 100), color: T.warning },
+      { label: 'Matched', count: matched, pct: Math.round((matched / denom) * 100), color: T.success },
+      { label: 'Pending OCR', count: pending, pct: Math.round((pending / denom) * 100), color: T.warning },
       { label: 'Mismatch', count: mismatch, pct: Math.round((mismatch / denom) * 100), color: '#EA580C' },
       { label: 'Retry Needed', count: failed, pct: Math.round((failed / denom) * 100), color: T.danger },
     ];
@@ -146,17 +162,17 @@ export function HomeScreen() {
       contentContainerStyle={styles.content}
       refreshControl={
         <RefreshControl
-          refreshing={dash.isRefetching || boot.isRefetching}
+          refreshing={retrying || dash.isRefetching || boot.isRefetching}
           onRefresh={() => {
-            void Promise.all([boot.refetch(), dash.refetch(), reports.refetch(), refreshQueueCount()]);
+            void retrySync();
           }}
         />
       }
     >
-      {boot.isError ? (
-        <Card title="Workspace unavailable">
+      {boot.isError && !boot.data ? (
+        <Card title="Workspace sync delayed">
           <Text style={styles.meta}>
-            {boot.error instanceof Error ? boot.error.message : 'Your profile could not be verified.'}
+            {boot.error instanceof Error ? boot.error.message : 'Your profile could not be verified yet.'}
           </Text>
           <View style={{ marginTop: 10 }}>
             <PrimaryButton
@@ -194,6 +210,11 @@ export function HomeScreen() {
           <View style={styles.topRow}>
             <View style={{ flex: 1 }}>
               <Text style={styles.welcome}>Welcome, {user?.name || 'Team Member'}</Text>
+              {sum ? (
+                <Text style={[styles.meta, { marginTop: 4 }]}>
+                  {sum.syncedCount} of {totalCount} synced to Google Sheet
+                </Text>
+              ) : null}
             </View>
           </View>
 
@@ -207,7 +228,7 @@ export function HomeScreen() {
               <Text style={styles.kpiLbl}>Pending</Text>
             </View>
             <View style={styles.kpiBox}>
-              <Text style={[styles.kpiNum, { color: T.success }]}>{sum ? sum.syncedCount : '—'}</Text>
+              <Text style={[styles.kpiNum, { color: T.success }]}>{sum ? (sum.matchedCount ?? 0) : '—'}</Text>
               <Text style={styles.kpiLbl}>Matched</Text>
             </View>
             <View style={styles.kpiBox}>

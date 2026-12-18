@@ -2484,9 +2484,12 @@ var RecordService = class {
     return updated;
   }
   async getDashboardSummary(user) {
-    const list = await this.listForUser(user, { page: 1, pageSize: 200 });
-    const notes = await this.repo.listNotifications(user.userId);
-    const docs = await this.repo.listDocuments(isPrivilegedRole(user.role) ? {} : { userId: user.userId });
+    const isAppsScript = this.repo.driverName === "apps_script";
+    const [list, notes, docs] = await Promise.all([
+      this.listForUser(user, { page: 1, pageSize: 200 }),
+      this.repo.listNotifications(user.userId).catch(() => []),
+      isAppsScript ? Promise.resolve([]) : this.repo.listDocuments(isPrivilegedRole(user.role) ? {} : { userId: user.userId }).catch(() => [])
+    ]);
     const items = list.items.filter((r) => {
       const st = String(r.status || "").toUpperCase();
       return st !== "DUPLICATE_REMOVED" && st !== "DELETED_IN_SHEET";
@@ -2497,13 +2500,29 @@ var RecordService = class {
       byCategory[r.expenseType].count += 1;
       byCategory[r.expenseType].amount += r.enteredAmount;
     }
+    const syncedCount = items.filter((r) => {
+      const st = String(r.status || "").toUpperCase();
+      return st === "SYNCED" || st === "SYNCED_NOTIFICATION_FAILED";
+    }).length;
+    const matchedCount = items.filter((r) => String(r.amountCheck || "").toUpperCase() === "MATCH").length;
+    const mismatchCount = items.filter(
+      (r) => String(r.status || "").toUpperCase() === "NEEDS_JUSTIFICATION" || String(r.amountCheck || "").toUpperCase() === "MISMATCH"
+    ).length;
+    const pendingCount = items.filter((r) => {
+      const st = String(r.status || "").toUpperCase();
+      const ac = String(r.amountCheck || "PENDING").toUpperCase();
+      if (st === "NEEDS_JUSTIFICATION" || ac === "MISMATCH" || ac === "MATCH" || st === "FAILED_RETRYABLE") return false;
+      return true;
+    }).length;
+    const failedCount = items.filter((r) => String(r.status || "").toUpperCase() === "FAILED_RETRYABLE").length;
     return {
-      totalCount: list.total,
+      totalCount: items.length,
       totalAmount: items.reduce((s, r) => s + (r.enteredAmount || 0), 0),
-      syncedCount: items.filter((r) => r.status === "SYNCED").length,
-      pendingCount: items.filter((r) => r.amountCheck === "PENDING").length,
-      mismatchCount: items.filter((r) => r.status === "NEEDS_JUSTIFICATION").length,
-      failedCount: items.filter((r) => r.status === "FAILED_RETRYABLE").length,
+      syncedCount,
+      matchedCount,
+      pendingCount,
+      mismatchCount,
+      failedCount,
       unreadNotifications: notes.filter((n) => !n.read).length,
       byCategory,
       recentRecords: items.slice(0, 5),
@@ -6122,6 +6141,10 @@ function createAppServer(env, repo, googleTokenVerifier, firebaseTokenVerifier) 
         return;
       }
       if (method === "GET" && path3 === "/api/dashboard") {
+        if (url.searchParams.get("refresh") === "1") {
+          const cacheCapable = repo;
+          cacheCapable.clearRecordsCache?.();
+        }
         const summary = await recordsSvc.getDashboardSummary(user);
         respond(200, { ok: true, summary }, "no-store");
         return;

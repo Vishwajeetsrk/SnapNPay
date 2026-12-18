@@ -64,7 +64,7 @@ export class ApiError extends Error {
 async function apiRequest<T>(
   path: string,
   init: RequestInit = {},
-  timeoutMs = 15000,
+  timeoutMs = 35000,
   retriedAfterRefresh = false
 ): Promise<T> {
   const token = await getSessionToken();
@@ -97,7 +97,7 @@ async function apiRequest<T>(
         'SNP-NET-002',
         envMode === 'DEV'
           ? `Request timed out connecting to ${API_BASE_URL} (${path}). Verify backend is running.`
-          : 'SnapNPay is temporarily unavailable. Please check your internet connection and try again.'
+          : 'Google Workspace is taking longer than usual to respond. Tap Retry to refresh.'
       );
     }
     const netMsg = formatNetworkFailureMessage(API_BASE_URL, envMode);
@@ -150,7 +150,7 @@ export const mobileApi = {
       {},
       6000
     ),
-  getBootstrap: (timeoutMs = 15000) =>
+  getBootstrap: (timeoutMs = 35000) =>
     apiRequest<{ user: MobileUser; branding: MobileBranding; lists: MobileDropdownOption[] }>(
       '/api/bootstrap',
       {},
@@ -158,19 +158,20 @@ export const mobileApi = {
     ),
   getLists: () => apiRequest<{ items: MobileDropdownOption[] }>('/api/lists'),
   deactivateSelf: () => apiRequest<{ deactivated: boolean }>('/api/users/me', { method: 'DELETE' }),
-  getDashboard: () =>
+  getDashboard: (refresh = false) =>
     apiRequest<{
       summary: {
         totalCount: number;
         totalAmount: number;
         syncedCount: number;
+        matchedCount?: number;
         pendingCount: number;
         mismatchCount: number;
         failedCount: number;
         unreadNotifications: number;
         recentRecords: MobileExpenseRecord[];
       };
-    }>('/api/dashboard'),
+    }>(`/api/dashboard${refresh ? '?refresh=1' : ''}`, {}, 35000),
   listRecords: (params: { query?: string; status?: string; category?: string; page?: number; pageSize?: number; refresh?: number }) => {
     const qs = buildQueryString({
       query: params.query,
