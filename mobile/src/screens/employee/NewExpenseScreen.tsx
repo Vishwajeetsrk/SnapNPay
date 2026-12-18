@@ -765,6 +765,7 @@ export function NewExpenseScreen() {
     }
 
     const submitStartMs = Date.now();
+    let billsUploadedOk = billFiles.length === 0 || billFiles.every((f) => Boolean(f.driveFileId && f.driveUrl));
     submitLockRef.current = true;
     setSubmitPhase(isRetry ? 'RETRYING' : 'VALIDATING');
 
@@ -833,7 +834,6 @@ export function NewExpenseScreen() {
       }
 
       if (!isRetry) setSubmitPhase('UPLOADING');
-      let billsUploadedOk = billFiles.length === 0 || billFiles.every((f) => Boolean(f.driveFileId && f.driveUrl));
       const [uploadedBills, cdoc] = await Promise.all([
         Promise.all(
           billFiles.map((file, idx) =>
@@ -928,7 +928,7 @@ export function NewExpenseScreen() {
       const msg = err instanceof Error ? err.message : String(err);
       const reqId = activeClientRequestIdRef.current || `MOB-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
       activeClientRequestIdRef.current = reqId;
-      const billsAlreadyUploaded = billFiles.length > 0 && billFiles.every((f) => Boolean(f.driveFileId && f.driveUrl));
+      const billsAlreadyUploaded = billFiles.length > 0 && (billsUploadedOk || billFiles.every((f) => Boolean(f.driveFileId && f.driveUrl)));
       await updateQueuedSubmissionState(reqId, {
         syncStatus: 'FAILED',
         lastError: msg,

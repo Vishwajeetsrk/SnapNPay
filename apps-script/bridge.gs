@@ -1057,7 +1057,41 @@ function bridgeCreateRecordForUser_(user, raw, runtime, ss) {
   };
   const valid = validateSubmission_(rawPayload, user, runtime, ss, { skipFilesCheck: true });
 
-  return withScriptLock_(function() {
+  const billUrls = raw.driveUrl ? String(raw.driveUrl).split('\n').filter(Boolean) : [];
+  const billIds = raw.driveFileId ? String(raw.driveFileId).split(/\s+|\n+|,/).map(function(s) { return s.trim(); }).filter(Boolean) : [];
+  const isManualOcr = !runtime.app || runtime.app.ocrMode === 'MANUAL';
+
+  // Run slow external OCR HTTP call OUTSIDE LockService so other users are never blocked
+  // and OCR timeouts never crash or stall the Google Sheet save.
+  let amountResult = {
+    status: 'PENDING',
+    billAmount: null,
+    difference: null,
+    provider: isManualOcr ? 'MANUAL' : runtime.app.ocrMode,
+    reason: isManualOcr ? 'MANUAL_MODE' : 'OCR_DISABLED'
+  };
+  if (runtime.app.ocrMode && runtime.app.ocrMode !== 'MANUAL' && runtime.app.ocrMode !== 'OFF' && billIds.length) {
+    try {
+      amountResult = checkBillAmount_(
+        valid.amount,
+        billIds.map(function(id, idx) { return { id: id, url: billUrls[idx] || '', name: 'bill_' + (idx + 1) }; }),
+        runtime
+      );
+    } catch (ocrErr) {
+      amountResult = {
+        status: 'UNREADABLE',
+        billAmount: null,
+        difference: null,
+        provider: runtime.app.ocrMode,
+        reason: 'OCR_ERROR: ' + (ocrErr && ocrErr.message ? String(ocrErr.message).slice(0, 120) : 'timeout')
+      };
+    }
+  }
+
+  let pendingEmailJob = null;
+  let lockResult;
+  try {
+    lockResult = withScriptLock_(function() {
     if (clientRequestId) {
       const existing = findRegistryByClientRequestId_(clientRequestId, ss);
       if (existing && (existing.status === 'SYNCED' || existing.status === 'SYNCED_NOTIFICATION_FAILED' || existing.status === 'NEEDS_JUSTIFICATION')) {
@@ -1074,7 +1108,7 @@ function bridgeCreateRecordForUser_(user, raw, runtime, ss) {
       const incomingType = String(valid.expenseType || '').trim().toLowerCase();
       const incomingLoc = String(valid.location || '').trim().toLowerCase();
       const incomingDet = String(valid.expenseDetails || '').trim().toLowerCase();
-      const incomingFirstBill = String(raw.driveFileId || '').split(/[\s\n,]+/).map(function(s) { return s.trim(); }).filter(Boolean)[0] || '';
+      const incomingFirstBill = billIds[0] || '';
       const priorList = listRegistryRecords_(function(r) {
         return normalizeEmail_(r.email) === normalizeEmail_(user.email);
       }, 80, ss);
@@ -1101,10 +1135,7 @@ function bridgeCreateRecordForUser_(user, raw, runtime, ss) {
 
     const reimbursementId = String(raw.reimbursementId || ('RNP-' + Utilities.formatDate(new Date(), runtime.app.timezone, 'yyyyMMdd') + '-' + Utilities.getUuid().slice(0, 8).toUpperCase()));
     const now = nowIso_();
-    const billUrls = raw.driveUrl ? String(raw.driveUrl).split('\n').filter(Boolean) : [];
-    const billIds = raw.driveFileId ? String(raw.driveFileId).split(/\s+|\n+|,/).map(function(s) { return s.trim(); }).filter(Boolean) : [];
     const commentUrl = String(raw.commentUrl || '').trim();
-    const isManualOcr = !runtime.app || runtime.app.ocrMode === 'MANUAL';
 
     const baseRecord = {
       reimbursementId: reimbursementId,
@@ -1147,36 +1178,25 @@ function bridgeCreateRecordForUser_(user, raw, runtime, ss) {
       return Object.assign({}, normalizeBridgeRecord_(reg.record, ss, runtime), { duplicate: true });
     }
 
-    const amountResult = (runtime.app.ocrMode && runtime.app.ocrMode !== 'MANUAL' && runtime.app.ocrMode !== 'OFF' && billIds.length)
-      ? checkBillAmount_(valid.amount, billIds.map(function(id, idx) { return { id: id, url: billUrls[idx] || '', name: 'bill_' + (idx + 1) }; }), runtime)
-      : {
-          status: 'PENDING',
-          billAmount: null,
-          difference: null,
-          provider: isManualOcr ? 'MANUAL' : runtime.app.ocrMode,
-          reason: isManualOcr ? 'MANUAL_MODE' : 'OCR_DISABLED'
-        };
-
     if (amountResult.status === 'MISMATCH' && (!valid.comments || (runtime.app.gpayPolicy === 'REQUIRED_ON_MISMATCH' && !raw.gpayUrl) || runtime.app.mismatchRequireExplicitConfirm)) {
-      updateRegistryById_(activeId, {
+      const mismatchPatch = {
         Status: 'NEEDS_JUSTIFICATION',
         AmountCheck: amountResult.status,
         OCRAmount: amountResult.billAmount === null ? '' : amountResult.billAmount,
         Difference: amountResult.difference === null ? '' : amountResult.difference,
         OCRProvider: amountResult.provider || '',
         OCRConfidence: amountResult.confidence === null || amountResult.confidence === undefined ? '' : amountResult.confidence
-      }, ss);
+      };
+      updateRegistryById_(activeId, mismatchPatch, ss);
       appendAudit_(activeId, user.email, 'MOBILE_BRIDGE_MISMATCH', 'PROCESSING', 'NEEDS_JUSTIFICATION', 'Mismatch requires justification.', ss);
-      let mailStatus = 'SKIPPED';
-      let mailDetail = '';
-      if (typeof sendTemplatedNotification_ === 'function') {
-        const symbol = runtime.organization.currency_symbol || '₹';
-        const mailRes = sendTemplatedNotification_('MISMATCH_NEEDS_JUSTIFICATION', user, {
+      pendingEmailJob = {
+        templateKey: 'MISMATCH_NEEDS_JUSTIFICATION',
+        payload: {
           reimbursementId: activeId,
           status: 'NEEDS_JUSTIFICATION',
-          amount: formatMoney_(valid.amount, symbol),
-          ocrAmount: formatOptionalMoney_(amountResult.billAmount, symbol, 'N/A'),
-          difference: formatOptionalMoney_(amountResult.difference, symbol, 'N/A'),
+          amount: formatMoney_(valid.amount, runtime.organization.currency_symbol || '₹'),
+          ocrAmount: formatOptionalMoney_(amountResult.billAmount, runtime.organization.currency_symbol || '₹', 'N/A'),
+          difference: formatOptionalMoney_(amountResult.difference, runtime.organization.currency_symbol || '₹', 'N/A'),
           amountCheck: amountResult.status,
           sheetName: user.sheetName,
           billUrls: String(raw.driveUrl || ''),
@@ -1184,20 +1204,17 @@ function bridgeCreateRecordForUser_(user, raw, runtime, ss) {
           commentUrl: commentUrl,
           portalUrl: 'https://websnapnpay.vercel.app/',
           details: 'Receipt amount does not match entered amount. Employee explanation is required.'
-        }, runtime, ss);
-        if (mailRes && mailRes.ok && !mailRes.skipped) mailStatus = 'SENT';
-        else if (mailRes && mailRes.skipped) {
-          mailStatus = 'SKIPPED';
-          mailDetail = String(mailRes.reason || '');
-        } else {
-          mailStatus = 'FAILED';
-          mailDetail = String((mailRes && (mailRes.error || mailRes.reason)) || '');
         }
-      }
-      return Object.assign({}, normalizeBridgeRecord_(findRegistryById_(activeId, ss), ss, runtime), {
-        emailNotificationStatus: mailStatus,
-        emailNotificationDetail: mailDetail
-      });
+      };
+      return Object.assign({}, normalizeBridgeRecord_(Object.assign({}, baseRecord, {
+        reimbursementId: activeId,
+        status: 'NEEDS_JUSTIFICATION',
+        amountCheck: amountResult.status,
+        ocrAmount: mismatchPatch.OCRAmount,
+        difference: mismatchPatch.Difference,
+        ocrProvider: mismatchPatch.OCRProvider,
+        ocrConfidence: mismatchPatch.OCRConfidence
+      }), ss, runtime), { duplicate: Boolean(reg.duplicate) });
     }
 
     let targetRow;
@@ -1213,8 +1230,9 @@ function bridgeCreateRecordForUser_(user, raw, runtime, ss) {
         ss
       );
     } catch (sheetErr) {
-      if (typeof notifySubmissionFailure_ === 'function') {
-        notifySubmissionFailure_(user, {
+      pendingEmailJob = {
+        failure: true,
+        payload: {
           err: sheetErr,
           reimbursementId: activeId,
           clientRequestId: clientRequestId,
@@ -1227,12 +1245,12 @@ function bridgeCreateRecordForUser_(user, raw, runtime, ss) {
           actorEmail: user.email,
           oldStatus: 'PROCESSING',
           newStatus: 'FAILED_RETRYABLE'
-        }, runtime, ss);
-      }
+        }
+      };
       throw sheetErr;
     }
 
-    updateRegistryById_(activeId, {
+    const syncedPatch = {
       Status: 'SYNCED',
       TargetRow: targetRow,
       AmountCheck: amountResult.status || 'PENDING',
@@ -1242,18 +1260,17 @@ function bridgeCreateRecordForUser_(user, raw, runtime, ss) {
       OCRConfidence: amountResult.confidence === null || amountResult.confidence === undefined ? '' : amountResult.confidence,
       ErrorCode: '',
       ErrorMessage: ''
-    }, ss);
+    };
+    updateRegistryById_(activeId, syncedPatch, ss);
     appendAudit_(activeId, user.email, 'MOBILE_BRIDGE_SYNCED', 'PROCESSING', 'SYNCED', 'Row=' + targetRow, ss);
-    let mailStatus = 'SKIPPED';
-    let mailDetail = '';
-    if (typeof sendTemplatedNotification_ === 'function') {
-      const symbol = runtime.organization.currency_symbol || '₹';
-      const mailRes = sendTemplatedNotification_('SUBMISSION_SYNCED', user, {
+    pendingEmailJob = {
+      templateKey: 'SUBMISSION_SYNCED',
+      payload: {
         reimbursementId: activeId,
         status: 'SYNCED',
-        amount: formatMoney_(valid.amount, symbol),
-        ocrAmount: formatOptionalMoney_(amountResult.billAmount, symbol, isManualOcr ? 'Manual Review' : 'N/A'),
-        difference: formatOptionalMoney_(amountResult.difference, symbol, 'N/A'),
+        amount: formatMoney_(valid.amount, runtime.organization.currency_symbol || '₹'),
+        ocrAmount: formatOptionalMoney_(amountResult.billAmount, runtime.organization.currency_symbol || '₹', isManualOcr ? 'Manual Review' : 'N/A'),
+        difference: formatOptionalMoney_(amountResult.difference, runtime.organization.currency_symbol || '₹', 'N/A'),
         amountCheck: amountResult.status || 'PENDING',
         sheetName: user.sheetName,
         targetRow: targetRow,
@@ -1262,7 +1279,47 @@ function bridgeCreateRecordForUser_(user, raw, runtime, ss) {
         commentUrl: commentUrl,
         portalUrl: 'https://websnapnpay.vercel.app/',
         details: 'Synced via SnapNPay.'
-      }, runtime, ss);
+      }
+    };
+    const sheetUrl = user.sheetName && typeof buildEmployeeSheetRowUrl_ === 'function'
+      ? buildEmployeeSheetRowUrl_(ss, user.sheetName, targetRow)
+      : '';
+    const driveFolderUrl = user.driveFolderId && typeof buildDriveFolderUrl_ === 'function'
+      ? buildDriveFolderUrl_(user.driveFolderId)
+      : '';
+    const mergedRec = Object.assign({}, baseRecord, {
+      reimbursementId: activeId,
+      status: 'SYNCED',
+      targetRow: targetRow,
+      amountCheck: syncedPatch.AmountCheck,
+      ocrAmount: syncedPatch.OCRAmount,
+      difference: syncedPatch.Difference,
+      ocrProvider: syncedPatch.OCRProvider,
+      ocrConfidence: syncedPatch.OCRConfidence,
+      errorCode: '',
+      errorMessage: ''
+    });
+      return Object.assign({}, normalizeBridgeRecord_(mergedRec, ss, runtime), {
+        duplicate: Boolean(reg.duplicate),
+        sheetUrl: sheetUrl,
+        driveFolderUrl: driveFolderUrl
+      });
+    });
+  } catch (lockErr) {
+    if (pendingEmailJob && pendingEmailJob.failure && typeof notifySubmissionFailure_ === 'function') {
+      try {
+        notifySubmissionFailure_(user, pendingEmailJob.payload, runtime, ss);
+      } catch (ignoreMailErr) {}
+    }
+    throw lockErr;
+  }
+
+  // Send emails AFTER releasing LockService so Gmail/logo fetch never stalls concurrent saves
+  let mailStatus = 'SKIPPED';
+  let mailDetail = '';
+  if (pendingEmailJob && !pendingEmailJob.failure && typeof sendTemplatedNotification_ === 'function') {
+    try {
+      const mailRes = sendTemplatedNotification_(pendingEmailJob.templateKey, user, pendingEmailJob.payload, runtime, ss);
       if (mailRes && mailRes.ok && !mailRes.skipped) mailStatus = 'SENT';
       else if (mailRes && mailRes.skipped) {
         mailStatus = 'SKIPPED';
@@ -1271,21 +1328,14 @@ function bridgeCreateRecordForUser_(user, raw, runtime, ss) {
         mailStatus = 'FAILED';
         mailDetail = String((mailRes && (mailRes.error || mailRes.reason)) || '');
       }
+    } catch (mailErr) {
+      mailStatus = 'FAILED';
+      mailDetail = mailErr && mailErr.message ? String(mailErr.message) : 'Email send error';
     }
-    const sheetUrl = user.sheetName && typeof buildEmployeeSheetRowUrl_ === 'function'
-      ? buildEmployeeSheetRowUrl_(ss, user.sheetName, targetRow)
-      : '';
-    const driveFolderUrl = user.driveFolderId && typeof buildDriveFolderUrl_ === 'function'
-      ? buildDriveFolderUrl_(user.driveFolderId)
-      : '';
-    const finalRec = normalizeBridgeRecord_(findRegistryById_(activeId, ss), ss, runtime);
-    return Object.assign({}, finalRec, {
-      duplicate: Boolean(reg.duplicate),
-      sheetUrl: sheetUrl,
-      driveFolderUrl: driveFolderUrl,
-      emailNotificationStatus: mailStatus,
-      emailNotificationDetail: mailDetail
-    });
+  }
+  return Object.assign({}, lockResult, {
+    emailNotificationStatus: mailStatus,
+    emailNotificationDetail: mailDetail
   });
 }
 

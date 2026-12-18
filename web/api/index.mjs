@@ -2248,17 +2248,23 @@ var RecordService = class {
         };
       }
     }
-    const [activeDropdowns, branding] = await Promise.all([
-      this.repo.listDropdowns(false, user.email),
-      this.repo.getBranding(user.email)
-    ]);
-    const activeMap = /* @__PURE__ */ new Map();
-    for (const opt of activeDropdowns) {
-      const k = opt.field.toLowerCase();
-      if (!activeMap.has(k)) activeMap.set(k, /* @__PURE__ */ new Set());
-      activeMap.get(k).add(opt.value.toLowerCase());
+    const isAppsScript = this.repo.driverName === "apps_script";
+    let activeMap = /* @__PURE__ */ new Map();
+    let branding;
+    if (!isAppsScript) {
+      const [activeDropdowns, loadedBranding] = await Promise.all([
+        this.repo.listDropdowns(false, user.email),
+        this.repo.getBranding(user.email)
+      ]);
+      branding = loadedBranding;
+      for (const opt of activeDropdowns) {
+        const k = opt.field.toLowerCase();
+        if (!activeMap.has(k)) activeMap.set(k, /* @__PURE__ */ new Set());
+        activeMap.get(k).add(opt.value.toLowerCase());
+      }
     }
     const valid = validateExpensePayload(rawInput, activeMap, branding);
+    const currencySymbol = branding?.currencySymbol || "\u20B9";
     if (!Boolean(rawInput.allowDuplicate) && this.repo.driverName !== "apps_script") {
       const prior = await this.repo.listRecords({ page: 1, pageSize: 100, userId: user.userId }, user.email);
       const detLower = valid.expenseDetails.trim().toLowerCase();
@@ -2328,7 +2334,7 @@ var RecordService = class {
           userId: user.userId,
           recordId: created.reimbursementId,
           title: `Expense ${created.reimbursementId} Saved`,
-          message: `${created.expenseType} (${branding.currencySymbol}${created.enteredAmount}) recorded.`,
+          message: `${created.expenseType} (${currencySymbol}${created.enteredAmount}) recorded.`,
           type: created.status === "NEEDS_JUSTIFICATION" ? "MISMATCH" : "SYNCED",
           read: false,
           createdAt: now
@@ -6644,10 +6650,11 @@ function createAppServer(env, repo, googleTokenVerifier, firebaseTokenVerifier) 
         console.error(
           `[snapnpay] Bridge error requestId=${requestId} method=${req.method} url=${req.url} status=${err.status} code=${err.code} message=${err.message}`
         );
+        const safeProdMsg = err.code === "SNP-BRIDGE-TIMEOUT" ? "Google Workspace took longer than expected. Check Submissions or tap Retry safely." : err.code === "SNP-CONFIG-LOCK-TIMEOUT" ? "The spreadsheet is busy saving another claim. Please wait 3 seconds and tap Retry." : err.code.startsWith("SNP-REGISTRY-") ? "Tracking log conflict detected \u2014 your bills are safe. Tap Retry or contact Admin." : err.code.startsWith("SNP-DRIVE-") ? "Bill verification timed out. Please tap Retry." : "Upstream workspace sync error.";
         respond(err.status, {
           ok: false,
           errorCode: err.code,
-          message: env.environment === "PRODUCTION" ? "Upstream workspace sync error." : err.message,
+          message: env.environment === "PRODUCTION" ? safeProdMsg : err.message,
           requestId
         });
         return;

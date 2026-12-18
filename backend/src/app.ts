@@ -1019,10 +1019,20 @@ export function createAppServer(
         console.error(
           `[snapnpay] Bridge error requestId=${requestId} method=${req.method} url=${req.url} status=${err.status} code=${err.code} message=${err.message}`
         );
+        const safeProdMsg =
+          err.code === 'SNP-BRIDGE-TIMEOUT'
+            ? 'Google Workspace took longer than expected. Check Submissions or tap Retry safely.'
+            : err.code === 'SNP-CONFIG-LOCK-TIMEOUT'
+              ? 'The spreadsheet is busy saving another claim. Please wait 3 seconds and tap Retry.'
+              : err.code.startsWith('SNP-REGISTRY-')
+                ? 'Tracking log conflict detected — your bills are safe. Tap Retry or contact Admin.'
+                : err.code.startsWith('SNP-DRIVE-')
+                  ? 'Bill verification timed out. Please tap Retry.'
+                  : 'Upstream workspace sync error.';
         respond(err.status, {
           ok: false,
           errorCode: err.code,
-          message: env.environment === 'PRODUCTION' ? 'Upstream workspace sync error.' : err.message,
+          message: env.environment === 'PRODUCTION' ? safeProdMsg : err.message,
           requestId,
         });
         return;

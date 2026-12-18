@@ -65,18 +65,24 @@ export class RecordService {
       }
     }
 
-    const [activeDropdowns, branding] = await Promise.all([
-      this.repo.listDropdowns(false, user.email),
-      this.repo.getBranding(user.email),
-    ]);
-    const activeMap = new Map<string, Set<string>>();
-    for (const opt of activeDropdowns) {
-      const k = opt.field.toLowerCase();
-      if (!activeMap.has(k)) activeMap.set(k, new Set<string>());
-      activeMap.get(k)!.add(opt.value.toLowerCase());
+    const isAppsScript = this.repo.driverName === 'apps_script';
+    let activeMap = new Map<string, Set<string>>();
+    let branding: Awaited<ReturnType<typeof this.repo.getBranding>> | undefined;
+    if (!isAppsScript) {
+      const [activeDropdowns, loadedBranding] = await Promise.all([
+        this.repo.listDropdowns(false, user.email),
+        this.repo.getBranding(user.email),
+      ]);
+      branding = loadedBranding;
+      for (const opt of activeDropdowns) {
+        const k = opt.field.toLowerCase();
+        if (!activeMap.has(k)) activeMap.set(k, new Set<string>());
+        activeMap.get(k)!.add(opt.value.toLowerCase());
+      }
     }
 
     const valid = validateExpensePayload(rawInput, activeMap, branding);
+    const currencySymbol = branding?.currencySymbol || '₹';
 
     // Semantic duplicate guard for non-bridge repositories when distinct clientRequestIds share identical claim content
     if (!Boolean(rawInput.allowDuplicate) && this.repo.driverName !== 'apps_script') {
@@ -152,7 +158,7 @@ export class RecordService {
           userId: user.userId,
           recordId: created.reimbursementId,
           title: `Expense ${created.reimbursementId} Saved`,
-          message: `${created.expenseType} (${branding.currencySymbol}${created.enteredAmount}) recorded.`,
+          message: `${created.expenseType} (${currencySymbol}${created.enteredAmount}) recorded.`,
           type: created.status === 'NEEDS_JUSTIFICATION' ? 'MISMATCH' : 'SYNCED',
           read: false,
           createdAt: now,
