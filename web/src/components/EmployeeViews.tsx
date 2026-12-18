@@ -1586,7 +1586,7 @@ export function NewExpenseView({
                       : submitPhase === 'FAILED'
                         ? 'Retry Submission'
                         : isOnline
-                          ? 'Submit Expense'
+                          ? 'Submit'
                           : 'Save Offline'}
             </button>
           )}

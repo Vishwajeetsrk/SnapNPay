@@ -193,24 +193,28 @@ export async function reconcileOfflineQueueWithRecords(
       const st = String(r.status || '').toUpperCase();
       return st !== 'FAILED_RETRYABLE' && st !== 'DUPLICATE_REMOVED';
     });
-    if (!syncedServer.length) return 0;
     let pruned = 0;
     const db = await getLocalDb();
     for (const qItem of cur) {
+      const existsOnServerByReqId =
+        Boolean(qItem.clientRequestId) &&
+        records.some((srv) => srv.clientRequestId === qItem.clientRequestId);
       const p = qItem.payload || {};
       const pDate = String(p.expenseDate || '').trim();
       const pType = String(p.expenseType || '').trim().toLowerCase();
       const pLoc = String(p.location || '').trim().toLowerCase();
       const pAmt = Math.round(Number(p.enteredAmount || 0) * 100);
-      const matched = syncedServer.some((srv) => {
-        if (qItem.clientRequestId && srv.clientRequestId === qItem.clientRequestId) return true;
-        return (
-          String(srv.expenseDate || '').trim() === pDate &&
-          Math.round(Number(srv.enteredAmount || 0) * 100) === pAmt &&
-          String(srv.expenseType || '').trim().toLowerCase() === pType &&
-          String(srv.location || '').trim().toLowerCase() === pLoc
-        );
-      });
+      const matched =
+        existsOnServerByReqId ||
+        syncedServer.some((srv) => {
+          if (qItem.clientRequestId && srv.clientRequestId === qItem.clientRequestId) return true;
+          return (
+            String(srv.expenseDate || '').trim() === pDate &&
+            Math.round(Number(srv.enteredAmount || 0) * 100) === pAmt &&
+            String(srv.expenseType || '').trim().toLowerCase() === pType &&
+            String(srv.location || '').trim().toLowerCase() === pLoc
+          );
+        });
       if (matched) {
         await db.executeSql(`DELETE FROM submission_queue WHERE client_request_id = ?;`, [qItem.clientRequestId]);
         pruned += 1;

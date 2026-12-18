@@ -15,7 +15,7 @@ test('SubmissionState Case A/B/C/E: Online success, Offline save, Failure recove
     const cfg = getSubmitButtonConfig(activePhase);
     assert.equal(cfg.disabled, true, `${activePhase} must disable Submit button`);
   }
-  assert.equal(getSubmitButtonConfig('READY').label, 'Submit Expense');
+  assert.equal(getSubmitButtonConfig('READY').label, 'Submit');
   assert.equal(getSubmitButtonConfig('READY').disabled, false);
   assert.equal(getSubmitButtonConfig('OFFLINE').label, 'Save Offline');
   assert.equal(getSubmitButtonConfig('OFFLINE').disabled, false);

@@ -49,7 +49,7 @@ export function getSubmitButtonConfig(phase: SubmitButtonPhase): SubmitButtonVie
       return { label: 'Retry Submission', disabled: false };
     case 'READY':
     default:
-      return { label: 'Submit Expense', disabled: false };
+      return { label: 'Submit', disabled: false };
   }
 }
 

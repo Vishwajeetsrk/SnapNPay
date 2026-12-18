@@ -51,9 +51,13 @@ export function SubmissionsScreen() {
 
   const recordsQuery = useQuery({
     queryKey: ['records', debouncedQuery, statusFilter],
-    queryFn: () => mobileApi.listRecords({ query: debouncedQuery, status: statusFilter, page: 1, pageSize: 25 }),
-    refetchInterval: 20_000,
+    queryFn: () => mobileApi.listRecords({ query: debouncedQuery, status: statusFilter, page: 1, pageSize: 100 }),
+    refetchInterval: 90_000,
+    staleTime: 30_000,
   });
+
+  const refetchRecordsRef = useRef(recordsQuery.refetch);
+  refetchRecordsRef.current = recordsQuery.refetch;
 
   useEffect(() => {
     if (!recordsQuery.data?.items) return;
@@ -66,8 +70,8 @@ export function SubmissionsScreen() {
   useFocusEffect(
     useCallback(() => {
       void refreshQueue();
-      void recordsQuery.refetch();
-    }, [refreshQueue, recordsQuery])
+      void refetchRecordsRef.current();
+    }, [refreshQueue])
   );
 
   const isSpinning = recordsQuery.isFetching || syncing;
@@ -95,10 +99,16 @@ export function SubmissionsScreen() {
 
   async function handleAnimatedRefresh() {
     await refreshQueue();
-    const res = await recordsQuery.refetch();
-    if (res.data?.items) {
-      await reconcileOfflineQueueWithRecords(res.data.items);
-      await refreshQueue();
+    try {
+      const fresh = await mobileApi.listRecords({ query: debouncedQuery, status: statusFilter, page: 1, pageSize: 100, refresh: 1 });
+      qc.setQueryData(['records', debouncedQuery, statusFilter], fresh);
+      if (fresh.items) {
+        await reconcileOfflineQueueWithRecords(fresh.items);
+        await refreshQueue();
+      }
+      setLastSyncedAt(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }));
+    } catch {
+      await recordsQuery.refetch();
     }
   }
 
