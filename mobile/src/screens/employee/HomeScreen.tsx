@@ -96,6 +96,9 @@ export function HomeScreen() {
     try {
       const res = await flushOfflineQueue(
         async (att) => {
+          if (att.driveFileId && att.driveUrl) {
+            return { driveFileId: att.driveFileId, driveUrl: att.driveUrl };
+          }
           const base64 = att.base64Content || (await readLocalFileSafe(att.localUri));
           const up = await mobileExtendedApi.uploadDocument({
             filename: att.filename,
