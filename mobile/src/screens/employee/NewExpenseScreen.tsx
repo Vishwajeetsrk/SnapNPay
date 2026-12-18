@@ -1062,10 +1062,11 @@ export function NewExpenseScreen() {
         {step === 5 ? (
           <SearchableDropdownField
             label="Mode of Transport"
-            options={listsByField['Mode of transport'] || []}
+            options={(listsByField['Mode of transport'] || []).filter((o) =>
+              /^(App-based|Local|Scooter)$/i.test(o.value.trim())
+            )}
             value={modeOfTransport}
-            placeholder="Tap to choose transport mode…"
-            multiSelect
+            placeholder="Choose App-based, Local, or Scooter…"
             onSelect={setModeOfTransport}
           />
         ) : null}

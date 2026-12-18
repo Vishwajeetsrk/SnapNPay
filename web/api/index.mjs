@@ -555,8 +555,11 @@ function validateExpensePayload(input, activeLists, branding) {
     if (parsed.data.cciName && activeLists.has("cci name") && !hasAllowedSelections(parsed.data.cciName, activeLists.get("cci name"), true)) {
       errors.push(`Unsupported CCI Name "${parsed.data.cciName}".`);
     }
-    if (parsed.data.modeOfTransport && activeLists.has("mode of transport") && !hasAllowedSelections(parsed.data.modeOfTransport, activeLists.get("mode of transport"), true)) {
-      errors.push(`Unsupported Mode of Transport "${parsed.data.modeOfTransport}".`);
+    if (parsed.data.modeOfTransport) {
+      const allowedTransportSet = /* @__PURE__ */ new Set(["app-based", "local", "scooter"]);
+      if (!hasAllowedSelections(parsed.data.modeOfTransport, allowedTransportSet, false)) {
+        errors.push(`Mode of Transport must be App-based, Local, or Scooter (got "${parsed.data.modeOfTransport}").`);
+      }
     }
     if (branding?.requireCciForTravel && /intercity|intracity|travel/i.test(parsed.data.expenseType) && !parsed.data.cciName) {
       errors.push("CCI Name is required for travel expenses.");
@@ -751,8 +754,9 @@ var MemoryRepository = class {
       ["Location", "BLR"],
       ["Location", "MUM"],
       ["CCI Name", "Hope Home"],
-      ["Mode of transport", "Auto"],
-      ["Mode of transport", "Metro"],
+      ["Mode of transport", "App-based"],
+      ["Mode of transport", "Local"],
+      ["Mode of transport", "Scooter"],
       ["Project/Admin", "CAP"],
       ["Project/Admin", "General"]
     ];
@@ -983,6 +987,14 @@ var MemoryRepository = class {
 };
 
 // ../backend/src/repositories/appsScriptBridgeRepository.ts
+var ALLOWED_TRANSPORT_MODES = /* @__PURE__ */ new Set(["app-based", "local", "scooter"]);
+function filterTransportDropdowns(options, includeInactive = false) {
+  if (includeInactive) return options;
+  return options.filter((opt) => {
+    if (String(opt.field || "").trim().toLowerCase() !== "mode of transport") return true;
+    return ALLOWED_TRANSPORT_MODES.has(String(opt.value || "").trim().toLowerCase());
+  });
+}
 var USER_CACHE_TTL_MS = 6e4;
 var DROPDOWN_CACHE_TTL_MS = 3e5;
 var BRANDING_CACHE_TTL_MS = 12e4;
@@ -1432,7 +1444,7 @@ var AppsScriptBridgeRepository = class extends MemoryRepository {
       const boot = await this.callBridge("bootstrap", {}, this.getServiceActor(cleanActor));
       const branding = this.mapPublicConfigToBranding(boot?.config || {});
       this.brandingCache = { branding, expiresAt: Date.now() + BRANDING_CACHE_TTL_MS };
-      const lists = (boot?.lists || []).map((x) => this.mapBridgeDropdown(x));
+      const lists = filterTransportDropdowns((boot?.lists || []).map((x) => this.mapBridgeDropdown(x)), false);
       this.dropdownCache.set(false, { options: lists, expiresAt: Date.now() + DROPDOWN_CACHE_TTL_MS });
       const mappedUser = boot?.user ? this.mapBridgeUser(boot.user) : void 0;
       if (mappedUser) {
@@ -1486,7 +1498,7 @@ var AppsScriptBridgeRepository = class extends MemoryRepository {
       { includeInactive },
       this.getServiceActor(actorEmail)
     );
-    const options = (raw || []).map((x) => this.mapBridgeDropdown(x));
+    const options = filterTransportDropdowns((raw || []).map((x) => this.mapBridgeDropdown(x)), includeInactive);
     this.dropdownCache.set(includeInactive, { options, expiresAt: Date.now() + DROPDOWN_CACHE_TTL_MS });
     return options;
   }

@@ -49,7 +49,7 @@ test('Backend Concurrent Reliability: 10 parallel users, same-user concurrency, 
   const expType = firstVal(['EXPENSE_TYPE', 'Type of Expense', 'expenseTypes'], 'Intracity');
   const loc = firstVal(['LOCATION', 'Location', 'locations'], 'BLR');
   const cci = firstVal(['CCI_NAME', 'CCI Name', 'ccis'], 'Hope Home');
-  const transport = firstVal(['MODE_OF_TRANSPORT', 'Mode of Transport', 'transports'], 'Metro');
+  const transport = firstVal(['MODE_OF_TRANSPORT', 'Mode of Transport', 'transports'], 'App-based');
   const project = firstVal(['PROJECT_ADMIN', 'Project/Admin', 'projects'], 'CAP');
 
   // Provision 10 active users and log them in

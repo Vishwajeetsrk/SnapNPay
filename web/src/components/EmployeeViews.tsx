@@ -1169,10 +1169,11 @@ export function NewExpenseView({
         <SmartSelectField
           label="Mode of transport"
           fieldName="Mode of transport"
-          options={byField['Mode of transport'] || []}
+          options={(byField['Mode of transport'] || []).filter((o) =>
+            /^(App-based|Local|Scooter)$/i.test(o.value.trim())
+          )}
           value={modeOfTransport}
-          placeholder="Search Mode of Transport (Optional)…"
-          multiSelect
+          placeholder="Choose App-based, Local, or Scooter…"
           onSelect={setModeOfTransport}
         />
       ) : null}

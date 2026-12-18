@@ -16,6 +16,16 @@ import { hmacSignature, normalizeAppName, sanitizeHexColor } from '../utils/cryp
 import { MemoryRepository } from './memoryRepository.ts';
 import type { PaginatedResult, RecordFilter, UploadedFilePayload } from './types.ts';
 
+const ALLOWED_TRANSPORT_MODES = new Set(['app-based', 'local', 'scooter']);
+
+function filterTransportDropdowns(options: DropdownOption[], includeInactive = false): DropdownOption[] {
+  if (includeInactive) return options;
+  return options.filter((opt) => {
+    if (String(opt.field || '').trim().toLowerCase() !== 'mode of transport') return true;
+    return ALLOWED_TRANSPORT_MODES.has(String(opt.value || '').trim().toLowerCase());
+  });
+}
+
 const USER_CACHE_TTL_MS = 60_000;
 const DROPDOWN_CACHE_TTL_MS = 300_000;
 const BRANDING_CACHE_TTL_MS = 120_000;
@@ -571,7 +581,7 @@ export class AppsScriptBridgeRepository extends MemoryRepository {
       }>('bootstrap', {}, this.getServiceActor(cleanActor));
       const branding = this.mapPublicConfigToBranding(boot?.config || {});
       this.brandingCache = { branding, expiresAt: Date.now() + BRANDING_CACHE_TTL_MS };
-      const lists = (boot?.lists || []).map((x) => this.mapBridgeDropdown(x));
+      const lists = filterTransportDropdowns((boot?.lists || []).map((x) => this.mapBridgeDropdown(x)), false);
       this.dropdownCache.set(false, { options: lists, expiresAt: Date.now() + DROPDOWN_CACHE_TTL_MS });
       const mappedUser = boot?.user ? this.mapBridgeUser(boot.user) : undefined;
       if (mappedUser) {
@@ -627,7 +637,7 @@ export class AppsScriptBridgeRepository extends MemoryRepository {
       { includeInactive },
       this.getServiceActor(actorEmail)
     );
-    const options = (raw || []).map((x) => this.mapBridgeDropdown(x));
+    const options = filterTransportDropdowns((raw || []).map((x) => this.mapBridgeDropdown(x)), includeInactive);
     this.dropdownCache.set(includeInactive, { options, expiresAt: Date.now() + DROPDOWN_CACHE_TTL_MS });
     return options;
   }

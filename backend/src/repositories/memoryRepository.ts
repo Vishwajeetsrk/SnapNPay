@@ -134,8 +134,9 @@ export class MemoryRepository implements IDataRepository {
       ['Location', 'BLR'],
       ['Location', 'MUM'],
       ['CCI Name', 'Hope Home'],
-      ['Mode of transport', 'Auto'],
-      ['Mode of transport', 'Metro'],
+      ['Mode of transport', 'App-based'],
+      ['Mode of transport', 'Local'],
+      ['Mode of transport', 'Scooter'],
       ['Project/Admin', 'CAP'],
       ['Project/Admin', 'General'],
     ];
