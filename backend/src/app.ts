@@ -66,14 +66,14 @@ function sendJson(
 
 const MAX_JSON_BODY_BYTES = 6 * 1024 * 1024;
 
-async function readJsonBody(req: http.IncomingMessage): Promise<Record<string, unknown>> {
+async function readJsonBody(req: http.IncomingMessage, maxBytes = MAX_JSON_BODY_BYTES): Promise<Record<string, unknown>> {
   const chunks: Buffer[] = [];
   let totalBytes = 0;
   for await (const chunk of req) {
     const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
     totalBytes += buf.length;
-    if (totalBytes > MAX_JSON_BODY_BYTES) {
-      throw new ValidationError('Request payload exceeds maximum 6 MB limit.');
+    if (totalBytes > maxBytes) {
+      throw new ValidationError(`Request payload exceeds maximum ${Math.round(maxBytes / (1024 * 1024))} MB limit.`);
     }
     chunks.push(buf);
   }
@@ -493,7 +493,7 @@ export function createAppServer(
         if (user.role === 'VIEWER') {
           throw new AuthError(403, 'SNP-AUTH-005', 'Viewer accounts have read-only access.');
         }
-        const body = await readJsonBody(req);
+        const body = await readJsonBody(req, 24 * 1024 * 1024);
         const branding = await repo.getBranding(user.email);
         const filename = String(body.filename || 'receipt.bin');
         const mimeType = String(body.mimeType || 'application/octet-stream');
@@ -501,6 +501,8 @@ export function createAppServer(
         const recordId = String(body.recordId || 'UNLINKED');
         const kindRaw = String(body.kind || 'BILL').toUpperCase();
         const kind = kindRaw === 'GPAY' || kindRaw === 'COMMENT' || kindRaw === 'REPORT' ? kindRaw : 'BILL';
+        const billNumRaw = Number(body.billNumber);
+        const billNumber = Number.isInteger(billNumRaw) && billNumRaw >= 1 && billNumRaw <= 10 ? billNumRaw : undefined;
 
         const validated = validateUploadedFile(filename, mimeType, base64Content, branding);
         const fileHash = crypto.createHash('sha256').update(base64Content).digest('hex');
@@ -509,6 +511,7 @@ export function createAppServer(
           actorEmail: user.email,
           recordId,
           kind,
+          billNumber,
           originalFilename: validated.safeFilename,
           mimeType: validated.mimeType,
           fileSize: validated.fileSize,

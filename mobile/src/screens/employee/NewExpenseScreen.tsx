@@ -76,13 +76,13 @@ const STAGES = [
   { id: 1, label: 'Date', title: 'Date of Expense', icon: 'calendar-outline' },
   { id: 2, label: 'Type', title: 'Type of Expense', icon: 'pricetag-outline' },
   { id: 3, label: 'Location', title: 'Location', icon: 'location-outline' },
-  { id: 4, label: 'CCI', title: 'CCI / Home Name', icon: 'business-outline' },
+  { id: 4, label: 'CCI', title: 'CCI Name', icon: 'business-outline' },
   { id: 5, label: 'Transport', title: 'Mode of Transport', icon: 'car-outline' },
-  { id: 6, label: 'Project', title: 'Project / Admin', icon: 'briefcase-outline' },
-  { id: 7, label: 'Details', title: 'Expense Details', icon: 'document-text-outline' },
-  { id: 8, label: 'Amount', title: 'Claim Amount', icon: 'cash-outline' },
-  { id: 9, label: 'Receipts', title: 'Receipts (Up to 5)', icon: 'receipt-outline' },
-  { id: 10, label: 'Comments', title: 'Comments & Photo', icon: 'chatbubble-ellipses-outline' },
+  { id: 6, label: 'Details', title: 'Expense Details', icon: 'document-text-outline' },
+  { id: 7, label: 'Bills', title: 'Bills (Max 5)', icon: 'receipt-outline' },
+  { id: 8, label: 'Amount', title: 'Amount (INR)', icon: 'cash-outline' },
+  { id: 9, label: 'Comments', title: 'Comments (Optional)', icon: 'chatbubble-ellipses-outline' },
+  { id: 10, label: 'Project/Admin', title: 'Project / Admin', icon: 'briefcase-outline' },
   { id: 11, label: 'Review', title: 'Review & Submit', icon: 'eye-outline' },
 ] as const;
 
@@ -647,23 +647,31 @@ export function NewExpenseScreen() {
     }
   }
 
-  async function uploadSingleFile(file: SelectedReceiptFile, target: AttachmentKind) {
+  async function uploadSingleFile(
+    file: SelectedReceiptFile,
+    target: AttachmentKind,
+    recordId?: string,
+    billNumber?: number
+  ) {
     updateFileStage(target, file.id, 'UPLOADING', 60);
     try {
       const res =
         target === 'COMMENT'
           ? await mobileExtendedApi.uploadDocument({
-              filename: file.filename,
-              mimeType: file.mimeType,
-              base64Content: file.base64Content,
-              kind: 'COMMENT',
-            })
+            filename: file.filename,
+            mimeType: file.mimeType,
+            base64Content: file.base64Content,
+            kind: 'COMMENT',
+            recordId,
+          })
           : await mobileApi.uploadDocument({
-              filename: file.filename,
-              mimeType: file.mimeType,
-              base64Content: file.base64Content,
-              kind: target,
-            });
+            filename: file.filename,
+            mimeType: file.mimeType,
+            base64Content: file.base64Content,
+            kind: target,
+            recordId,
+            billNumber,
+          });
       updateFileStage(target, file.id, 'VERIFYING', 90);
       if (!res.document.driveFileId || !res.document.driveUrl) {
         updateFileStage(target, file.id, 'FAILED', 0, 'Verification missing Drive ID');
@@ -672,12 +680,12 @@ export function NewExpenseScreen() {
       const doneUpdater = (f: SelectedReceiptFile) =>
         f.id === file.id
           ? {
-              ...f,
-              stage: 'COMPLETE' as UploadStage,
-              progress: 100,
-              driveFileId: res.document.driveFileId,
-              driveUrl: res.document.driveUrl,
-            }
+            ...f,
+            stage: 'COMPLETE' as UploadStage,
+            progress: 100,
+            driveFileId: res.document.driveFileId,
+            driveUrl: res.document.driveUrl,
+          }
           : f;
       if (target === 'GPAY') setGpayFile((p) => (p ? doneUpdater(p) : null));
       else if (target === 'COMMENT') setCommentFile((p) => (p ? doneUpdater(p) : null));
@@ -705,33 +713,33 @@ export function NewExpenseScreen() {
       })),
       ...(gpayFile
         ? [
-            {
-              id: gpayFile.id,
-              kind: 'GPAY' as const,
-              filename: gpayFile.filename,
-              mimeType: gpayFile.mimeType,
-              fileSize: gpayFile.fileSize,
-              localUri: gpayFile.localUri,
-              base64Content: gpayFile.base64Content,
-              driveFileId: gpayFile.driveFileId,
-              driveUrl: gpayFile.driveUrl,
-            },
-          ]
+          {
+            id: gpayFile.id,
+            kind: 'GPAY' as const,
+            filename: gpayFile.filename,
+            mimeType: gpayFile.mimeType,
+            fileSize: gpayFile.fileSize,
+            localUri: gpayFile.localUri,
+            base64Content: gpayFile.base64Content,
+            driveFileId: gpayFile.driveFileId,
+            driveUrl: gpayFile.driveUrl,
+          },
+        ]
         : []),
       ...(commentFile
         ? [
-            {
-              id: commentFile.id,
-              kind: 'COMMENT' as const,
-              filename: commentFile.filename,
-              mimeType: commentFile.mimeType,
-              fileSize: commentFile.fileSize,
-              localUri: commentFile.localUri,
-              base64Content: commentFile.base64Content,
-              driveFileId: commentFile.driveFileId,
-              driveUrl: commentFile.driveUrl,
-            },
-          ]
+          {
+            id: commentFile.id,
+            kind: 'COMMENT' as const,
+            filename: commentFile.filename,
+            mimeType: commentFile.mimeType,
+            fileSize: commentFile.fileSize,
+            localUri: commentFile.localUri,
+            base64Content: commentFile.base64Content,
+            driveFileId: commentFile.driveFileId,
+            driveUrl: commentFile.driveUrl,
+          },
+        ]
         : []),
     ];
   }
@@ -756,6 +764,7 @@ export function NewExpenseScreen() {
       return;
     }
 
+    const submitStartMs = Date.now();
     submitLockRef.current = true;
     setSubmitPhase(isRetry ? 'RETRYING' : 'VALIDATING');
 
@@ -774,7 +783,7 @@ export function NewExpenseScreen() {
       }
       if (boot.data?.branding.requireProjectAdmin && !projectAdmin.trim()) {
         setSubmitPhase(isOnline ? 'READY' : 'OFFLINE');
-        Alert.alert('Project Required', 'Select a Project / Admin in Step 6.');
+        Alert.alert('Project Required', 'Select a Project / Admin in Step 10.');
         return;
       }
       if (boot.data?.branding.requireCciForTravel && /travel|intercity|intracity/i.test(expenseType) && !cciName.trim()) {
@@ -782,13 +791,13 @@ export function NewExpenseScreen() {
         Alert.alert('CCI Required', 'Select a CCI Name for travel claims in Step 4.');
         return;
       }
-      if (boot.data?.branding.gpayPolicy === 'ALWAYS_REQUIRED' && !gpayFile) {
+      if (billFiles.length > maxBills) {
         setSubmitPhase(isOnline ? 'READY' : 'OFFLINE');
-        Alert.alert('Payment Proof Required', 'Attach a payment proof screenshot in Step 9 before submitting.');
+        Alert.alert('Too Many Bills', `Maximum ${maxBills} bills allowed per expense.`);
         return;
       }
 
-      const reqId = activeClientRequestIdRef.current || `MOB-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      const reqId = activeClientRequestIdRef.current || `EXP-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
       activeClientRequestIdRef.current = reqId;
       const payload: Record<string, unknown> = {
         clientRequestId: reqId,
@@ -824,34 +833,26 @@ export function NewExpenseScreen() {
       }
 
       if (!isRetry) setSubmitPhase('UPLOADING');
-      const [uploadedBills, gdoc, cdoc] = await Promise.all([
+      let billsUploadedOk = billFiles.length === 0 || billFiles.every((f) => Boolean(f.driveFileId && f.driveUrl));
+      const [uploadedBills, cdoc] = await Promise.all([
         Promise.all(
-          billFiles.map((file) =>
+          billFiles.map((file, idx) =>
             file.driveFileId && file.driveUrl
               ? Promise.resolve({ driveFileId: file.driveFileId, driveUrl: file.driveUrl })
-              : uploadSingleFile(file, 'BILL')
+              : uploadSingleFile(file, 'BILL', reqId, idx + 1)
           )
         ),
-        gpayFile
-          ? gpayFile.driveFileId && gpayFile.driveUrl
-            ? Promise.resolve(gpayFile)
-            : uploadSingleFile(gpayFile, 'GPAY')
-          : Promise.resolve(null),
         commentFile
           ? commentFile.driveFileId && commentFile.driveUrl
             ? Promise.resolve(commentFile)
-            : uploadSingleFile(commentFile, 'COMMENT')
+            : uploadSingleFile(commentFile, 'COMMENT', reqId)
           : Promise.resolve(null),
       ]);
+      billsUploadedOk = true;
 
       if (uploadedBills.length) {
         payload.driveFileId = uploadedBills.map((b) => b.driveFileId).join('\n');
         payload.driveUrl = uploadedBills.map((b) => b.driveUrl).join('\n');
-      }
-
-      if (gdoc) {
-        payload.gpayFileId = gdoc.driveFileId;
-        payload.gpayUrl = gdoc.driveUrl;
       }
 
       if (cdoc) {
@@ -871,6 +872,16 @@ export function NewExpenseScreen() {
       if (!res?.record?.reimbursementId) {
         throw new Error('Server did not return a confirmed reimbursement reference ID.');
       }
+
+      const durationSec = Math.max(0.1, (Date.now() - submitStartMs) / 1000);
+      const submittedAt = new Date().toLocaleString('en-IN', {
+        day: '2-digit',
+        month: 'short',
+        year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: true,
+      });
 
       // Remove durable queue item ONLY after Drive + Sheet server verification succeeded
       await removeQueuedSubmission(reqId);
@@ -905,6 +916,11 @@ export function NewExpenseScreen() {
           reimbursementId: res.record.reimbursementId,
           serverStatus: res.record.status || 'SYNCED',
           targetRow: res.record.targetRow,
+          sheetName: boot.data?.user.sheetName || boot.data?.user.name,
+          billsCount: billFiles.length,
+          amount: Number(parsed.data.enteredAmount || 0),
+          durationSec,
+          submittedAt,
           emailNotificationStatus: res.emailNotificationStatus || res.record.emailNotificationStatus,
         })
       );
@@ -912,6 +928,7 @@ export function NewExpenseScreen() {
       const msg = err instanceof Error ? err.message : String(err);
       const reqId = activeClientRequestIdRef.current || `MOB-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
       activeClientRequestIdRef.current = reqId;
+      const billsAlreadyUploaded = billFiles.length > 0 && billFiles.every((f) => Boolean(f.driveFileId && f.driveUrl));
       await updateQueuedSubmissionState(reqId, {
         syncStatus: 'FAILED',
         lastError: msg,
@@ -919,7 +936,7 @@ export function NewExpenseScreen() {
       });
       qc.invalidateQueries({ queryKey: ['records'] });
       setSubmitPhase('FAILED');
-      setOutcome(buildFailureOutcome(reqId, msg));
+      setOutcome(buildFailureOutcome(reqId, msg, billsAlreadyUploaded));
     } finally {
       submitLockRef.current = false;
     }
@@ -1054,54 +1071,40 @@ export function NewExpenseScreen() {
         ) : null}
 
         {step === 6 ? (
-          <SearchableDropdownField
-            label="Project / Admin"
-            options={listsByField['Project/Admin'] || []}
-            value={projectAdmin}
-            recentValues={recentChoices.recentValues?.['Project/Admin'] || []}
-            placeholder="Tap to choose Project / Admin…"
-            required={Boolean(boot.data?.branding.requireProjectAdmin)}
-            onSelect={setProjectAdmin}
-          />
-        ) : null}
-
-        {step === 7 ? (
           <View>
             <Text style={styles.label}>Expense Details *</Text>
             <TextInput
               value={expenseDetails}
               onChangeText={setExpenseDetails}
               multiline
-              placeholder="Example: Auto from Office to CCI visit"
+              placeholder="Example: Cab from office to CCI"
               style={[styles.input, { minHeight: 110, textAlignVertical: 'top' }]}
             />
           </View>
         ) : null}
 
-        {step === 8 ? (
-          <View>
-            <Text style={styles.label}>Claim Amount ({sym}) *</Text>
-            <TextInput
-              value={enteredAmount}
-              onChangeText={setEnteredAmount}
-              keyboardType="decimal-pad"
-              placeholder="0.00"
-              style={styles.input}
-            />
-          </View>
-        ) : null}
-
-        {step === 9 ? (
+        {step === 7 ? (
           <View style={{ gap: 10 }}>
             <Text style={styles.label}>
-              Receipts &amp; Bills ({billFiles.length}/{maxBills} files max) *
+              Bills ({billFiles.length}/{maxBills} max • JPG, PNG, WebP, PDF)
             </Text>
             <View style={{ flexDirection: 'row', gap: 8 }}>
               <View style={{ flex: 1 }}>
-                <PrimaryButton label="Camera" iconName="camera-outline" onPress={() => addAttachment('camera', 'BILL')} />
+                <PrimaryButton
+                  label="Camera"
+                  iconName="camera-outline"
+                  disabled={billFiles.length >= maxBills}
+                  onPress={() => addAttachment('camera', 'BILL')}
+                />
               </View>
               <View style={{ flex: 1 }}>
-                <PrimaryButton label="Gallery / PDF" iconName="image-outline" variant="secondary" onPress={() => addAttachment('doc', 'BILL')} />
+                <PrimaryButton
+                  label="Gallery / PDF"
+                  iconName="image-outline"
+                  variant="secondary"
+                  disabled={billFiles.length >= maxBills}
+                  onPress={() => addAttachment('doc', 'BILL')}
+                />
               </View>
             </View>
             {billFiles.map((f) => (
@@ -1118,38 +1121,25 @@ export function NewExpenseScreen() {
                 }
               />
             ))}
-            <View style={{ marginTop: 8, paddingTop: 10, borderTopWidth: 1, borderTopColor: T.border, gap: 8 }}>
-              <Text style={styles.label}>
-                Payment Proof Screenshot {boot.data?.branding.gpayPolicy === 'ALWAYS_REQUIRED' ? '*' : '(Optional)'}
-              </Text>
-              <View style={{ flexDirection: 'row', gap: 8 }}>
-                <View style={{ flex: 1 }}>
-                  <PrimaryButton label="Camera" iconName="camera-outline" variant="secondary" onPress={() => addAttachment('camera', 'GPAY')} />
-                </View>
-                <View style={{ flex: 1 }}>
-                  <PrimaryButton label="Gallery / File" iconName="card-outline" variant="secondary" onPress={() => addAttachment('doc', 'GPAY')} />
-                </View>
-              </View>
-              {gpayFile ? (
-                <FileUploadRow
-                  file={gpayFile}
-                  disabled={submitting}
-                  onEdit={() => editFileCrop('GPAY', gpayFile)}
-                  onRemove={() => setGpayFile(null)}
-                  onRetry={() =>
-                    void uploadSingleFile(gpayFile, 'GPAY').catch((e) =>
-                      updateFileStage('GPAY', gpayFile.id, 'FAILED', 0, e instanceof Error ? e.message : 'Retry failed')
-                    )
-                  }
-                />
-              ) : null}
-            </View>
           </View>
         ) : null}
 
-        {step === 10 ? (
+        {step === 8 ? (
+          <View>
+            <Text style={styles.label}>Amount (INR {sym}) *</Text>
+            <TextInput
+              value={enteredAmount}
+              onChangeText={setEnteredAmount}
+              keyboardType="decimal-pad"
+              placeholder="0.00"
+              style={styles.input}
+            />
+          </View>
+        ) : null}
+
+        {step === 9 ? (
           <View style={{ gap: 10 }}>
-            <Text style={styles.label}>Comments &amp; Note Photo / File (Optional)</Text>
+            <Text style={styles.label}>Comments (Optional)</Text>
             <TextInput
               value={comments}
               onChangeText={setComments}
@@ -1179,6 +1169,18 @@ export function NewExpenseScreen() {
               />
             ) : null}
           </View>
+        ) : null}
+
+        {step === 10 ? (
+          <SearchableDropdownField
+            label="Project / Admin"
+            options={listsByField['Project/Admin'] || []}
+            value={projectAdmin}
+            recentValues={recentChoices.recentValues?.['Project/Admin'] || []}
+            placeholder="Tap to choose Project / Admin…"
+            required={Boolean(boot.data?.branding.requireProjectAdmin)}
+            onSelect={setProjectAdmin}
+          />
         ) : null}
 
         {step === 11 ? (
@@ -1211,11 +1213,11 @@ export function NewExpenseScreen() {
             </View>
 
             <View style={styles.revSection}>
-              <Text style={styles.revSectionTitle}>Receipts</Text>
+              <Text style={styles.revSectionTitle}>Bills</Text>
               <Text style={styles.revRow}>
                 {billFiles.length
-                  ? `${billFiles.length} receipt file(s) attached`
-                  : 'No receipt attached'}
+                  ? `${billFiles.length} file(s) attached`
+                  : 'No bills attached'}
               </Text>
               {billFiles.length ? (
                 <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 6 }}>
@@ -1238,25 +1240,6 @@ export function NewExpenseScreen() {
                 </View>
               ) : null}
             </View>
-
-            {gpayFile ? (
-              <View style={styles.revSection}>
-                <Text style={styles.revSectionTitle}>Payment Proof</Text>
-                <Text style={styles.revRow}>{gpayFile.filename}</Text>
-                {gpayFile.localUri || gpayFile.base64Content ? (
-                  <View style={[styles.reviewThumbBox, { marginTop: 6 }]}>
-                    {gpayFile.mimeType.startsWith('image/') ? (
-                      <Image
-                        source={{ uri: gpayFile.localUri || `data:${gpayFile.mimeType};base64,${gpayFile.base64Content}` }}
-                        style={styles.reviewThumbImg}
-                      />
-                    ) : (
-                      <Ionicons name="document-text-outline" size={24} color={T.primary} />
-                    )}
-                  </View>
-                ) : null}
-              </View>
-            ) : null}
 
             <View style={styles.revSection}>
               <Text style={styles.revSectionTitle}>Comments</Text>
@@ -1282,13 +1265,13 @@ export function NewExpenseScreen() {
               <View style={styles.revSection}>
                 <Text style={styles.revSectionTitle}>
                   {submitPhase === 'UPLOADING'
-                    ? 'Uploading to Google Drive… (Est. 3–7s)'
+                    ? 'Step 2/4 • Uploading bills to Google Drive…'
                     : submitPhase === 'SYNCING'
-                      ? 'Updating Google Sheet & verifying… (Est. 4–10s)'
-                      : 'Preparing & saving local backup…'}
+                      ? 'Step 3/4 • Saving expense to your reimbursement sheet…'
+                      : 'Step 1/4 • Validating expense details…'}
                 </Text>
                 <Text style={[styles.revRow, { fontSize: 12, color: T.muted }]}>
-                  {submitElapsedSec}s elapsed • Est. 6–15s total
+                  {submitElapsedSec}s elapsed
                 </Text>
               </View>
             ) : null}
@@ -1332,13 +1315,28 @@ export function NewExpenseScreen() {
             <View style={[styles.outcomeIcon, { backgroundColor: '#DCFCE7' }]}>
               <Ionicons name="checkmark-circle" size={32} color="#16A34A" />
             </View>
-            <Text style={styles.outcomeTitle}>Expense Submitted</Text>
-            <Text style={styles.outcomeBody}>Your expense has been submitted successfully.</Text>
+            <Text style={styles.outcomeTitle}>Expense submitted successfully</Text>
             <View style={styles.outcomeMetaBox}>
-              <Text style={styles.outcomeMetaLine}>Reference: {outcome.reimbursementId}</Text>
+              <Text style={styles.outcomeMetaLine}>Expense ID: {outcome.reimbursementId}</Text>
+              {typeof outcome.amount === 'number' ? (
+                <Text style={styles.outcomeMetaLine}>Amount: {sym}{outcome.amount.toFixed(2)}</Text>
+              ) : null}
+              {typeof outcome.billsCount === 'number' ? (
+                <Text style={styles.outcomeMetaLine}>Bills: {outcome.billsCount} uploaded</Text>
+              ) : null}
+              {outcome.sheetName ? (
+                <Text style={styles.outcomeMetaLine}>
+                  Saved to: {outcome.sheetName} reimbursement sheet{outcome.targetRow ? ` (Row ${outcome.targetRow})` : ''}
+                </Text>
+              ) : null}
+              {outcome.submittedAt ? (
+                <Text style={styles.outcomeMetaLine}>Submitted: {outcome.submittedAt}</Text>
+              ) : null}
+              {typeof outcome.durationSec === 'number' ? (
+                <Text style={styles.outcomeMetaLine}>Time taken: {outcome.durationSec.toFixed(1)} seconds</Text>
+              ) : null}
               <Text style={styles.outcomeMetaLine}>
-                Status: {outcome.serverStatus === 'SYNCED' ? 'Submitted / Processing' : outcome.serverStatus}
-                {outcome.targetRow ? ` • Row ${outcome.targetRow}` : ''}
+                Status: {outcome.serverStatus === 'SYNCED' ? 'Submitted' : outcome.serverStatus}
               </Text>
               {outcome.emailMessage ? (
                 <Text style={styles.outcomeMetaSub}>{outcome.emailMessage}</Text>
@@ -1347,7 +1345,7 @@ export function NewExpenseScreen() {
             <View style={styles.outcomeActions}>
               <View style={{ flex: 1 }}>
                 <PrimaryButton
-                  label="View Submission"
+                  label="View Expense"
                   variant="secondary"
                   iconName="receipt-outline"
                   onPress={() => {
@@ -1359,12 +1357,9 @@ export function NewExpenseScreen() {
               </View>
               <View style={{ flex: 1 }}>
                 <PrimaryButton
-                  label="Done"
-                  iconName="home-outline"
-                  onPress={() => {
-                    resetDraftForm();
-                    tabNav.navigate('Home');
-                  }}
+                  label="Submit Another Expense"
+                  iconName="add-circle-outline"
+                  onPress={() => resetDraftForm()}
                 />
               </View>
             </View>

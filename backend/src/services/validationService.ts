@@ -157,10 +157,10 @@ export function validateUploadedFile(
   branding: OrganizationBranding
 ): { buffer: Buffer; mimeType: string; fileSize: number; safeFilename: string } {
   const safeFilename = sanitizeUploadFilename(filename);
-  const cleanMime = String(mimeType || '').trim().toLowerCase();
+  const rawMime = String(mimeType || '').trim().toLowerCase();
+  const cleanMime = rawMime === 'image/jpg' ? 'image/jpeg' : rawMime;
   const supported = new Set([
     'image/jpeg',
-    'image/jpg',
     'image/png',
     'image/webp',
     'application/pdf',
@@ -176,9 +176,13 @@ export function validateUploadedFile(
   if (!buffer.length) {
     throw new ValidationError(`Empty file "${safeFilename}".`);
   }
-  const maxBytes = branding.maxFileMb * 1024 * 1024;
+  const isPdf = cleanMime === 'application/pdf';
+  const defaultLimitMb = isPdf ? 15 : 10;
+  const configuredMb = Number(branding.maxFileMb || 0);
+  const effectiveMaxMb = Math.max(defaultLimitMb, configuredMb);
+  const maxBytes = effectiveMaxMb * 1024 * 1024;
   if (buffer.length > maxBytes) {
-    throw new ValidationError(`File "${safeFilename}" exceeds ${branding.maxFileMb} MB limit.`);
+    throw new ValidationError('File is too large. Maximum allowed size is 10 MB for images and 15 MB for PDFs.');
   }
 
   const headHex = buffer.subarray(0, 12).toString('hex').toLowerCase();

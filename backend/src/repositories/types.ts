@@ -32,6 +32,7 @@ export interface UploadedFilePayload {
   actorEmail?: string;
   recordId: string;
   kind: 'BILL' | 'GPAY' | 'COMMENT' | 'REPORT';
+  billNumber?: number;
   originalFilename: string;
   mimeType: string;
   fileSize: number;

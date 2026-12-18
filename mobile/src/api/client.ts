@@ -226,6 +226,7 @@ export const mobileApi = {
     mimeType: string;
     base64Content: string;
     recordId?: string;
+    billNumber?: number;
     kind?: 'BILL' | 'GPAY' | 'COMMENT';
   }) =>
     apiRequest<{ document: MobileDocument }>(

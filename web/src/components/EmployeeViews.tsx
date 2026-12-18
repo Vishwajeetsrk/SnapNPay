@@ -50,7 +50,7 @@ import { sendWebPasswordReset } from '../firebase';
 const WEB_DRAFT_KEY = 'snapnpay_web_expense_draft_v3';
 const WEB_QUEUE_KEY = 'snapnpay_web_offline_queue_v2';
 
-type UploadKind = 'BILL' | 'GPAY' | 'COMMENT';
+type UploadKind = 'BILL' | 'COMMENT';
 
 interface UploadFileEntry {
   id: string;
@@ -539,6 +539,11 @@ type WebSubmitOutcome =
       reimbursementId: string;
       status: string;
       targetRow?: number | null;
+      sheetName: string;
+      billsCount: number;
+      amount: number;
+      durationSec: number;
+      submittedAt: string;
       emailMessage: string;
     }
   | {
@@ -549,6 +554,7 @@ type WebSubmitOutcome =
       kind: 'SUBMISSION_FAILED';
       clientRequestId: string;
       detail: string;
+      billsAlreadyUploaded: boolean;
     };
 
 function formatWebEmailStatus(status?: string): string {
@@ -584,7 +590,6 @@ export function NewExpenseView({
   const [enteredAmount, setEnteredAmount] = useState('');
   const [comments, setComments] = useState('');
   const [bills, setBills] = useState<UploadFileEntry[]>([]);
-  const [gpay, setGpay] = useState<UploadFileEntry | null>(null);
   const [commentPhoto, setCommentPhoto] = useState<UploadFileEntry | null>(null);
   const [submitPhase, setSubmitPhase] = useState<'READY' | 'VALIDATING' | 'SAVING' | 'UPLOADING' | 'SYNCING' | 'OFFLINE' | 'FAILED'>('READY');
   const [isOnline, setIsOnline] = useState(typeof navigator === 'undefined' ? true : navigator.onLine);
@@ -708,9 +713,9 @@ export function NewExpenseView({
     () =>
       z.object({
         expenseDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Select a valid YYYY-MM-DD date'),
-        expenseType: z.string().min(1, 'Select Expense Type (Step 2)'),
+        expenseType: z.string().min(1, 'Select Type of Expense (Step 2)'),
         location: z.string().min(1, 'Select Location (Step 3)'),
-        expenseDetails: z.string().min(3, 'Enter at least 3 characters in Expense Details (Step 7)'),
+        expenseDetails: z.string().min(3, 'Enter at least 3 characters in Expense Details (Step 6)'),
         enteredAmount: z
           .number()
           .positive('Amount must be greater than 0 (Step 8)')
@@ -722,14 +727,24 @@ export function NewExpenseView({
   async function handleFileSelect(files: FileList | null, kind: UploadKind) {
     if (!files || !files.length) return;
     setErr('');
-    const maxBytes = maxMb * 1024 * 1024;
+    if (kind === 'BILL' && bills.length >= maxBills) {
+      setErr(`Maximum ${maxBills} bills allowed per expense.`);
+      return;
+    }
+    const maxImgBytes = Math.max(10, maxMb) * 1024 * 1024;
+    const maxPdfBytes = Math.max(15, maxMb) * 1024 * 1024;
     const selected: UploadFileEntry[] = [];
 
     for (const f of Array.from(files)) {
-      if (kind === 'BILL' && bills.length + selected.length >= maxBills) break;
+      if (kind === 'BILL' && bills.length + selected.length >= maxBills) {
+        setErr(`Maximum ${maxBills} bills allowed per expense.`);
+        break;
+      }
       const prepared = await prepareUploadFile(f);
-      if (prepared.size > maxBytes) {
-        setErr(`${f.name} exceeds ${maxMb} MB limit even after compression.`);
+      const isPdf = prepared.mimeType === 'application/pdf' || /\.pdf$/i.test(prepared.filename);
+      const limitBytes = isPdf ? maxPdfBytes : maxImgBytes;
+      if (prepared.size > limitBytes) {
+        setErr('File is too large. Maximum allowed size is 10 MB for images and 15 MB for PDFs.');
         continue;
       }
       selected.push({
@@ -743,15 +758,17 @@ export function NewExpenseView({
         progress: 100,
       });
     }
-    if (kind === 'GPAY' && selected[0]) setGpay(selected[0]);
-    else if (kind === 'COMMENT' && selected[0]) setCommentPhoto(selected[0]);
+    if (kind === 'COMMENT' && selected[0]) setCommentPhoto(selected[0]);
     else if (selected.length) setBills((prev) => [...prev, ...selected].slice(0, maxBills));
   }
 
-  async function uploadEntry(entry: UploadFileEntry): Promise<{ driveFileId: string; driveUrl: string }> {
+  async function uploadEntry(
+    entry: UploadFileEntry,
+    recordId: string,
+    billNumber?: number
+  ): Promise<{ driveFileId: string; driveUrl: string }> {
     const update = (patch: Partial<UploadFileEntry>) => {
-      if (entry.kind === 'GPAY') setGpay((p) => (p ? { ...p, ...patch } : null));
-      else if (entry.kind === 'COMMENT') setCommentPhoto((p) => (p ? { ...p, ...patch } : null));
+      if (entry.kind === 'COMMENT') setCommentPhoto((p) => (p ? { ...p, ...patch } : null));
       else setBills((prev) => prev.map((x) => (x.id === entry.id ? { ...x, ...patch } : x)));
     };
     update({ stage: 'UPLOADING', progress: 55, error: undefined });
@@ -761,6 +778,8 @@ export function NewExpenseView({
         mimeType: entry.mimeType,
         base64Content: entry.base64Content,
         kind: entry.kind,
+        recordId,
+        billNumber,
       });
       update({
         stage: 'COMPLETE',
@@ -797,7 +816,6 @@ export function NewExpenseView({
     setEnteredAmount('');
     setComments('');
     setBills([]);
-    setGpay(null);
     setCommentPhoto(null);
     setStep(1);
     setErr('');
@@ -825,18 +843,6 @@ export function NewExpenseView({
           driveFileId: b.driveFileId,
           driveUrl: b.driveUrl,
         })),
-        gpay: gpay
-          ? {
-              id: gpay.id,
-              kind: gpay.kind,
-              filename: gpay.filename,
-              mimeType: gpay.mimeType,
-              size: gpay.size,
-              base64Content: gpay.driveFileId ? '' : gpay.base64Content,
-              driveFileId: gpay.driveFileId,
-              driveUrl: gpay.driveUrl,
-            }
-          : null,
         commentPhoto: commentPhoto
           ? {
               id: commentPhoto.id,
@@ -868,7 +874,6 @@ export function NewExpenseView({
   function resetWebForm() {
     setActiveClientReqId(null);
     setBills([]);
-    setGpay(null);
     setCommentPhoto(null);
     setExpenseDetails('');
     setEnteredAmount('');
@@ -881,6 +886,7 @@ export function NewExpenseView({
 
   async function handleSubmit() {
     if (busy) return;
+    const submitStartMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
     setErr('');
     setOutcome(null);
     if (user.role === 'VIEWER') {
@@ -902,7 +908,7 @@ export function NewExpenseView({
     }
     if (branding.requireProjectAdmin && !projectAdmin.trim()) {
       setSubmitPhase(isOnline ? 'READY' : 'OFFLINE');
-      setErr('Project / Admin selection is required by organization rules (Step 6).');
+      setErr('Project / Admin selection is required by organization rules (Step 10).');
       return;
     }
     if (branding.requireCciForTravel && /travel|intercity|intracity/i.test(expenseType) && !cciName.trim()) {
@@ -910,13 +916,13 @@ export function NewExpenseView({
       setErr('CCI Name is required for travel expenses by organization rules (Step 4).');
       return;
     }
-    if (branding.gpayPolicy === 'ALWAYS_REQUIRED' && !gpay) {
+    if (bills.length > maxBills) {
       setSubmitPhase(isOnline ? 'READY' : 'OFFLINE');
-      setErr('Payment proof screenshot is required by organization policy.');
+      setErr(`Maximum ${maxBills} bills allowed per expense.`);
       return;
     }
 
-    const reqId = activeClientReqId || `WEB-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    const reqId = activeClientReqId || `EXP-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
     setActiveClientReqId(reqId);
     const payload: Record<string, unknown> = {
       clientRequestId: reqId,
@@ -940,45 +946,37 @@ export function NewExpenseView({
     }
 
     saveWebQueueItem(reqId, payload, 'UPLOADING', '');
+    let billsUploadedOk = bills.length === 0 || bills.every((b) => Boolean(b.driveFileId && b.driveUrl));
     try {
       setSubmitPhase('UPLOADING');
       const pendingUploadTotal =
         bills.filter((b) => !(b.driveFileId && b.driveUrl)).length +
-        (gpay && !(gpay.driveFileId && gpay.driveUrl) ? 1 : 0) +
         (commentPhoto && !(commentPhoto.driveFileId && commentPhoto.driveUrl) ? 1 : 0);
       setUploadDoneCount(0);
       setUploadTotalCount(pendingUploadTotal);
-      const trackUpload = async (entry: UploadFileEntry) => {
-        const uploaded = await uploadEntry(entry);
+      const trackUpload = async (entry: UploadFileEntry, billNum?: number) => {
+        const uploaded = await uploadEntry(entry, reqId, billNum);
         setUploadDoneCount((c) => c + 1);
         return uploaded;
       };
-      const [uploadedBills, uploadedGpay, uploadedComment] = await Promise.all([
+      const [uploadedBills, uploadedComment] = await Promise.all([
         Promise.all(
-          bills.map((b) =>
+          bills.map((b, idx) =>
             b.driveFileId && b.driveUrl
               ? Promise.resolve({ driveFileId: b.driveFileId, driveUrl: b.driveUrl })
-              : trackUpload(b)
+              : trackUpload(b, idx + 1)
           )
         ),
-        gpay
-          ? gpay.driveFileId && gpay.driveUrl
-            ? Promise.resolve({ driveFileId: gpay.driveFileId, driveUrl: gpay.driveUrl })
-            : trackUpload(gpay)
-          : Promise.resolve(null),
         commentPhoto
           ? commentPhoto.driveFileId && commentPhoto.driveUrl
             ? Promise.resolve({ driveFileId: commentPhoto.driveFileId, driveUrl: commentPhoto.driveUrl })
             : trackUpload(commentPhoto)
           : Promise.resolve(null),
       ]);
+      billsUploadedOk = true;
       if (uploadedBills.length) {
         payload.driveFileId = uploadedBills.map((d) => d.driveFileId).join('\n');
         payload.driveUrl = uploadedBills.map((d) => d.driveUrl).join('\n');
-      }
-      if (uploadedGpay) {
-        payload.gpayFileId = uploadedGpay.driveFileId;
-        payload.gpayUrl = uploadedGpay.driveUrl;
       }
       if (uploadedComment) {
         payload.commentFileId = uploadedComment.driveFileId;
@@ -988,6 +986,16 @@ export function NewExpenseView({
       saveWebQueueItem(reqId, payload, 'PROCESSING', '');
       setSubmitPhase('SYNCING');
       const res = await webApi.createRecord(payload);
+      const endMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+      const durationSec = Math.max(0.1, (endMs - submitStartMs) / 1000);
+      const submittedAt = new Date().toLocaleString('en-IN', {
+        day: '2-digit',
+        month: 'short',
+        year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: true,
+      });
 
       removeWebQueueItem(reqId);
       window.localStorage.removeItem(WEB_DRAFT_KEY);
@@ -1018,6 +1026,11 @@ export function NewExpenseView({
         reimbursementId: res.record.reimbursementId,
         status: res.record.status || 'SYNCED',
         targetRow: res.record.targetRow,
+        sheetName: user.sheetName || user.name,
+        billsCount: bills.length,
+        amount: Number(parsed.data.enteredAmount || 0),
+        durationSec,
+        submittedAt,
         emailMessage: formatWebEmailStatus(res.emailNotificationStatus),
       });
     } catch (submitErr) {
@@ -1027,7 +1040,12 @@ export function NewExpenseView({
         : rawDetail;
       saveWebQueueItem(reqId, payload, 'FAILED', detail);
       setSubmitPhase('FAILED');
-      setOutcome({ kind: 'SUBMISSION_FAILED', clientRequestId: reqId, detail });
+      setOutcome({
+        kind: 'SUBMISSION_FAILED',
+        clientRequestId: reqId,
+        detail,
+        billsAlreadyUploaded: bills.length > 0 && billsUploadedOk,
+      });
     }
   }
 
@@ -1035,14 +1053,14 @@ export function NewExpenseView({
     { id: 1, label: '1 Date', title: 'Date of Expense', icon: <Calendar size={13} />, done: Boolean(expenseDate) },
     { id: 2, label: '2 Type', title: 'Type of Expense', icon: <Tag size={13} />, done: Boolean(expenseType) },
     { id: 3, label: '3 Location', title: 'Location', icon: <MapPin size={13} />, done: Boolean(location) },
-    { id: 4, label: '4 CCI', title: 'CCI / Home Name', icon: <Building2 size={13} />, done: Boolean(cciName) },
+    { id: 4, label: '4 CCI', title: 'CCI Name', icon: <Building2 size={13} />, done: Boolean(cciName) },
     { id: 5, label: '5 Transport', title: 'Mode of Transport', icon: <Car size={13} />, done: Boolean(modeOfTransport) },
-    { id: 6, label: '6 Project', title: 'Project / Admin', icon: <Briefcase size={13} />, done: Boolean(projectAdmin) },
-    { id: 7, label: '7 Details', title: 'Expense Details', icon: <FileText size={13} />, done: expenseDetails.trim().length >= 3 },
-    { id: 8, label: '8 Amount', title: 'Claim Amount', icon: <IndianRupee size={13} />, done: Number(enteredAmount) > 0 },
-    { id: 9, label: `9 Receipts (Up to ${maxBills})`, title: `Attach Bills (Up to ${maxBills} Files)`, icon: <Receipt size={13} />, done: bills.length > 0 },
-    { id: 10, label: '10 Comments', title: 'Comments & Supporting Photo (Optional)', icon: <MessageSquarePlus size={13} />, done: Boolean(comments.trim() || commentPhoto) },
-    { id: 11, label: '11 Review & Submit', title: 'Review Claim & Submit', icon: <Eye size={13} />, done: false },
+    { id: 6, label: '6 Details', title: 'Expense Details', icon: <FileText size={13} />, done: expenseDetails.trim().length >= 3 },
+    { id: 7, label: `7 Bills (Max ${maxBills})`, title: `Attach Bills (Max ${maxBills} Files)`, icon: <Receipt size={13} />, done: bills.length > 0 },
+    { id: 8, label: '8 Amount', title: 'Amount (INR)', icon: <IndianRupee size={13} />, done: Number(enteredAmount) > 0 },
+    { id: 9, label: '9 Comments', title: 'Comments (Optional)', icon: <MessageSquarePlus size={13} />, done: Boolean(comments.trim() || commentPhoto) },
+    { id: 10, label: '10 Project/Admin', title: 'Project / Admin', icon: <Briefcase size={13} />, done: Boolean(projectAdmin) },
+    { id: 11, label: '11 Review & Submit', title: 'Review Expense & Submit', icon: <Eye size={13} />, done: false },
   ];
 
   const activeStage = stages[step - 1];
@@ -1160,67 +1178,38 @@ export function NewExpenseView({
       ) : null}
 
       {step === 6 ? (
-        <SmartSelectField
-          label="Project / Admin"
-          fieldName="Project/Admin"
-          options={byField['Project/Admin'] || []}
-          value={projectAdmin}
-          placeholder="Select Project / Admin…"
-          required={Boolean(branding.requireProjectAdmin)}
-          onSelect={setProjectAdmin}
-        />
-      ) : null}
-
-      {step === 7 ? (
         <div className="field">
           <label>Expense Details *</label>
           <textarea
             className="textarea"
-            placeholder="Example: Auto fare from Office to CCI visit"
+            placeholder="Example: Cab from office to CCI"
             value={expenseDetails}
             onChange={(e) => setExpenseDetails(e.target.value)}
           />
         </div>
       ) : null}
 
-      {step === 8 ? (
-        <div className="field">
-          <label>Claim Amount ({sym}) *</label>
-          <input
-            type="number"
-            min="1"
-            step="0.01"
-            placeholder="0.00"
-            className="input"
-            value={enteredAmount}
-            onChange={(e) => setEnteredAmount(e.target.value)}
-          />
-          <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 6 }}>
-            Maximum allowed per claim: {sym}{maxAmount.toLocaleString()}
-          </div>
-        </div>
-      ) : null}
-
-      {step === 9 ? (
+      {step === 7 ? (
         <div>
           <div className="field">
-            <label>Attach Bills / Receipts (Up to {maxBills} Files) *</label>
-            <label className="btn btn-secondary">
-              <FileUp size={16} /> Choose Receipts / PDF
+            <label>Bills ({bills.length}/{maxBills} max • JPG, PNG, WebP, PDF)</label>
+            <label className={`btn btn-secondary ${bills.length >= maxBills ? 'opacity-50 pointer-events-none' : ''}`}>
+              <FileUp size={16} /> Add Bill ({bills.length}/{maxBills})
               <input
                 type="file"
                 multiple
+                disabled={bills.length >= maxBills}
                 accept=".jpg,.jpeg,.png,.webp,.pdf"
                 style={{ display: 'none' }}
                 onChange={(e) => void handleFileSelect(e.target.files, 'BILL')}
               />
             </label>
             <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 6 }}>
-              Bills are auto-compressed for fast upload. Max {maxMb}MB per file.
+              Max {maxBills} files • Images up to 10 MB, PDFs up to 15 MB.
             </div>
             {bills.length > 0 ? (
               <div style={{ marginTop: 12, display: 'flex', flexDirection: 'column', gap: 10 }}>
-                {bills.map((b) => (
+                {bills.map((b, idx) => (
                   <div key={b.id} className="card" style={{ padding: 12, marginBottom: 0 }}>
                     <div className="toolbar-row" style={{ alignItems: 'center', gap: 12 }}>
                       {b.mimeType.startsWith('image/') && b.base64Content ? (
@@ -1234,10 +1223,10 @@ export function NewExpenseView({
                       )}
                       <div style={{ flex: 1, minWidth: 0 }}>
                         <div style={{ fontWeight: 700, fontSize: 13.5, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                          {b.filename}
+                          Bill {idx + 1}: {b.filename}
                         </div>
                         <div style={{ fontSize: 12, color: 'var(--muted)' }}>
-                          {Math.max(1, Math.round(b.size / 1024))} KB • {b.stage}
+                          {(b.mimeType === 'application/pdf' ? 'PDF' : b.mimeType.replace('image/', '').toUpperCase())} • {Math.max(1, Math.round(b.size / 1024))} KB • {b.stage}
                         </div>
                       </div>
                       <button
@@ -1257,7 +1246,25 @@ export function NewExpenseView({
         </div>
       ) : null}
 
-      {step === 10 ? (
+      {step === 8 ? (
+        <div className="field">
+          <label>Amount (INR {sym}) *</label>
+          <input
+            type="number"
+            min="1"
+            step="0.01"
+            placeholder="0.00"
+            className="input"
+            value={enteredAmount}
+            onChange={(e) => setEnteredAmount(e.target.value)}
+          />
+          <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 6 }}>
+            Maximum allowed per claim: {sym}{maxAmount.toLocaleString()}
+          </div>
+        </div>
+      ) : null}
+
+      {step === 9 ? (
         <div>
           <div className="field">
             <label>Comments (Optional)</label>
@@ -1269,7 +1276,7 @@ export function NewExpenseView({
               style={{ marginBottom: 12 }}
             />
             <label className="btn btn-secondary">
-              <Camera size={16} /> Attach Comment Photo
+              <Camera size={16} /> Attach Comment Photo (Optional)
               <input
                 type="file"
                 accept=".jpg,.jpeg,.png,.webp,.pdf"
@@ -1306,6 +1313,18 @@ export function NewExpenseView({
         </div>
       ) : null}
 
+      {step === 10 ? (
+        <SmartSelectField
+          label="Project / Admin"
+          fieldName="Project/Admin"
+          options={byField['Project/Admin'] || []}
+          value={projectAdmin}
+          placeholder="Select Project / Admin…"
+          required={Boolean(branding.requireProjectAdmin)}
+          onSelect={setProjectAdmin}
+        />
+      ) : null}
+
       {step === 11 ? (
         <div style={{ display: 'grid', gap: 10 }}>
           <div className={isOnline ? 'badge badge-ok' : 'badge badge-warn'} style={{ padding: '8px 12px', borderRadius: 10, width: 'fit-content' }}>
@@ -1328,7 +1347,7 @@ export function NewExpenseView({
             <div style={{ border: '1px solid var(--border)', borderRadius: 12, padding: 12, background: 'var(--warm)' }}>
               <div style={{ fontSize: 11.5, fontWeight: 800, color: 'var(--secondary)', marginBottom: 6 }}>ATTACHMENTS & COMMENTS</div>
               <div style={{ fontSize: 13.5, lineHeight: 1.7 }}>
-                <div>Receipts: <strong>{bills.length} file(s)</strong></div>
+                <div style={{ color: 'var(--secondary)' }}>Bills: <strong>{bills.length} file(s)</strong></div>
                 {bills.length ? (
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, margin: '8px 0 10px' }}>
                     {bills.map((f) => {
@@ -1355,35 +1374,6 @@ export function NewExpenseView({
                         </button>
                       );
                     })}
-                  </div>
-                ) : null}
-
-                {gpay ? (
-                  <div style={{ margin: '8px 0 10px' }}>
-                    <div>Payment Proof: <strong>{gpay.filename}</strong></div>
-                    {isImageEntry(gpay.mimeType, gpay.filename) && gpay.base64Content ? (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setPreviewLightbox({
-                            src: `data:${gpay.mimeType || 'image/jpeg'};base64,${gpay.base64Content}`,
-                            name: gpay.filename,
-                          })
-                        }
-                        style={{ padding: 0, borderRadius: 10, overflow: 'hidden', border: '1px solid var(--border)', background: '#fff', marginTop: 4, cursor: 'pointer', display: 'inline-block' }}
-                      >
-                        <img
-                          src={`data:${gpay.mimeType || 'image/jpeg'};base64,${gpay.base64Content}`}
-                          alt={gpay.filename}
-                          style={{ width: 72, height: 72, objectFit: 'cover', display: 'block' }}
-                        />
-                      </button>
-                    ) : (
-                      <div className="thumb-card" style={{ marginTop: 4, width: 72, height: 72, alignItems: 'center', justifyContent: 'center', fontSize: 10, fontWeight: 700, color: 'var(--secondary)' }}>
-                        <FileText size={18} />
-                        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: '100%' }}>{gpay.filename}</span>
-                      </div>
-                    )}
                   </div>
                 ) : null}
 
@@ -1436,20 +1426,24 @@ export function NewExpenseView({
       {outcome?.kind === 'ONLINE_SUCCESS' ? (
         <div className="card" style={{ marginTop: 14, borderColor: '#86EFAC', background: '#DCFCE7' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, fontWeight: 800, color: '#166534', fontSize: 16 }}>
-            <CheckCircle2 size={20} /> Expense Submitted
+            <CheckCircle2 size={20} /> Expense submitted successfully
           </div>
-          <p style={{ margin: '6px 0', fontSize: 13.5 }}>Your expense has been submitted successfully.</p>
-          <div style={{ fontSize: 13, lineHeight: 1.7 }}>
-            <div>Reference: <strong>{outcome.reimbursementId}</strong></div>
-            <div>Status: <strong>{outcome.status === 'SYNCED' ? 'Submitted / Processing' : outcome.status}</strong>{outcome.targetRow ? ` • Row ${outcome.targetRow}` : ''}</div>
+          <div style={{ fontSize: 13, lineHeight: 1.75, marginTop: 8 }}>
+            <div>Expense ID: <strong>{outcome.reimbursementId}</strong></div>
+            <div>Amount: <strong>{sym}{outcome.amount.toFixed(2)}</strong></div>
+            <div>Bills: <strong>{outcome.billsCount} uploaded</strong></div>
+            <div>Saved to: <strong>{outcome.sheetName} reimbursement sheet</strong>{outcome.targetRow ? ` (Row ${outcome.targetRow})` : ''}</div>
+            <div>Submitted: <strong>{outcome.submittedAt}</strong></div>
+            <div>Time taken: <strong>{outcome.durationSec.toFixed(1)} seconds</strong></div>
+            <div>Status: <strong>{outcome.status === 'SYNCED' ? 'Submitted' : outcome.status}</strong></div>
             {outcome.emailMessage ? <div style={{ color: 'var(--secondary)' }}>{outcome.emailMessage}</div> : null}
           </div>
           <div style={{ display: 'flex', gap: 8, marginTop: 12, flexWrap: 'wrap' }}>
             <button type="button" className="btn btn-secondary" onClick={() => { resetWebForm(); onSubmitted(); }}>
-              View Submission
+              View Expense
             </button>
             <button type="button" className="btn btn-primary" onClick={() => resetWebForm()}>
-              Done
+              Submit Another Expense
             </button>
           </div>
         </div>
@@ -1477,11 +1471,17 @@ export function NewExpenseView({
 
       {outcome?.kind === 'SUBMISSION_FAILED' ? (
         <div className="card" style={{ marginTop: 14, borderColor: '#FECACA', background: '#FEF2F2' }}>
-          <div style={{ fontWeight: 800, color: '#991B1B', fontSize: 15 }}>Saved on this device</div>
+          <div style={{ fontWeight: 800, color: '#991B1B', fontSize: 15 }}>
+            {outcome.billsAlreadyUploaded ? 'Sheet update pending — bills saved' : 'Submission could not complete'}
+          </div>
           <div style={{ fontSize: 13.5, lineHeight: 1.65, marginTop: 6 }}>
-            <div><strong>What happened:</strong> SnapNPay could not finish submitting your expense ({outcome.detail}).</div>
-            <div><strong>Impact:</strong> Your expense is still safe on this device.</div>
-            <div><strong>What you can do:</strong> Retry now or continue. We will not create a duplicate submission.</div>
+            <div>
+              <strong>What happened:</strong>{' '}
+              {outcome.billsAlreadyUploaded
+                ? 'Your bills were uploaded, but the expense could not yet be added to the reimbursement sheet.'
+                : `SnapNPay could not finish submitting your expense (${outcome.detail}).`}
+            </div>
+            <div><strong>Impact:</strong> Your expense and uploaded bill references are safely preserved. Retry will not create duplicates.</div>
           </div>
           <div style={{ fontSize: 11.5, color: 'var(--muted)', marginTop: 4 }}>
             Error code: SNP-SUBMIT-001 • Ref: {outcome.clientRequestId}
@@ -1502,12 +1502,18 @@ export function NewExpenseView({
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 13, fontWeight: 800, color: 'var(--deep-green)' }}>
             <span>
               {submitPhase === 'UPLOADING'
-                ? `Uploading to Google Drive (${uploadDoneCount}/${Math.max(1, uploadTotalCount)})…`
+                ? `Step 2/4 • Uploading bills (${uploadDoneCount}/${Math.max(1, uploadTotalCount)})…`
                 : submitPhase === 'SYNCING'
-                  ? 'Updating Google Sheet row & verifying links…'
-                  : 'Checking fields & saving local backup…'}
+                  ? 'Step 3/4 • Saving expense to your reimbursement sheet…'
+                  : 'Step 1/4 • Validating expense details…'}
             </span>
-            <span>{submitElapsedSec}s elapsed • Est. 6–15s total</span>
+            <span>{submitElapsedSec}s elapsed</span>
+          </div>
+          <div style={{ fontSize: 12, color: 'var(--secondary)', marginTop: 6, lineHeight: 1.6 }}>
+            <div>✓ Step 1/4 Expense details validated</div>
+            <div>{submitPhase === 'SYNCING' ? '✓' : submitPhase === 'UPLOADING' ? '⏳' : '•'} Step 2/4 Uploading bills ({uploadDoneCount}/{Math.max(0, uploadTotalCount)})</div>
+            <div>{submitPhase === 'SYNCING' ? '⏳' : '•'} Step 3/4 Saving expense to your reimbursement sheet</div>
+            <div>• Step 4/4 Verifying</div>
           </div>
           <div className="bar-track" style={{ marginTop: 8, height: 9 }}>
             <div
@@ -1525,9 +1531,6 @@ export function NewExpenseView({
                 transition: 'width 0.35s ease',
               }}
             />
-          </div>
-          <div style={{ fontSize: 11.5, color: 'var(--muted)', marginTop: 6 }}>
-            Do not close this tab — files upload in parallel directly to your Drive folder, then sync cleanly to Google Sheets.
           </div>
         </div>
       ) : null}

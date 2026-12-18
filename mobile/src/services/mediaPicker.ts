@@ -146,8 +146,9 @@ export async function pickReceiptDocumentFile(
     }
 
     const sizeBytes = Number(picked.size || 0);
-    if (sizeBytes > maxFileMb * 1024 * 1024) {
-      throw new Error(`File exceeds ${maxFileMb} MB organization upload limit.`);
+    const effectiveMaxMb = mimeType === 'application/pdf' ? Math.max(15, maxFileMb) : Math.max(10, maxFileMb);
+    if (sizeBytes > effectiveMaxMb * 1024 * 1024) {
+      throw new Error('File is too large. Maximum allowed size is 10 MB for images and 15 MB for PDFs.');
     }
 
     const fallbackName = picked.name || (mimeType === 'application/pdf' ? 'receipt.pdf' : 'receipt.jpg');

@@ -115,6 +115,7 @@ export const extendedWebApi = {
     base64Content: string;
     kind: 'BILL' | 'GPAY' | 'COMMENT';
     recordId?: string;
+    billNumber?: number;
   }) {
     return apiJson<{ document: { documentId: string; driveFileId: string; driveUrl: string } }>(
       '/api/documents/upload',

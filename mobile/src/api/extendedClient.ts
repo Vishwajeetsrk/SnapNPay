@@ -64,6 +64,7 @@ export const mobileExtendedApi = {
     base64Content: string;
     kind: 'BILL' | 'GPAY' | 'COMMENT';
     recordId?: string;
+    billNumber?: number;
   }) {
     return mobileExtendedRequest<{ document: MobileDocument }>('/api/documents/upload', 'POST', payload);
   },

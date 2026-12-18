@@ -105,9 +105,6 @@ export class RecordService {
     }
 
     const gpayUrl = String(rawInput.gpayUrl || '').trim();
-    if (branding.gpayPolicy === 'ALWAYS_REQUIRED' && !gpayUrl) {
-      throw new ValidationError('Payment proof screenshot is required by organization policy.');
-    }
 
     const now = new Date().toISOString();
     const reimbursementId = newReimbursementId();

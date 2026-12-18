@@ -235,8 +235,12 @@ function uploadSubmissionFile_(user, reimbursementId, fileInput, kind, runtime) 
     blob = decodeDataUrl_(fileInput.dataUrl, fileInput.name, fileInput.mimeType);
   }
 
+  const billNum = Number(fileInput && fileInput.billNumber);
   const prefix = kind === 'GPAY' ? 'GPay' : kind === 'COMMENT' ? 'Comment' : 'Bill';
-  const filename = reimbursementId + '_' + prefix + '_' + sanitizeFileName_(fileInput.name);
+  const filename =
+    prefix === 'Bill' && Number.isInteger(billNum) && billNum >= 1
+      ? reimbursementId + '-B' + billNum + '_' + sanitizeFileName_(fileInput.name)
+      : reimbursementId + '_' + prefix + '_' + sanitizeFileName_(fileInput.name);
   blob.setName(filename);
 
   const created = folder.createFile(blob);

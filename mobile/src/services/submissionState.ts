@@ -66,6 +66,11 @@ export interface SubmissionOutcomeOnline {
   reimbursementId: string;
   serverStatus: string;
   targetRow?: number | null;
+  sheetName?: string;
+  billsCount?: number;
+  amount?: number;
+  durationSec?: number;
+  submittedAt?: string;
   emailNotificationStatus?: EmailNotificationStatus;
   emailMessage: string;
 }
@@ -87,6 +92,7 @@ export interface SubmissionOutcomeFailure {
   impact: string;
   whatYouCanDo: string;
   errorCode: string;
+  billsAlreadyUploaded?: boolean;
 }
 
 export type SubmissionOutcomeState =
@@ -105,16 +111,23 @@ export function buildOfflineOutcome(clientRequestId: string): SubmissionOutcomeO
   };
 }
 
-export function buildFailureOutcome(clientRequestId: string, detail?: string): SubmissionOutcomeFailure {
+export function buildFailureOutcome(
+  clientRequestId: string,
+  detail?: string,
+  billsAlreadyUploaded = false
+): SubmissionOutcomeFailure {
   return {
     kind: 'SUBMISSION_FAILED',
     clientRequestId,
-    title: 'Saved on this device',
-    whatHappened: 'SnapNPay could not finish submitting your expense.',
+    title: billsAlreadyUploaded ? 'Sheet update pending — bills saved' : 'Saved on this device',
+    whatHappened: billsAlreadyUploaded
+      ? 'Your bills were uploaded, but the expense could not yet be added to the reimbursement sheet.'
+      : 'SnapNPay could not finish submitting your expense.',
     detail: detail ? String(detail) : 'Workspace sync did not complete.',
     impact: 'Your expense is still safe on this device.',
     whatYouCanDo: 'Retry now or continue. We will not create a duplicate submission.',
     errorCode: 'SNP-SUBMIT-001',
+    billsAlreadyUploaded,
   };
 }
 
@@ -122,6 +135,11 @@ export function buildOnlineSuccessOutcome(params: {
   reimbursementId: string;
   serverStatus: string;
   targetRow?: number | null;
+  sheetName?: string;
+  billsCount?: number;
+  amount?: number;
+  durationSec?: number;
+  submittedAt?: string;
   emailNotificationStatus?: EmailNotificationStatus;
 }): SubmissionOutcomeOnline {
   return {
@@ -129,6 +147,11 @@ export function buildOnlineSuccessOutcome(params: {
     reimbursementId: params.reimbursementId,
     serverStatus: params.serverStatus || 'PROCESSING',
     targetRow: params.targetRow ?? null,
+    sheetName: params.sheetName,
+    billsCount: params.billsCount,
+    amount: params.amount,
+    durationSec: params.durationSec,
+    submittedAt: params.submittedAt,
     emailNotificationStatus: params.emailNotificationStatus,
     emailMessage: formatEmailDeliveryMessage(params.emailNotificationStatus),
   };

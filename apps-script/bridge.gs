@@ -832,6 +832,7 @@ function doPost(e) {
         runtime.app.allowedMimeTypes,
         f.kind || 'Bill'
       );
+      valid.billNumber = f.billNumber;
       const uploaded = uploadSubmissionFile_(actor, String(f.recordId || 'TEMP'), valid, f.kind || 'Bill', runtime);
       return bridgeJsonResponse_({
         ok: true,
