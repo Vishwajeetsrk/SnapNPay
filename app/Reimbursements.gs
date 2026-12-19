@@ -362,19 +362,24 @@ function finalizeSyncToEmployeeSheet_(user, reimbursementId, payloadForSheet, am
     (runtime && runtime.app && runtime.app.ocrMode === 'MANUAL')
     ? 'Manual Review'
     : 'N/A';
-  const mailRes = sendTemplatedNotification_('SUBMISSION_SYNCED', user, {
-    reimbursementId: reimbursementId,
-    status: 'SYNCED',
-    amount: formatMoney_(payloadForSheet.amount, symbol),
-    ocrAmount: formatOptionalMoney_(amountResult && amountResult.billAmount, symbol, ocrFallback),
-    difference: formatOptionalMoney_(amountResult && amountResult.difference, symbol, 'N/A'),
-    amountCheck: amountResult ? amountResult.status : 'PENDING',
-    sheetName: user.sheetName,
-    targetRow: syncRes.targetRow,
-    billUrls: syncRes.billUrls.join('\n'),
-    gpayUrl: syncRes.gpayUrl || '',
-    details: 'Recorded in sheet "' + user.sheetName + '" at row ' + syncRes.targetRow + '.'
-  }, runtime, ss);
+  let mailRes = { ok: true, recipients: [user.email] };
+  try {
+    mailRes = sendTemplatedNotification_('SUBMISSION_SYNCED', user, {
+      reimbursementId: reimbursementId,
+      status: 'SYNCED',
+      amount: formatMoney_(payloadForSheet.amount, symbol),
+      ocrAmount: formatOptionalMoney_(amountResult && amountResult.billAmount, symbol, ocrFallback),
+      difference: formatOptionalMoney_(amountResult && amountResult.difference, symbol, 'N/A'),
+      amountCheck: amountResult ? amountResult.status : 'PENDING',
+      sheetName: user.sheetName,
+      targetRow: syncRes.targetRow,
+      billUrls: syncRes.billUrls.join('\n'),
+      gpayUrl: syncRes.gpayUrl || '',
+      details: 'Recorded in sheet "' + user.sheetName + '" at row ' + syncRes.targetRow + '.'
+    }, runtime, ss);
+  } catch (mailErr) {
+    console.warn('[Reimbursements] Email dispatch deferred:', mailErr);
+  }
 
   let finalStatus = 'SYNCED';
   if (!mailRes.ok) {

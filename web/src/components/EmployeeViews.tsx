@@ -1161,6 +1161,43 @@ export function NewExpenseView({
       });
     } catch (submitErr) {
       const rawDetail = submitErr instanceof Error ? submitErr.message : 'Workspace sync could not finish.';
+      if (/signal is aborted|aborted without reason|timeout|longer than expected|504/i.test(rawDetail)) {
+        try {
+          const check = await webApi.listRecords({ query: reqId, page: 1, pageSize: 5, refresh: true });
+          const matched = (check.items || []).find(
+            (r) =>
+              r.clientRequestId === reqId &&
+              ['SYNCED', 'SYNCED_NOTIFICATION_FAILED', 'NEEDS_JUSTIFICATION'].includes(String(r.status || '').toUpperCase())
+          );
+          if (matched) {
+            removeWebQueueItem(reqId);
+            window.localStorage.removeItem(WEB_DRAFT_KEY);
+            setSubmitPhase('READY');
+            setOutcome({
+              kind: 'ONLINE_SUCCESS',
+              reimbursementId: matched.reimbursementId,
+              status: matched.status || 'SYNCED',
+              targetRow: matched.targetRow,
+              sheetName: user.sheetName || user.name,
+              billsCount: bills.length,
+              amount: Number(enteredAmount || 0),
+              durationSec: Math.max(0.1, ((typeof performance !== 'undefined' ? performance.now() : Date.now()) - submitStartMs) / 1000),
+              submittedAt: new Date().toLocaleString('en-IN', {
+                day: '2-digit',
+                month: 'short',
+                year: 'numeric',
+                hour: '2-digit',
+                minute: '2-digit',
+                hour12: true,
+              }),
+              emailMessage: formatWebEmailStatus(matched.emailNotificationStatus),
+            });
+            return;
+          }
+        } catch {
+          // Proceed to failure outcome card cleanly
+        }
+      }
       const detail = /signal is aborted|aborted without reason/i.test(rawDetail)
         ? 'Request timed out waiting for Google Workspace sync. Your draft is saved — tap Retry Now.'
         : rawDetail;

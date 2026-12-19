@@ -941,6 +941,48 @@ export function NewExpenseScreen() {
       const msg = err instanceof Error ? err.message : String(err);
       const reqId = activeClientRequestIdRef.current || `MOB-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
       activeClientRequestIdRef.current = reqId;
+      // Idempotent auto-recovery: if the request timed out right as Apps Script finished writing the Sheet row,
+      // verify against /api/records before reporting a failure.
+      if (/longer than usual|timeout|aborted|SNP-NET-002|SNP-BRIDGE-TIMEOUT|504/i.test(msg)) {
+        try {
+          const check = await mobileApi.listRecords({ query: reqId, page: 1, pageSize: 5, refresh: true });
+          const matched = (check.items || []).find(
+            (r) =>
+              r.clientRequestId === reqId &&
+              ['SYNCED', 'SYNCED_NOTIFICATION_FAILED', 'NEEDS_JUSTIFICATION'].includes(String(r.status || '').toUpperCase())
+          );
+          if (matched) {
+            await removeQueuedSubmission(reqId);
+            await clearFormDraft();
+            qc.invalidateQueries({ queryKey: ['dashboard'] });
+            qc.invalidateQueries({ queryKey: ['records'] });
+            setSubmitPhase('SUCCESS');
+            setOutcome(
+              buildOnlineSuccessOutcome({
+                reimbursementId: matched.reimbursementId,
+                serverStatus: matched.status || 'SYNCED',
+                targetRow: matched.targetRow,
+                sheetName: boot.data?.user.sheetName || boot.data?.user.name,
+                billsCount: billFiles.length,
+                amount: Number(enteredAmount || 0),
+                durationSec: Math.max(0.1, (Date.now() - submitStartMs) / 1000),
+                submittedAt: new Date().toLocaleString('en-IN', {
+                  day: '2-digit',
+                  month: 'short',
+                  year: 'numeric',
+                  hour: '2-digit',
+                  minute: '2-digit',
+                  hour12: true,
+                }),
+                emailNotificationStatus: matched.emailNotificationStatus,
+              })
+            );
+            return;
+          }
+        } catch {
+          // Proceed to failure outcome card cleanly
+        }
+      }
       const billsAlreadyUploaded = billFiles.length > 0 && (billsUploadedOk || billFiles.every((f) => Boolean(f.driveFileId && f.driveUrl)));
       await updateQueuedSubmissionState(reqId, {
         syncStatus: 'FAILED',

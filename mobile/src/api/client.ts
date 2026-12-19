@@ -197,7 +197,7 @@ export const mobileApi = {
         method: 'POST',
         body: JSON.stringify(payload),
       },
-      50000
+      65000
     ),
   updateRecord: (id: string, patch: Record<string, unknown>) =>
     apiRequest<{ record: MobileExpenseRecord }>(`/api/records/${encodeURIComponent(id)}`, {
