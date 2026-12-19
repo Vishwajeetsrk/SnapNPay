@@ -44,11 +44,13 @@ export function App() {
 
   useEffect(() => {
     const root = document.documentElement;
-    root.style.setProperty('--green', '#142847');
-    root.style.setProperty('--primary', '#fdbf08');
-    root.style.setProperty('--secondary', '#1c3150');
-    root.style.setProperty('--dark-green', '#1c3150');
-    root.style.setProperty('--deep-green', '#142847');
+    const pColor = branding?.primaryColor || '#347A3D';
+    const sColor = branding?.secondaryColor || '#245F30';
+    root.style.setProperty('--green', pColor);
+    root.style.setProperty('--primary', pColor);
+    root.style.setProperty('--secondary', sColor);
+    root.style.setProperty('--dark-green', sColor);
+    root.style.setProperty('--deep-green', pColor);
     root.style.setProperty('--border', '#cdd8e9');
   }, [branding]);
 
