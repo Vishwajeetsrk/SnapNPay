@@ -71,17 +71,17 @@ const DEFAULTS = {
 };
 
 const DEFAULT_THEME = {
-  primary: '#347A3D',
-  secondary: '#245F30',
-  success: '#2E7D32',
-  warning: '#B7791F',
-  error: '#C62828',
+  primary: '#142847',
+  secondary: '#1C3150',
+  success: '#16A34A',
+  warning: '#D97706',
+  error: '#DC2626',
   info: '#2563EB',
-  background: '#F7F9F7',
+  background: '#FFFCF8',
   surface: '#FFFFFF',
-  text: '#183022',
-  muted: '#66736A',
-  border: '#D8E4DA'
+  text: '#142847',
+  muted: '#575757',
+  border: '#CDD8E9'
 };
 
 function normalizeAppName(value) {
@@ -231,10 +231,10 @@ const ORG_DEFAULTS = {
   country: 'IN',
   currency: 'INR',
   currency_symbol: '₹',
-  brand_primary_color: DEFAULT_THEME.primary,
-  brand_primary_dark: DEFAULT_THEME.secondary,
-  brand_primary_deep: '#174422',
-  brand_accent_color: '#FF8A45',
+  brand_primary_color: '#142847',
+  brand_primary_dark: '#1C3150',
+  brand_primary_deep: '#142847',
+  brand_accent_color: '#FDBF08',
   brand_surface_color: '#FFFCF8'
 };
 
@@ -250,9 +250,9 @@ const INTEGRATIONS_DEFAULTS = {
   notify_on_failure: 'TRUE',
   ocr_provider_name: 'MANUAL',
   ocr_timeout_ms: '15000',
-  email_header_color: '#174422',
-  email_button_color: '#347A3D',
-  email_accent_color: '#FF8A45',
+  email_header_color: '#142847',
+  email_button_color: '#142847',
+  email_accent_color: '#FDBF08',
   email_surface_color: '#FFFCF8',
   email_layout_style: 'MODERN_CARD',
   email_show_logo: 'TRUE',
@@ -389,10 +389,10 @@ function getRuntimeSettings_(spreadsheet, forceRefresh) {
     },
     organization: Object.assign({}, orgCfg, {
       timezone: effectiveTimezone,
-      brand_primary_color: sanitizeColor(orgCfg.brand_primary_color, DEFAULT_THEME.primary),
-      brand_primary_dark: sanitizeColor(orgCfg.brand_primary_dark, DEFAULT_THEME.secondary),
-      brand_primary_deep: sanitizeColor(orgCfg.brand_primary_deep, '#174422'),
-      brand_accent_color: sanitizeColor(orgCfg.brand_accent_color, '#FF8A45'),
+      brand_primary_color: sanitizeColor(orgCfg.brand_primary_color, '#142847'),
+      brand_primary_dark: sanitizeColor(orgCfg.brand_primary_dark, '#1C3150'),
+      brand_primary_deep: sanitizeColor(orgCfg.brand_primary_deep, '#142847'),
+      brand_accent_color: sanitizeColor(orgCfg.brand_accent_color, '#FDBF08'),
       brand_surface_color: sanitizeColor(orgCfg.brand_surface_color, '#FFFCF8')
     }),
     integrations: intCfg,
@@ -422,8 +422,22 @@ function getPublicBootstrapConfig_(runtime) {
     if (val === undefined || val === null || String(val).trim() === '') return fallback;
     return toBool_(val);
   };
+  const cleanBrandColor = function(c, defaultVal) {
+    const s = sanitizeColor(c, defaultVal);
+    if (/^#?(347A3D|245F30|174422|2E7D32)/i.test(s)) return defaultVal;
+    return s;
+  };
   return {
     appName: safeAppName,
+    organizationName: String(rt.organization.organization_name || 'Guardians of Dreams').trim(),
+    shortName: String(rt.organization.organization_short_name || 'GoD').trim(),
+    tagline: String(rt.organization.organization_tagline || 'Internal Expense & Reimbursement Portal').trim(),
+    supportEmail: String(rt.organization.support_email || '').trim(),
+    websiteUrl: String(rt.organization.website_url || 'https://godreams.org/').trim(),
+    logoUrl: String(rt.organization.organization_logo || '').trim(),
+    primaryColor: cleanBrandColor(rt.organization.brand_primary_color, '#142847'),
+    secondaryColor: cleanBrandColor(rt.organization.brand_primary_dark, '#1C3150'),
+    currencySymbol: String(rt.organization.currency_symbol || '₹').trim(),
     environment: rt.environment.environment,
     appVersion: rt.environment.appVersion,
     configVersion: rt.environment.configVersion,
@@ -435,8 +449,8 @@ function getPublicBootstrapConfig_(runtime) {
     workspaceSpreadsheetName: String(prop.workspaceSpreadsheetName || '').trim() || (ssId ? 'Primary Google Spreadsheet' : ''),
     workspaceDriveFolderName: String(prop.workspaceDriveFolderName || '').trim() || (rootId ? 'Primary Google Drive' : ''),
     theme: {
-      primary: sanitizeColor(rt.organization.brand_primary_color, DEFAULT_THEME.primary),
-      secondary: sanitizeColor(rt.organization.brand_primary_dark, DEFAULT_THEME.secondary),
+      primary: cleanBrandColor(rt.organization.brand_primary_color, '#142847'),
+      secondary: cleanBrandColor(rt.organization.brand_primary_dark, '#1C3150'),
       success: DEFAULT_THEME.success,
       warning: DEFAULT_THEME.warning,
       error: DEFAULT_THEME.error,
@@ -461,8 +475,8 @@ function getPublicBootstrapConfig_(runtime) {
     requireProjectAdmin: rt.app.requireProjectAdmin,
     emailDesign: {
       layoutStyle: String(integ.email_layout_style || 'MODERN_CARD').toUpperCase(),
-      headerColor: sanitizeColor(integ.email_header_color, '#174422'),
-      buttonColor: sanitizeColor(integ.email_button_color, '#347A3D'),
+      headerColor: cleanBrandColor(integ.email_header_color, '#142847'),
+      buttonColor: cleanBrandColor(integ.email_button_color, '#142847'),
       accentColor: sanitizeColor(integ.email_accent_color, '#FF8A45'),
       canvasColor: sanitizeColor(integ.email_surface_color, '#FFFCF8'),
       footerNote: String(integ.email_footer_text || INTEGRATIONS_DEFAULTS.email_footer_text),
