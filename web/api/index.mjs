@@ -995,10 +995,10 @@ function filterTransportDropdowns(options, includeInactive = false) {
     return ALLOWED_TRANSPORT_MODES.has(String(opt.value || "").trim().toLowerCase());
   });
 }
-var USER_CACHE_TTL_MS = 6e4;
+var USER_CACHE_TTL_MS = 9e4;
 var DROPDOWN_CACHE_TTL_MS = 3e5;
-var BRANDING_CACHE_TTL_MS = 12e4;
-var RECORDS_CACHE_TTL_MS = 5e3;
+var BRANDING_CACHE_TTL_MS = 18e4;
+var RECORDS_CACHE_TTL_MS = 3e4;
 var DRIVE_PREVIEW_CACHE_TTL_MS = 6e4;
 var AUDITS_CACHE_TTL_MS = 15e3;
 var HEALTH_CACHE_TTL_MS = 3e4;

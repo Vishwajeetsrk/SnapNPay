@@ -26,10 +26,10 @@ function filterTransportDropdowns(options: DropdownOption[], includeInactive = f
   });
 }
 
-const USER_CACHE_TTL_MS = 60_000;
+const USER_CACHE_TTL_MS = 90_000;
 const DROPDOWN_CACHE_TTL_MS = 300_000;
-const BRANDING_CACHE_TTL_MS = 120_000;
-const RECORDS_CACHE_TTL_MS = 5_000;
+const BRANDING_CACHE_TTL_MS = 180_000;
+const RECORDS_CACHE_TTL_MS = 30_000;
 const DRIVE_PREVIEW_CACHE_TTL_MS = 60_000;
 const AUDITS_CACHE_TTL_MS = 15_000;
 const HEALTH_CACHE_TTL_MS = 30_000;

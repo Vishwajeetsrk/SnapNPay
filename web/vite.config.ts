@@ -13,5 +13,15 @@ export default defineConfig({
   build: {
     outDir: 'dist',
     sourcemap: false,
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          'vendor-react': ['react', 'react-dom'],
+          'vendor-firebase': ['firebase/app', 'firebase/auth'],
+          'vendor-icons': ['lucide-react', 'react-icons'],
+          'vendor-ai': ['@assistant-ui/react', '@assistant-ui/react-markdown', 'remark-gfm'],
+        },
+      },
+    },
   },
 });
