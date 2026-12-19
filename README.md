@@ -272,16 +272,38 @@ This UI/UX layer uses existing backend and Apps Script endpoints with **zero bac
 ```powershell
 $env:ANDROID_HOME="$env:LOCALAPPDATA\Android\Sdk"
 .\mobile\android\gradlew.bat -p mobile\android assembleRelease
-# Output: mobile/android/app/build/outputs/apk/release/app-release.apk (v2.1.7 / versionCode 19)
+# Output: mobile/android/app/build/outputs/apk/release/app-release.apk (v2.9.0 / versionCode 29)
 ```
 
-### Build iOS Release Archive / Cloud Simulator Build (macOS or GitHub Actions)
-```bash
-npm --prefix mobile run bundle:ios
-cd mobile/ios && xcodegen generate && pod install
-xcodebuild -workspace SnapNPay.xcworkspace -scheme SnapNPay -configuration Release -archivePath build/SnapNPay.xcarchive archive
-```
-> Automated cloud builds run on macOS via [`.github/workflows/ci-and-ios.yml`](./.github/workflows/ci-and-ios.yml) (no local Mac required for Windows development).
+### iOS App Installation & Usage Guide (Fast, Scalable, Integrated)
+
+The SnapNPay mobile codebase under [`mobile/`](./mobile) is built as a **cross-platform unified Bare React Native 0.76 application** for both **Android & iOS**.
+
+#### Option A: Running on Local iOS Simulator (macOS)
+1. **Prerequisites:** macOS with Xcode 15+, Node.js 22+, and CocoaPods installed (`sudo gem install cocoapods`).
+2. **Install iOS Native Dependencies:**
+   ```bash
+   cd mobile
+   pod install --project-directory=ios
+   ```
+3. **Launch on iOS Simulator:**
+   ```bash
+   npm run ios
+   # Or target a specific iOS device simulator:
+   npx react-native run-ios --simulator="iPhone 16 Pro"
+   ```
+
+#### Option B: Installing on Physical iPhone (Xcode / TestFlight / Ad-Hoc)
+1. **Open Xcode Workspace:**
+   Open `mobile/ios/SnapNPay.xcworkspace` in Xcode (never open `.xcodeproj`).
+2. **Configure Team Signing:**
+   Select **SnapNPay** target → **Signing & Capabilities** → select your Apple Developer Account / Team.
+3. **Install & Run on iPhone:**
+   Connect your iPhone via USB, trust the computer, select your iPhone in Xcode's top target dropdown, and press **Run (⌘R)**.
+4. **TestFlight / App Store Distribution:**
+   In Xcode, select **Product → Archive**, click **Distribute App → TestFlight / App Store Connect** to publish the app to your organization's iPhone users.
+
+> Automated cloud iOS builds also run on macOS via [`.github/workflows/ci-and-ios.yml`](./.github/workflows/ci-and-ios.yml) (no local Mac required for Windows development).
 
 ### Deploy Standalone Web App + API (`web/`) + Apps Script
 - **Google Apps Script Bridge:** `npx clasp push --force` then update the pinned deployment ID via `npx clasp deploy -i AKfycby4Y1V2uNsHpbZj0_6Rv5Bfi0UfqefAbeG1TYpKlFCdWirxvluQl6Y2iDP8u5VNXWPMUg -d "v79 Auto-Dedup + Deep Bill Scan + Real-Time Sync v2.1.7"`
