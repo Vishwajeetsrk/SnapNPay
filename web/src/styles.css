@@ -104,14 +104,14 @@
   --color-warning: #f59e0b;
   --color-error: #f50;
 
-  /* Guardians of Dreams Vibrant Blue (#212EE4) & Gold (#F9B602) Palette */
-  --green: #212EE4;
+  /* Guardians of Dreams Deep Navy Blue (#142847) Palette */
+  --green: #142847;
   --dark-green: #1C3150;
-  --deep-green: #212EE4;
-  --primary: #212EE4;
-  --secondary: #F9B602;
+  --deep-green: #142847;
+  --primary: #142847;
+  --secondary: #1C3150;
   --border: #cdd8e9;
-  --orange: #F9B602;
+  --orange: #FDBF08;
   --warm: #fffcf8;
   --surface: #ffffff;
   --text: #142847;

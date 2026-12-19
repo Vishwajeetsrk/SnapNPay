@@ -44,7 +44,7 @@ export const DEFAULT_MOBILE_THEME: AppTheme = {
   success: '#16A34A',
 };
 
-function sanitizeNonGreenBrandColor(color?: string, fallback = '#212EE4'): string {
+function sanitizeBrandColor(color?: string, fallback = '#142847'): string {
   const clean = String(color || '').trim();
   if (!clean || /^#?(347A3D|245F30|174422|2E7D32|166534|2E6A37|1E4624)/i.test(clean)) {
     return fallback;
@@ -53,10 +53,10 @@ function sanitizeNonGreenBrandColor(color?: string, fallback = '#212EE4'): strin
 }
 
 export function applyMobileBranding(primaryColor?: string, secondaryColor?: string) {
-  const cleanP = sanitizeNonGreenBrandColor(primaryColor, '#212EE4');
-  const cleanS = sanitizeNonGreenBrandColor(secondaryColor, '#F9B602');
+  const cleanP = sanitizeBrandColor(primaryColor, '#142847');
+  const cleanS = sanitizeBrandColor(secondaryColor, '#1C3150');
   DEFAULT_MOBILE_THEME.primary = cleanP;
-  DEFAULT_MOBILE_THEME.darkGreen = cleanP;
+  DEFAULT_MOBILE_THEME.darkGreen = cleanS;
   DEFAULT_MOBILE_THEME.deepGreen = cleanP;
   if (secondaryColor && /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(secondaryColor.trim())) {
     DEFAULT_MOBILE_THEME.secondary = cleanS;
