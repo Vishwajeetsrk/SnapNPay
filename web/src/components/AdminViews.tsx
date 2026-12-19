@@ -213,6 +213,8 @@ export function AdminConsole({
   const [allowFutureDates, setAllowFutureDates] = useState(Boolean(branding.allowFutureDates));
   const [requireCciForTravel, setRequireCciForTravel] = useState(Boolean(branding.requireCciForTravel));
   const [requireProjectAdmin, setRequireProjectAdmin] = useState(Boolean(branding.requireProjectAdmin));
+  const [workspaceSpreadsheetId, setWorkspaceSpreadsheetId] = useState(branding.workspaceSpreadsheetId || branding.spreadsheetUrl || '');
+  const [workspaceDriveFolderId, setWorkspaceDriveFolderId] = useState(branding.workspaceDriveFolderId || branding.rootDriveFolderUrl || '');
 
   // Email Design, Logo & Notification state
   const ed = branding.emailDesign;
@@ -264,6 +266,8 @@ export function AdminConsole({
     setAllowFutureDates(Boolean(branding.allowFutureDates));
     setRequireCciForTravel(Boolean(branding.requireCciForTravel));
     setRequireProjectAdmin(Boolean(branding.requireProjectAdmin));
+    setWorkspaceSpreadsheetId(branding.workspaceSpreadsheetId || branding.spreadsheetUrl || '');
+    setWorkspaceDriveFolderId(branding.workspaceDriveFolderId || branding.rootDriveFolderUrl || '');
     if (branding.emailDesign) {
       const d = branding.emailDesign;
       setEmailLayout(d.layoutStyle || 'MODERN_CARD');
@@ -433,6 +437,8 @@ export function AdminConsole({
         allowFutureDates,
         requireCciForTravel,
         requireProjectAdmin,
+        ...(workspaceSpreadsheetId.trim() ? { workspaceSpreadsheetId: workspaceSpreadsheetId.trim() } : {}),
+        ...(workspaceDriveFolderId.trim() ? { workspaceDriveFolderId: workspaceDriveFolderId.trim() } : {}),
         emailDesign: {
           layoutStyle: emailLayout,
           headerColor: overrideFields?.headerColor || emailHeaderColor,
@@ -930,8 +936,15 @@ export function AdminConsole({
               <div className="field"><label>Website URL</label><input className="input" value={websiteUrl} onChange={(e) => setWebsiteUrl(e.target.value)} /></div>
               <div className="field">
                 <label>Organization Logo URL (HTTPS or Upload &lt;44 KB)</label>
-                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                  <input className="input" style={{ flex: '1 1 200px', minWidth: 0 }} value={logoUrl} onChange={(e) => setLogoUrl(e.target.value)} placeholder="https://… (blank uses Guardians Umbrella SVG)" />
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                  {logoUrl ? (
+                    <img
+                      src={logoUrl}
+                      alt="Logo preview"
+                      style={{ width: 38, height: 38, borderRadius: 8, objectFit: 'contain', border: '1px solid var(--border)', background: '#fff', padding: 2 }}
+                    />
+                  ) : null}
+                  <input className="input" style={{ flex: '1 1 180px', minWidth: 0 }} value={logoUrl} onChange={(e) => setLogoUrl(e.target.value)} placeholder="https://… (blank uses Guardians Umbrella SVG)" />
                   <label className="btn btn-secondary" style={{ whiteSpace: 'nowrap' }}>
                     <Upload size={15} /> Upload
                     <input
@@ -951,6 +964,8 @@ export function AdminConsole({
                   </label>
                 </div>
               </div>
+              <div className="field"><label>Main Google Sheet ID (or URL)</label><input className="input" value={workspaceSpreadsheetId} onChange={(e) => setWorkspaceSpreadsheetId(e.target.value)} placeholder="Paste Google Sheet ID or URL" /></div>
+              <div className="field"><label>Root Drive Folder ID (or URL)</label><input className="input" value={workspaceDriveFolderId} onChange={(e) => setWorkspaceDriveFolderId(e.target.value)} placeholder="1omPiyNcZZcgRXAAgxbY7kP_gO-AeRzoT" /></div>
             </div>
 
             <div>

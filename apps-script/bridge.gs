@@ -648,14 +648,14 @@ function doPost(e) {
           if (Object.keys(cfgUpdates).length) upsertKeyValueSheet_(cfgSheet, cfgUpdates, function() { return { UpdatedAt: nowIso_(), UpdatedBy: actor.email }; });
         }
         if (typeof setConfigProperty_ === 'function') {
-          if (patch.workspaceSpreadsheetId !== undefined) {
-            setConfigProperty_(CONFIG_KEYS.SPREADSHEET_ID, String(patch.workspaceSpreadsheetId || '').trim());
+          if (patch.workspaceSpreadsheetId !== undefined && String(patch.workspaceSpreadsheetId || '').trim()) {
+            setConfigProperty_(CONFIG_KEYS.SPREADSHEET_ID, extractDriveId_(patch.workspaceSpreadsheetId || '', false));
           }
           if (patch.workspaceSpreadsheetName !== undefined) {
             setConfigProperty_(CONFIG_KEYS.WORKSPACE_SPREADSHEET_NAME, String(patch.workspaceSpreadsheetName || '').trim());
           }
-          if (patch.workspaceDriveFolderId !== undefined) {
-            setConfigProperty_(CONFIG_KEYS.ROOT_DRIVE_FOLDER_ID, String(patch.workspaceDriveFolderId || '').trim());
+          if (patch.workspaceDriveFolderId !== undefined && String(patch.workspaceDriveFolderId || '').trim()) {
+            setConfigProperty_(CONFIG_KEYS.ROOT_DRIVE_FOLDER_ID, extractDriveId_(patch.workspaceDriveFolderId || '', false));
           }
           if (patch.workspaceDriveFolderName !== undefined) {
             setConfigProperty_(CONFIG_KEYS.WORKSPACE_DRIVE_FOLDER_NAME, String(patch.workspaceDriveFolderName || '').trim());
