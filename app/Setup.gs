@@ -146,20 +146,39 @@ function importDropdownsSheetIntoLists_(ss) {
 }
 
 function linkEmployeeTabDriveHeaders_(ss) {
+  const spreadsheet = ss || getMainSpreadsheet_();
   if (typeof SpreadsheetApp === 'undefined' || typeof SpreadsheetApp.newRichTextValue !== 'function') return 0;
-  if (typeof getAllUsers_ !== 'function' || typeof findSheetByNameCompat_ !== 'function') return 0;
+  if (typeof findSheetByNameCompat_ !== 'function') return 0;
 
-  const users = getAllUsers_(ss, true);
+  const targetsByKey = {};
+  if (typeof CANONICAL_BILLS_FOLDERS_ !== 'undefined') {
+    Object.keys(CANONICAL_BILLS_FOLDERS_).forEach(function(k) {
+      targetsByKey[k] = {
+        sheetName: k,
+        billsId: CANONICAL_BILLS_FOLDERS_[k],
+        notesId: (typeof CANONICAL_NOTES_FOLDERS_ !== 'undefined' && CANONICAL_NOTES_FOLDERS_[k]) || ''
+      };
+    });
+  }
+  if (typeof getAllUsers_ === 'function') {
+    getAllUsers_(spreadsheet, true).forEach(function(u) {
+      if (!u || !u.sheetName) return;
+      const key = String(u.name || u.sheetName || '').trim().toLowerCase();
+      const prev = targetsByKey[key] || {};
+      targetsByKey[key] = {
+        sheetName: u.sheetName,
+        billsId: extractDriveId_(u.driveFolderId || prev.billsId || ''),
+        notesId: extractDriveId_(u.notesFolderId || prev.notesId || '')
+      };
+    });
+  }
+
   let linkedCount = 0;
-  users.forEach(function(u) {
-    if (!u || !u.sheetName) return;
-    const sh = findSheetByNameCompat_(ss, u.sheetName);
+  Object.keys(targetsByKey).forEach(function(key) {
+    const t = targetsByKey[key];
+    const sh = findSheetByNameCompat_(spreadsheet, t.sheetName);
     if (!sh || sh.getLastRow() < 1) return;
-
-    const key = String(u.name || u.sheetName || '').trim().toLowerCase();
-    const billsId = extractDriveId_(u.driveFolderId || (typeof CANONICAL_BILLS_FOLDERS_ !== 'undefined' && CANONICAL_BILLS_FOLDERS_[key]) || '');
-    const notesId = extractDriveId_(u.notesFolderId || (typeof CANONICAL_NOTES_FOLDERS_ !== 'undefined' && CANONICAL_NOTES_FOLDERS_[key]) || '');
-    if (!billsId && !notesId) return;
+    if (!t.billsId && !t.notesId) return;
 
     const scanRows = Math.min(4, sh.getLastRow());
     const lastCol = Math.max(1, sh.getLastColumn());
@@ -169,10 +188,10 @@ function linkEmployeeTabDriveHeaders_(ss) {
         const text = String(grid[r][c] || '').trim();
         const norm = normalizeHeader_(text);
         let url = '';
-        if (norm === 'bills' && billsId) {
-          url = 'https://drive.google.com/drive/folders/' + billsId + '?usp=sharing';
-        } else if (norm === 'comments' && notesId) {
-          url = 'https://drive.google.com/drive/folders/' + notesId + '?usp=sharing';
+        if (norm === 'bills' && t.billsId) {
+          url = 'https://drive.google.com/drive/folders/' + t.billsId + '?usp=sharing';
+        } else if (norm === 'comments' && t.notesId) {
+          url = 'https://drive.google.com/drive/folders/' + t.notesId + '?usp=sharing';
         }
         if (url) {
           const cell = sh.getRange(r + 1, c + 1);
