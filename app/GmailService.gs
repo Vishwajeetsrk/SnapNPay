@@ -176,11 +176,11 @@ function buildEmailVisualOutput_(templateKey, context, links, rt, opts) {
   const integ = (rt && rt.integrations) || {};
   const cfgOpts = opts || {};
 
-  const primary = sanitizeColor(integ.email_button_color || org.brand_primary_color, '#347A3D');
-  const darkGreen = sanitizeColor(org.brand_primary_dark, '#245F30');
-  const deepGreen = sanitizeColor(integ.email_header_color || org.brand_primary_deep, '#174422');
+  const primary = sanitizeColor(integ.email_button_color || org.brand_primary_color, '#142847');
+  const darkGreen = sanitizeColor(org.brand_primary_dark, '#1C3150');
+  const deepGreen = sanitizeColor(integ.email_header_color || org.brand_primary_deep, '#142847');
   const warmBg = sanitizeColor(integ.email_surface_color || org.brand_surface_color, '#FFFCF8');
-  const orange = sanitizeColor(integ.email_accent_color || org.brand_accent_color, '#FF8A45');
+  const orange = sanitizeColor(integ.email_accent_color || org.brand_accent_color, '#FDBF08');
   const layoutStyle = String(integ.email_layout_style || 'MODERN_CARD').trim().toUpperCase();
   const showLogo = integ.email_show_logo === undefined || integ.email_show_logo === '' ? true : toBool_(integ.email_show_logo);
   const showQuickLinks = integ.email_show_quick_links === undefined || integ.email_show_quick_links === '' ? true : toBool_(integ.email_show_quick_links);
@@ -469,11 +469,11 @@ function sendPasswordResetEmail_(toEmail, userName, resetUrl, runtime) {
   const websiteUrl = /^https?:\/\//i.test(String(org.website_url || '').trim())
     ? String(org.website_url).trim()
     : 'https://godreams.org/';
-  const primary = sanitizeColor(integ.email_button_color || org.brand_primary_color, '#347A3D');
-  const darkGreen = sanitizeColor(org.brand_primary_dark, '#245F30');
-  const deepGreen = sanitizeColor(integ.email_header_color || org.brand_primary_deep, '#174422');
+  const primary = sanitizeColor(integ.email_button_color || org.brand_primary_color, '#142847');
+  const darkGreen = sanitizeColor(org.brand_primary_dark, '#1C3150');
+  const deepGreen = sanitizeColor(integ.email_header_color || org.brand_primary_deep, '#142847');
   const warmBg = sanitizeColor(integ.email_surface_color || org.brand_surface_color, '#FFFCF8');
-  const orange = sanitizeColor(integ.email_accent_color || org.brand_accent_color, '#FF8A45');
+  const orange = sanitizeColor(integ.email_accent_color || org.brand_accent_color, '#FDBF08');
   const logoCandidate = String(integ.email_logo_url || org.organization_logo || getDefaultGuardiansLogoDataUrl_()).trim();
   const logoResolved = resolveEmailInlineLogo_(logoCandidate, true, true);
   const brandVisual = logoResolved.imgSrc
