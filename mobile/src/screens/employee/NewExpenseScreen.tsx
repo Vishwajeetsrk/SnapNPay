@@ -658,17 +658,7 @@ export function NewExpenseScreen() {
       else if (target === 'COMMENT') setCommentFile(picked);
       else setBillFiles((prev) => [...prev, picked]);
 
-      const online = await isDeviceOnlineNow();
-      if (!online) {
-        updateFileStage(target, picked.id, 'PREPARING', 100, 'Saved on device — will upload when online.');
-        return;
-      }
-
-      // Trigger background upload safely with error handling so progress never hangs
-      void uploadSingleFile(picked, target).catch((uploadErr) => {
-        const msg = uploadErr instanceof Error ? uploadErr.message : 'Upload will retry on Submit.';
-        updateFileStage(target, picked.id, 'FAILED', 0, msg);
-      });
+      updateFileStage(target, picked.id, 'PREPARING', 100, 'Ready to upload on Submit.');
     } catch (err) {
       Alert.alert('Attachment Error', err instanceof Error ? err.message : String(err));
     }
