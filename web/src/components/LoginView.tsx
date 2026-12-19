@@ -51,16 +51,12 @@ export function LoginView({ onSuccess }: { onSuccess: () => void }) {
     }
     setLoading(true);
     try {
-      const { firebaseIdToken, emailVerified } = await signInWebEmailPassword(email, password);
-      if (!emailVerified) {
-        setMode('VERIFY');
-        return;
-      }
+      const { firebaseIdToken } = await signInWebEmailPassword(email, password);
       const res = await webApi.login({ firebaseIdToken });
       setWebToken(res.token);
       onSuccess();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to sign in.');
+      setError(err instanceof Error ? err.message : 'Unable to sign in. Verify email and password.');
     } finally {
       setLoading(false);
     }
