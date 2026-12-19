@@ -7,13 +7,44 @@
  * - G24: Drive failures throw explicit errors recorded in Registry/Audit.
  */
 
-function resolveTargetDriveFolderId_(user, kind, runtime) {
-  const rt = runtime || getRuntimeSettings_();
+function resolveNotesDriveFolderId_(user, rt) {
   const gpayRootId = rt.integrations && rt.integrations.gpay_root_folder_id
     ? extractDriveId_(rt.integrations.gpay_root_folder_id)
     : '';
-  if (kind === 'GPAY' && gpayRootId) {
-    return gpayRootId;
+  const userLabel = String((user && (user.name || (user.email ? user.email.split('@')[0] : ''))) || '').trim();
+  try {
+    let notesParent = null;
+    if (gpayRootId) {
+      notesParent = getValidatedDriveFolder_(gpayRootId);
+    } else {
+      const rootId = extractDriveId_((rt.properties && rt.properties.rootDriveFolderId) || getConfig_().rootDriveFolderId || '', false);
+      if (rootId) {
+        const rootFolder = getValidatedDriveFolder_(rootId);
+        const notesRes = ensureChildFolderSafe_(rootFolder, 'Gpay-Proofs_Notes', false);
+        if (notesRes && notesRes.id) {
+          notesParent = getValidatedDriveFolder_(notesRes.id);
+        }
+      }
+    }
+    if (notesParent && userLabel) {
+      const userNotesRes = ensureChildFolderSafe_(notesParent, userLabel, false);
+      if (userNotesRes && userNotesRes.id) {
+        return userNotesRes.id;
+      }
+    }
+    if (notesParent) return notesParent.getId();
+  } catch (notesErr) {
+    // Fall back to user's primary Drive folder if Gpay-Proofs_Notes is unavailable
+  }
+  return '';
+}
+
+function resolveTargetDriveFolderId_(user, kind, runtime) {
+  const rt = runtime || getRuntimeSettings_();
+  const cleanKind = String(kind || 'BILL').trim().toUpperCase();
+  if (cleanKind === 'GPAY' || cleanKind === 'COMMENT') {
+    const notesFolderId = resolveNotesDriveFolderId_(user, rt);
+    if (notesFolderId) return notesFolderId;
   }
 
   let userFolderId = extractDriveId_(user && user.driveFolderId ? user.driveFolderId : '');
