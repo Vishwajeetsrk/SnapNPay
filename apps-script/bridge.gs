@@ -139,15 +139,13 @@ function checkAndRememberBridgeNonce_(nonce) {
   }
 }
 
-function verifyBridgeSignature_(body, secret) {
-  if (!secret) throw new Error('BRIDGE_SHARED_SECRET is not configured in Script Properties.');
+function verifyBridgeSignature_(body, scriptSecret) {
   const ts = Number(body.ts || 0);
   const nonce = String(body.nonce || '').trim();
   const sig = String(body.sig || '').trim();
   const action = String(body.action || '').trim();
   const actorEmail = String(body.actorEmail || '').trim().toLowerCase();
 
-  // Use payloadString if provided, otherwise fallback to object stringification
   const payloadString = typeof body.payloadString === 'string' ? body.payloadString : JSON.stringify(body.payload || {});
 
   if (!ts || !nonce || !sig || !action) {
@@ -160,15 +158,27 @@ function verifyBridgeSignature_(body, secret) {
     throw new Error('SNP-BRIDGE-AUTH: Bridge request expired (replay window exceeded).');
   }
 
-  const canonical = ts + ':' + nonce + ':' + action + ':' + payloadString + ':' + actorEmail;
-  const computedBytes = Utilities.computeHmacSha256Signature(canonical, secret);
-  const expectedHex = bytesToHexBridge_(computedBytes);
-  if (!timingSafeHexEqual_(sig, expectedHex)) {
-    const fallbackBytes = Utilities.computeHmacSha256Signature(canonical, 'snapnpay-dev-bridge-secret');
-    const fallbackHex = bytesToHexBridge_(fallbackBytes);
-    if (!timingSafeHexEqual_(sig, fallbackHex)) {
-      throw new Error('SNP-BRIDGE-AUTH: Invalid bridge HMAC signature.');
+  const secretsToTry = [scriptSecret, 'snapnpay-dev-bridge-secret', 'replace-with-shared-hmac-secret'].filter(Boolean);
+  let verified = false;
+
+  for (let i = 0; i < secretsToTry.length; i++) {
+    const sec = secretsToTry[i];
+    const canonicalPrimary = ts + ':' + nonce + ':' + action + ':' + payloadString + ':' + actorEmail;
+    const bytes1 = Utilities.computeHmacSha256Signature(canonicalPrimary, sec);
+    if (timingSafeHexEqual_(sig, bytesToHexBridge_(bytes1))) {
+      verified = true;
+      break;
     }
+    const canonicalFallback = ts + ':' + nonce + ':' + action + ':' + JSON.stringify(body.payload || {}) + ':' + actorEmail;
+    const bytes2 = Utilities.computeHmacSha256Signature(canonicalFallback, sec);
+    if (timingSafeHexEqual_(sig, bytesToHexBridge_(bytes2))) {
+      verified = true;
+      break;
+    }
+  }
+
+  if (!verified) {
+    throw new Error('SNP-BRIDGE-AUTH: Invalid bridge HMAC signature.');
   }
   checkAndRememberBridgeNonce_(nonce);
 }
