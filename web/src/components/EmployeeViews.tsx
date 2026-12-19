@@ -549,8 +549,8 @@ function getOptionsForFieldWeb(byFieldMap: Record<string, WebDropdownOption[]>, 
     return [
       mkOpt('t1', 'Type of expense', 'Accommodation'),
       mkOpt('t2', 'Type of expense', 'Food Allowance'),
-      mkOpt('t3', 'Type of expense', 'Intercity'),
-      mkOpt('t4', 'Type of expense', 'Intracity'),
+      mkOpt('t3', 'Type of expense', 'Intercity Travel'),
+      mkOpt('t4', 'Type of expense', 'Intracity Travel'),
       mkOpt('t5', 'Type of expense', 'Worshop / Trainings'),
     ];
   }

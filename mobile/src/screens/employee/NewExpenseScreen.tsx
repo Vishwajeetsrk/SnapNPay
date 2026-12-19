@@ -152,8 +152,8 @@ function getOptionsForFieldMobile(
     return [
       { value: 'Accommodation', displayLabel: 'Accommodation' },
       { value: 'Food Allowance', displayLabel: 'Food Allowance' },
-      { value: 'Intercity', displayLabel: 'Intercity' },
-      { value: 'Intracity', displayLabel: 'Intracity' },
+      { value: 'Intercity Travel', displayLabel: 'Intercity Travel' },
+      { value: 'Intracity Travel', displayLabel: 'Intracity Travel' },
       { value: 'Worshop / Trainings', displayLabel: 'Worshop / Trainings' },
     ];
   }
