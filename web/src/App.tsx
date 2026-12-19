@@ -44,8 +44,8 @@ export function App() {
 
   useEffect(() => {
     const root = document.documentElement;
-    const pColor = branding?.primaryColor || '#347A3D';
-    const sColor = branding?.secondaryColor || '#245F30';
+    const pColor = branding?.primaryColor || '#142847';
+    const sColor = branding?.secondaryColor || '#1C3150';
     root.style.setProperty('--green', pColor);
     root.style.setProperty('--primary', pColor);
     root.style.setProperty('--secondary', sColor);

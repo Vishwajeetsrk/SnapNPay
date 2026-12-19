@@ -1109,25 +1109,25 @@ export function AdminConsole({
                   type="button"
                   className="btn btn-primary"
                   onClick={() => {
+                    setEmailHeaderColor('#142847');
+                    setEmailButtonColor('#142847');
+                    setEmailAccent('#FDBF08');
+                    setEmailCanvas('#FFFCF8');
+                  }}
+                >
+                  Apply Deep Blue (#142847) &amp; Yellow (#FDBF08)
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={() => {
                     setEmailHeaderColor('#347A3D');
                     setEmailButtonColor('#347A3D');
                     setEmailAccent('#245F30');
                     setEmailCanvas('#FFFCF8');
                   }}
                 >
-                  Apply Guardians Green (#347A3D)
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-secondary"
-                  onClick={() => {
-                    setEmailHeaderColor('#151e2d');
-                    setEmailButtonColor('#fdbf08');
-                    setEmailAccent('#5a7ca5');
-                    setEmailCanvas('#f4f7fa');
-                  }}
-                >
-                  Reset Navy &amp; Yellow Colors
+                  Guardians Green (#347A3D)
                 </button>
               </div>
             </div>

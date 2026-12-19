@@ -34,7 +34,7 @@ export const DEFAULT_MOBILE_THEME: AppTheme = {
   deepGreen: '#142847',
   secondary: '#314D7C',
   border: '#CDD8E9',
-  warmSurface: '#F4F7FA',
+  warmSurface: '#FFFCF8',
   accentOrange: '#FDBF08',
   surface: '#FFFFFF',
   text: '#142847',
