@@ -1190,7 +1190,9 @@ export function NewExpenseView({
                 minute: '2-digit',
                 hour12: true,
               }),
-              emailMessage: formatWebEmailStatus(matched.emailNotificationStatus),
+              emailMessage: formatWebEmailStatus(
+                (matched as { emailNotificationStatus?: 'SENT' | 'FAILED' | 'SKIPPED' | 'QUEUED' }).emailNotificationStatus
+              ),
             });
             return;
           }

@@ -945,7 +945,7 @@ export function NewExpenseScreen() {
       // verify against /api/records before reporting a failure.
       if (/longer than usual|timeout|aborted|SNP-NET-002|SNP-BRIDGE-TIMEOUT|504/i.test(msg)) {
         try {
-          const check = await mobileApi.listRecords({ query: reqId, page: 1, pageSize: 5, refresh: true });
+          const check = await mobileApi.listRecords({ query: reqId, page: 1, pageSize: 5, refresh: 1 });
           const matched = (check.items || []).find(
             (r) =>
               r.clientRequestId === reqId &&
