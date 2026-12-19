@@ -148,6 +148,8 @@ npm --prefix mobile run ios
 
 ## First-Time Admin Setup Guide (Google Sheets, Google Drive & Users)
 
+> **Full Handover & Multi-Platform Setup Guide:** See [`docs/SETUP_AND_HANDOVER_GUIDE.md`](./docs/SETUP_AND_HANDOVER_GUIDE.md) for complete step-by-step instructions covering Google Sheets, Drive, Apps Script, Firebase Auth, Supabase Postgres, Vercel, Android/iOS, User & Admin flows, and copy-paste prompts.
+
 Follow these steps once when setting up SnapNPay for a new organization or workspace:
 
 1. **Create the Master Google Sheet**
