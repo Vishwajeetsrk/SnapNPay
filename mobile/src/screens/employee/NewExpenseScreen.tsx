@@ -119,6 +119,57 @@ function resolveCanonicalMobileProject(raw: string, opts: Array<{ value: string 
   return pref.length === 1 ? pref[0].value : clean;
 }
 
+function getOptionsForFieldMobile(
+  byFieldMap: Record<string, Array<{ value: string; displayLabel: string }>>,
+  fieldName: string
+): Array<{ value: string; displayLabel: string }> {
+  if (!byFieldMap) return [];
+  if (Array.isArray(byFieldMap[fieldName]) && byFieldMap[fieldName].length > 0) {
+    return byFieldMap[fieldName];
+  }
+  const target = fieldName.trim().toLowerCase();
+  for (const k of Object.keys(byFieldMap)) {
+    if (k.trim().toLowerCase() === target && Array.isArray(byFieldMap[k]) && byFieldMap[k].length > 0) {
+      return byFieldMap[k];
+    }
+  }
+  if (target.includes('transport')) {
+    return [
+      { value: 'App-based', displayLabel: 'App-based' },
+      { value: 'Local', displayLabel: 'Local' },
+      { value: 'Scooter', displayLabel: 'Scooter' },
+    ];
+  }
+  if (target.includes('project')) {
+    return [
+      { value: 'CAP (all direct & indirect CAP expenses)', displayLabel: 'CAP (all direct & indirect CAP expenses)' },
+      { value: 'Project Ops (Scholastic, Financial Aid, Ops Lite)', displayLabel: 'Project Ops (Scholastic, Financial Aid, Ops Lite)' },
+      { value: 'COO\'s Office (Office Admin, Finance, Facilities)', displayLabel: 'COO\'s Office (Office Admin, Finance, Facilities)' },
+      { value: 'Fundraising & Partnerships', displayLabel: 'Fundraising & Partnerships' },
+    ];
+  }
+  if (target.includes('type') || target.includes('expense')) {
+    return [
+      { value: 'Food Allowance', displayLabel: 'Food Allowance' },
+      { value: 'Accommodation', displayLabel: 'Accommodation' },
+      { value: 'Travel / Conveyance', displayLabel: 'Travel / Conveyance' },
+      { value: 'Worshop / Trainings', displayLabel: 'Worshop / Trainings' },
+    ];
+  }
+  if (target.includes('location')) {
+    return [
+      { value: 'BLR', displayLabel: 'BLR' },
+      { value: 'CHN', displayLabel: 'CHN' },
+      { value: 'COK', displayLabel: 'COK' },
+      { value: 'DEL', displayLabel: 'DEL' },
+      { value: 'HYD', displayLabel: 'HYD' },
+      { value: 'KOL', displayLabel: 'KOL' },
+      { value: 'MUM', displayLabel: 'MUM' },
+    ];
+  }
+  return [];
+}
+
 function SearchableDropdownField({
   label,
   options,
@@ -1078,7 +1129,7 @@ export function NewExpenseScreen() {
         {step === 2 ? (
           <SearchableDropdownField
             label="Type of Expense"
-            options={(listsByField['Type of expense'] || []).filter(
+            options={getOptionsForFieldMobile(listsByField, 'Type of expense').filter(
               (o) => !/^(intercity|intracity)$/i.test(o.value.trim())
             )}
             value={expenseType}
@@ -1091,7 +1142,7 @@ export function NewExpenseScreen() {
         {step === 3 ? (
           <SearchableDropdownField
             label="Location"
-            options={listsByField['Location'] || []}
+            options={getOptionsForFieldMobile(listsByField, 'Location')}
             value={location}
             placeholder="Tap to choose location…"
             required
@@ -1102,7 +1153,7 @@ export function NewExpenseScreen() {
         {step === 4 ? (
           <SearchableDropdownField
             label="CCI Name"
-            options={listsByField['CCI Name'] || []}
+            options={getOptionsForFieldMobile(listsByField, 'CCI Name')}
             value={cciName}
             placeholder="Tap to search 40+ CCI / Home names…"
             required={Boolean(boot.data?.branding.requireCciForTravel)}
@@ -1113,7 +1164,7 @@ export function NewExpenseScreen() {
         {step === 5 ? (
           <SearchableDropdownField
             label="Mode of Transport"
-            options={(listsByField['Mode of transport'] || []).filter((o) =>
+            options={getOptionsForFieldMobile(listsByField, 'Mode of transport').filter((o) =>
               /^(App-based|Local|Scooter)$/i.test(o.value.trim())
             )}
             value={modeOfTransport}
@@ -1226,7 +1277,7 @@ export function NewExpenseScreen() {
         {step === 10 ? (
           <SearchableDropdownField
             label="Project / Admin"
-            options={listsByField['Project/Admin'] || []}
+            options={getOptionsForFieldMobile(listsByField, 'Project/Admin')}
             value={projectAdmin}
             recentValues={recentChoices.recentValues?.['Project/Admin'] || []}
             placeholder="Tap to choose Project / Admin…"

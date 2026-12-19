@@ -510,6 +510,63 @@ function isImageEntry(mimeType?: string, filename?: string): boolean {
   return /\.(jpe?g|png|webp|gif|bmp|heic|heif)$/i.test(String(filename || ''));
 }
 
+function getOptionsForFieldWeb(byFieldMap: Record<string, WebDropdownOption[]>, fieldName: string): WebDropdownOption[] {
+  if (!byFieldMap) return [];
+  if (Array.isArray(byFieldMap[fieldName]) && byFieldMap[fieldName].length > 0) {
+    return byFieldMap[fieldName];
+  }
+  const target = fieldName.trim().toLowerCase();
+  for (const k of Object.keys(byFieldMap)) {
+    if (k.trim().toLowerCase() === target && Array.isArray(byFieldMap[k]) && byFieldMap[k].length > 0) {
+      return byFieldMap[k];
+    }
+  }
+  const mkOpt = (id: string, field: string, value: string): WebDropdownOption => ({
+    id,
+    field,
+    value,
+    displayLabel: value,
+    active: true,
+    sortOrder: 1,
+    usageCount: 0,
+  });
+  if (target.includes('transport')) {
+    return [
+      mkOpt('m1', 'Mode of transport', 'App-based'),
+      mkOpt('m2', 'Mode of transport', 'Local'),
+      mkOpt('m3', 'Mode of transport', 'Scooter'),
+    ];
+  }
+  if (target.includes('project')) {
+    return [
+      mkOpt('p1', 'Project/Admin', 'CAP (all direct & indirect CAP expenses)'),
+      mkOpt('p2', 'Project/Admin', 'Project Ops (Scholastic, Financial Aid, Ops Lite)'),
+      mkOpt('p3', 'Project/Admin', 'COO\'s Office (Office Admin, Finance, Facilities)'),
+      mkOpt('p4', 'Project/Admin', 'Fundraising & Partnerships'),
+    ];
+  }
+  if (target.includes('type') || target.includes('expense')) {
+    return [
+      mkOpt('t1', 'Type of expense', 'Food Allowance'),
+      mkOpt('t2', 'Type of expense', 'Accommodation'),
+      mkOpt('t3', 'Type of expense', 'Travel / Conveyance'),
+      mkOpt('t4', 'Type of expense', 'Worshop / Trainings'),
+    ];
+  }
+  if (target.includes('location')) {
+    return [
+      mkOpt('l1', 'Location', 'BLR'),
+      mkOpt('l2', 'Location', 'CHN'),
+      mkOpt('l3', 'Location', 'COK'),
+      mkOpt('l4', 'Location', 'DEL'),
+      mkOpt('l5', 'Location', 'HYD'),
+      mkOpt('l6', 'Location', 'KOL'),
+      mkOpt('l7', 'Location', 'MUM'),
+    ];
+  }
+  return [];
+}
+
 function SmartSelectField({
   label,
   fieldName,
@@ -1296,7 +1353,7 @@ export function NewExpenseView({
         <SmartSelectField
           label="Type of expense"
           fieldName="Type of expense"
-          options={(byField['Type of expense'] || []).filter(
+          options={getOptionsForFieldWeb(byField, 'Type of expense').filter(
             (o) => !/^(intercity|intracity)$/i.test(o.value.trim())
           )}
           value={expenseType}
@@ -1310,7 +1367,7 @@ export function NewExpenseView({
         <SmartSelectField
           label="Location"
           fieldName="Location"
-          options={byField['Location'] || []}
+          options={getOptionsForFieldWeb(byField, 'Location')}
           value={location}
           placeholder="Search Location…"
           required
@@ -1322,7 +1379,7 @@ export function NewExpenseView({
         <SmartSelectField
           label="CCI Name"
           fieldName="CCI Name"
-          options={byField['CCI Name'] || []}
+          options={getOptionsForFieldWeb(byField, 'CCI Name')}
           value={cciName}
           placeholder="Search CCI / Home (Optional)…"
           required={Boolean(branding.requireCciForTravel)}
@@ -1334,7 +1391,7 @@ export function NewExpenseView({
         <SmartSelectField
           label="Mode of transport"
           fieldName="Mode of transport"
-          options={(byField['Mode of transport'] || []).filter((o) =>
+          options={getOptionsForFieldWeb(byField, 'Mode of transport').filter((o) =>
             /^(App-based|Local|Scooter)$/i.test(o.value.trim())
           )}
           value={modeOfTransport}
@@ -1424,9 +1481,6 @@ export function NewExpenseView({
             value={enteredAmount}
             onChange={(e) => setEnteredAmount(e.target.value)}
           />
-          <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 6 }}>
-            Maximum allowed per claim: {sym}{maxAmount.toLocaleString()}
-          </div>
         </div>
       ) : null}
 
@@ -1483,7 +1537,7 @@ export function NewExpenseView({
         <SmartSelectField
           label="Project / Admin"
           fieldName="Project/Admin"
-          options={byField['Project/Admin'] || []}
+          options={getOptionsForFieldWeb(byField, 'Project/Admin')}
           value={projectAdmin}
           placeholder="Select Project / Admin…"
           required={Boolean(branding.requireProjectAdmin)}
