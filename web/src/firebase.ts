@@ -13,10 +13,10 @@ import {
 } from 'firebase/auth';
 
 const firebaseConfig = {
-  apiKey: import.meta.env.VITE_FIREBASE_API_KEY || '',
-  authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN || '',
-  projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID || '',
-  appId: import.meta.env.VITE_FIREBASE_APP_ID || '',
+  apiKey: (import.meta.env.VITE_FIREBASE_API_KEY || '').trim(),
+  authDomain: (import.meta.env.VITE_FIREBASE_AUTH_DOMAIN || 'snapnpay-30e78.firebaseapp.com').trim(),
+  projectId: (import.meta.env.VITE_FIREBASE_PROJECT_ID || 'snapnpay-30e78').trim(),
+  appId: (import.meta.env.VITE_FIREBASE_APP_ID || '').trim(),
 };
 
 function isConfiguredValue(val: string): boolean {
@@ -34,7 +34,7 @@ export function isFirebaseWebConfigured(): boolean {
 
 function getFirebaseAuthInstance(): Auth {
   if (!isFirebaseWebConfigured()) {
-    throw new Error('Firebase Web configuration missing (VITE_FIREBASE_API_KEY / VITE_FIREBASE_PROJECT_ID).');
+    throw new Error('Firebase Web API Key missing. Please set VITE_FIREBASE_API_KEY in environment or build settings.');
   }
   const app: FirebaseApp = getApps().length ? getApps()[0] : initializeApp(firebaseConfig);
   return getAuth(app);
@@ -50,6 +50,8 @@ export async function signInWebEmailPassword(email: string, password: string): P
 export async function signInWebGoogle(): Promise<{ firebaseIdToken: string } | null> {
   const auth = getFirebaseAuthInstance();
   const provider = new GoogleAuthProvider();
+  provider.addScope('email');
+  provider.addScope('profile');
   provider.setCustomParameters({ prompt: 'select_account' });
   try {
     const cred = await signInWithPopup(auth, provider);
@@ -57,21 +59,22 @@ export async function signInWebGoogle(): Promise<{ firebaseIdToken: string } | n
     return { firebaseIdToken };
   } catch (err) {
     const code = (err as { code?: string })?.code || '';
+    const msg = (err as { message?: string })?.message || '';
     if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
-      throw new Error('Google Sign-In window was closed. Please tap Google Sign-In again or use Email & Password.');
+      throw new Error('Google Sign-In window was closed. Tap Google Sign-In again or sign in with Work Email.');
     }
     if (code === 'auth/popup-blocked' || code === 'auth/operation-not-supported-in-this-environment') {
       try {
         await signInWithRedirect(auth, provider);
         return null;
-      } catch (redirectErr) {
-        throw new Error('Google Sign-In redirect blocked. Please allow popups or sign in with Work Email.');
+      } catch {
+        throw new Error('Google Sign-In popup was blocked by browser. Please allow popups for websnapnpay.vercel.app or sign in with Work Email.');
       }
     }
     if (code === 'auth/unauthorized-domain') {
-      throw new Error('Domain not authorized in Firebase Console. Add websnapnpay.vercel.app & snapnpay-web.vishwajeetsrk.workers.dev to Authorized Domains.');
+      throw new Error(`Domain (${window.location.hostname}) is not authorized in Firebase Console. Add ${window.location.hostname} to Authorized Domains in Firebase Console -> Auth -> Settings.`);
     }
-    throw err;
+    throw new Error(`Google Sign-In error (${code || 'auth/error'}): ${msg || 'Unable to complete Google authentication.'}`);
   }
 }
 
