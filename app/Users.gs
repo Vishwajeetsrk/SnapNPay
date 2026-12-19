@@ -97,30 +97,35 @@ function upsertUserRecord_(actorEmail, input, ss) {
   if (!sh) throw new Error('SnapNPay_Users sheet is missing. Run setupSnapNPay() first.');
 
   const email = normalizeEmail_(input && input.email);
-  if (!email || email.indexOf('@') < 1) throw new Error('Valid user email is required.');
+  if (!email || email.indexOf('@') < 1) throw new Error('SNP-VALID-USER: Valid user email is required.');
 
   if (cfg.allowedDomains.length) {
     const allowed = cfg.allowedDomains.some(function(domain) {
       return email.endsWith('@' + domain);
     });
     if (!allowed) {
-      throw new Error('User email must belong to an allowed organization domain (' + cfg.allowedDomains.join(', ') + ').');
+      throw new Error('SNP-VALID-USER: User email must belong to an allowed organization domain (' + cfg.allowedDomains.join(', ') + ').');
     }
   }
 
   const name = String(input.name || '').trim();
   const sheetName = String(input.sheetName || '').trim();
-  const driveFolderId = extractDriveId_(input.driveFolderId || '', true);
+  let driveFolderId = '';
+  try {
+    driveFolderId = extractDriveId_(input.driveFolderId || '', true);
+  } catch (driveErr) {
+    throw new Error('SNP-VALID-USER: ' + (driveErr && driveErr.message ? driveErr.message : driveErr));
+  }
   const role = String(input.role || 'EMPLOYEE').trim().toUpperCase();
   const validRoles = ['EMPLOYEE', 'VIEWER', 'MANAGER', 'ADMIN', 'FINANCE', 'SUPER_ADMIN'];
   if (validRoles.indexOf(role) === -1) {
-    throw new Error('Role must be EMPLOYEE, FINANCE, or ADMIN.');
+    throw new Error('SNP-VALID-USER: Role must be EMPLOYEE, FINANCE, or ADMIN.');
   }
   const active = input.active === undefined ? true : toBool_(input.active);
   const defaultProject = String(input.defaultProject || '').trim();
   const avatarUrl = input.avatarUrl !== undefined ? String(input.avatarUrl || '').trim() : undefined;
 
-  if (!name) throw new Error('User Name is required.');
+  if (!name) throw new Error('SNP-VALID-USER: User Name is required.');
 
   return withScriptLock_(function() {
     const lastCol = Math.max(USER_HEADERS.length, sh.getLastColumn());

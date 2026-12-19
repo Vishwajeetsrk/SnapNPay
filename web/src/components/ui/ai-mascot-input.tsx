@@ -949,7 +949,7 @@ export function AiMascotInput({
                   disabled={disabled}
                   aria-haspopup="listbox"
                   aria-expanded={isModelMenuOpen}
-                  className="flex min-h-[40px] items-center gap-2 px-3 py-1.5 rounded-xl bg-black/[0.04] hover:bg-black/[0.08] border border-[#E8E6E3] text-xs font-semibold text-[#1A1F2E] transition-all cursor-pointer max-w-[220px] sm:max-w-[270px] disabled:opacity-50 disabled:cursor-not-allowed"
+                  className="flex min-h-[40px] min-w-0 shrink items-center gap-2 px-3 py-1.5 rounded-xl bg-black/[0.04] hover:bg-black/[0.08] border border-[#E8E6E3] text-xs font-semibold text-[#1A1F2E] transition-all cursor-pointer max-w-[180px] sm:max-w-[220px] disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   <span
                     className={`h-2 w-2 shrink-0 rounded-full ${
@@ -1216,7 +1216,7 @@ export function AiMascotInput({
                 </button>
               )}
 
-              <span className="text-xs text-[#94a3b8] font-medium hidden md:inline-block mr-1 whitespace-nowrap">
+              <span className="text-xs text-[#94a3b8] font-medium hidden xl:inline-block mr-1 whitespace-nowrap">
                 Press Enter ↵
               </span>
 

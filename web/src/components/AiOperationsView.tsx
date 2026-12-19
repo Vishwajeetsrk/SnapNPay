@@ -46,6 +46,8 @@ import {
   type ToolCallEntry,
   type ToolOperationalStatus,
 } from "@/components/ui/tool-calls-section";
+import { AgentPlanning } from "@/components/ui/ai-planning";
+import { ModelPicker, type ModelPickerProvider } from "@/components/ui/model-picker";
 import {
   ActivityAndSystemPanel,
   AiErrorFallbackCard,
@@ -1050,20 +1052,37 @@ export function AiOperationsView() {
                             <Bot size={16} className="snp-spin" />
                           </div>
                         </div>
-                        <div className="flex-1 rounded-2xl border border-[#d6e4ff] bg-[#f0f5ff] p-4 flex items-center justify-between gap-3">
-                          <div>
-                            <div className="text-sm font-semibold text-[#0052CC]">Analyzing SnapNPay workspace…</div>
-                            <div className="text-xs text-[#64748b] mt-0.5">
-                              Checking backend, Apps Script, and Google Sheets ({elapsedSec}s)
-                            </div>
+                        <div className="flex-1 space-y-2">
+                          <AgentPlanning
+                            title={`Analyzing SnapNPay workspace (${elapsedSec}s)`}
+                            steps={[
+                              {
+                                id: "validate",
+                                title: "Verify admin request & workspace session",
+                                status: "success",
+                              },
+                              {
+                                id: "bridge",
+                                title: "Query backend, Apps Script & Google Sheets",
+                                status: elapsedSec >= 2 ? "success" : "active",
+                              },
+                              {
+                                id: "synth",
+                                title: "Synthesize verified findings & safe next steps",
+                                status: elapsedSec >= 2 ? "active" : "pending",
+                                duration: `${elapsedSec}s`,
+                              },
+                            ]}
+                          />
+                          <div className="flex justify-end">
+                            <button
+                              type="button"
+                              className="min-h-[36px] px-3.5 py-1.5 rounded-xl bg-rose-600 text-white text-xs font-semibold border-0 cursor-pointer flex items-center gap-1.5"
+                              onClick={() => void handleStopAgent()}
+                            >
+                              <OctagonX size={13} /> Stop
+                            </button>
                           </div>
-                          <button
-                            type="button"
-                            className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-rose-600 text-white text-xs font-semibold border-0 cursor-pointer flex items-center gap-1.5"
-                            onClick={() => void handleStopAgent()}
-                          >
-                            <OctagonX size={13} /> Stop
-                          </button>
                         </div>
                       </div>
                     ) : null}
@@ -1197,11 +1216,27 @@ export function AiOperationsView() {
                         {activeProvider}
                       </span>
                     </div>
-                    <div className="flex items-center justify-between rounded-xl border border-[#E8E6E3] bg-[#faf9f7] px-3 py-2">
-                      <span className="text-[#64748b]">Active Model</span>
-                      <span className="max-w-[160px] truncate font-mono font-semibold text-[#1A1F2E]">
-                        {selectedModel || overview?.providers[activeProvider]?.model || "Default"}
-                      </span>
+                    <div className="rounded-xl border border-[#E8E6E3] bg-[#faf9f7] px-3 py-2 space-y-1.5">
+                      <div className="text-[#64748b]">Active Model</div>
+                      <ModelPicker
+                        className="w-full"
+                        selectedModelId={selectedModel || overview?.providers[activeProvider]?.model || mascotModels[0]?.id || ""}
+                        onManageProviders={() => setSubTab("PROVIDERS")}
+                        onSelect={(picked) => {
+                          setSelectedProvider(picked.provider as AiProviderId);
+                          setSelectedModel(picked.id);
+                        }}
+                        models={mascotModels
+                          .filter((m) => m.providerKey && m.providerKey !== "SYSTEM")
+                          .map((m) => ({
+                            id: m.id,
+                            label: m.name,
+                            provider: m.providerKey as ModelPickerProvider,
+                            providerLabel: m.provider,
+                            connected: m.available !== false,
+                            supportsVision: m.supportsVision,
+                          }))}
+                      />
                     </div>
                     <div className="flex items-center justify-between rounded-xl border border-[#E8E6E3] bg-[#faf9f7] px-3 py-2">
                       <span className="text-[#64748b]">Open Errors</span>

@@ -8,17 +8,55 @@
  */
 
 function resolveTargetDriveFolderId_(user, kind, runtime) {
-  const userFolderId = extractDriveId_(user && user.driveFolderId ? user.driveFolderId : '');
-  if (!user || !userFolderId) {
-    throw new Error('Employee DriveFolderId is not configured for ' + (user && user.email ? user.email : 'user') + '.');
-  }
-
   const rt = runtime || getRuntimeSettings_();
   const gpayRootId = rt.integrations && rt.integrations.gpay_root_folder_id
     ? extractDriveId_(rt.integrations.gpay_root_folder_id)
     : '';
   if (kind === 'GPAY' && gpayRootId) {
     return gpayRootId;
+  }
+
+  let userFolderId = extractDriveId_(user && user.driveFolderId ? user.driveFolderId : '');
+  if (!userFolderId && user && (user.name || user.email)) {
+    try {
+      const folderLabel = String(user.name || user.email.split('@')[0] || '').trim();
+      if (folderLabel) {
+        const created = createEmployeeDriveFolder_(folderLabel, rt);
+        if (created && created.id) {
+          userFolderId = created.id;
+          user.driveFolderId = created.id;
+          if (typeof upsertUserRecord_ === 'function' && user.email) {
+            try {
+              upsertUserRecord_(user.email, {
+                email: user.email,
+                name: user.name || folderLabel,
+                sheetName: user.sheetName || folderLabel,
+                driveFolderId: created.id,
+                role: user.role || 'EMPLOYEE',
+                active: user.active !== false,
+                defaultProject: user.defaultProject || ''
+              });
+            } catch (persistErr) {
+              // Non-fatal: still use the resolved Drive folder for this upload.
+            }
+          }
+        }
+      }
+    } catch (autoErr) {
+      throw new Error(
+        'SNP-DRIVE-FOLDER-001: Employee Drive folder is not configured and auto-creation failed (' +
+        (autoErr && autoErr.message ? autoErr.message : autoErr) +
+        ').'
+      );
+    }
+  }
+
+  if (!user || !userFolderId) {
+    throw new Error(
+      'SNP-DRIVE-CONFIG-001: Employee DriveFolderId is not configured for ' +
+      (user && user.email ? user.email : 'user') +
+      '.'
+    );
   }
   return userFolderId;
 }
@@ -31,7 +69,7 @@ function getValidatedDriveFolder_(folderIdOrUrl) {
     // Force name access to ensure folder exists and is accessible (not trashed/forbidden).
     folder.getName();
   } catch (err) {
-    throw new Error('Mapped Google Drive folder "' + folderId + '" is missing or inaccessible: ' + (err && err.message ? err.message : err));
+    throw new Error('SNP-DRIVE-FOLDER-001: Mapped Google Drive folder "' + folderId + '" is missing or inaccessible: ' + (err && err.message ? err.message : err));
   }
   return folder;
 }

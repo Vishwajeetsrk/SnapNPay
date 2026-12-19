@@ -162,6 +162,7 @@ export function AdminConsole({
   // Entries filter
   const [entrySearch, setEntrySearch] = useState('');
   const [entryStatus, setEntryStatus] = useState('');
+  const [entriesTotal, setEntriesTotal] = useState<number>(0);
   const [aiCheckingId, setAiCheckingId] = useState<string | null>(null);
   const [aiBatchRunning, setAiBatchRunning] = useState(false);
   const [aiCheckResultBanner, setAiCheckResultBanner] = useState<{
@@ -294,10 +295,11 @@ export function AdminConsole({
           query: entrySearch,
           status: entryStatus,
           page: 1,
-          pageSize: 50,
+          pageSize: 200,
         });
         const rows = r.items as WebExpenseRecordFull[];
         setEntries(rows);
+        setEntriesTotal(typeof (r as { total?: number }).total === 'number' ? (r as { total: number }).total : rows.length);
         if (!entrySearch && !entryStatus) writeWebCache('admin_entries', rows);
       } else if (target === 'AUDIT') {
         const r = await webApi.adminListAudits(1, auditQuery);
@@ -1012,9 +1014,40 @@ export function AdminConsole({
 
       {subTab === 'ENTRIES' ? (
         <div className="card table-scroll">
+          {(() => {
+            const sym = branding.currencySymbol || '₹';
+            const totalAmt = entries.reduce((acc, row) => acc + (Number(row.enteredAmount) || 0), 0);
+            const syncedCnt = entries.filter((row) => String(row.status || '').toUpperCase() === 'SYNCED').length;
+            const pendingOcrCnt = entries.filter((row) => !row.amountCheck || String(row.amountCheck).toUpperCase() === 'PENDING').length;
+            const needsJustCnt = entries.filter((row) => String(row.status || '').toUpperCase() === 'NEEDS_JUSTIFICATION').length;
+            return (
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: 10, marginBottom: 14 }}>
+                <button type="button" onClick={() => setEntryStatus('')} style={{ textAlign: 'left', padding: '10px 12px', borderRadius: 12, border: entryStatus === '' ? '1.5px solid var(--primary)' : '1px solid var(--border)', background: 'var(--surface-2)', cursor: 'pointer' }}>
+                  <div className="muted" style={{ fontSize: 11, fontWeight: 700 }}>SUBMITTED</div>
+                  <div style={{ fontSize: 20, fontWeight: 800 }}>{entriesTotal || entries.length}</div>
+                </button>
+                <button type="button" onClick={() => setEntryStatus('SYNCED')} style={{ textAlign: 'left', padding: '10px 12px', borderRadius: 12, border: entryStatus === 'SYNCED' ? '1.5px solid var(--primary)' : '1px solid var(--border)', background: '#F0FDF4', cursor: 'pointer' }}>
+                  <div style={{ fontSize: 11, fontWeight: 700, color: '#166534' }}>SYNCED</div>
+                  <div style={{ fontSize: 20, fontWeight: 800, color: '#166534' }}>{syncedCnt}</div>
+                </button>
+                <button type="button" onClick={() => setEntryStatus('')} style={{ textAlign: 'left', padding: '10px 12px', borderRadius: 12, border: '1px solid var(--border)', background: '#FFFBEB', cursor: 'pointer' }}>
+                  <div style={{ fontSize: 11, fontWeight: 700, color: '#92400E' }}>PENDING OCR</div>
+                  <div style={{ fontSize: 20, fontWeight: 800, color: '#92400E' }}>{pendingOcrCnt}</div>
+                </button>
+                <button type="button" onClick={() => setEntryStatus('NEEDS_JUSTIFICATION')} style={{ textAlign: 'left', padding: '10px 12px', borderRadius: 12, border: entryStatus === 'NEEDS_JUSTIFICATION' ? '1.5px solid var(--primary)' : '1px solid var(--border)', background: '#FEF2F2', cursor: 'pointer' }}>
+                  <div style={{ fontSize: 11, fontWeight: 700, color: '#991B1B' }}>NEEDS EXPLANATION</div>
+                  <div style={{ fontSize: 20, fontWeight: 800, color: '#991B1B' }}>{needsJustCnt}</div>
+                </button>
+                <div style={{ padding: '10px 12px', borderRadius: 12, border: '1px solid var(--border)', background: 'var(--surface-2)' }}>
+                  <div className="muted" style={{ fontSize: 11, fontWeight: 700 }}>TOTAL CLAIMED</div>
+                  <div style={{ fontSize: 20, fontWeight: 800 }}>{sym}{totalAmt.toFixed(2)}</div>
+                </div>
+              </div>
+            );
+          })()}
           <div className="toolbar-row" style={{ marginBottom: 12, gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
             <div>
-              <h3 className="card-title" style={{ marginBottom: 2 }}>All Organization Expenses ({entries.length})</h3>
+              <h3 className="card-title" style={{ marginBottom: 2 }}>All Organization Expenses ({entries.length}{entriesTotal > entries.length ? ` of ${entriesTotal}` : ''})</h3>
               <div className="muted" style={{ fontSize: 12 }}>
                 Claims show <strong>Check: PENDING</strong> when OCR Mode is <code>MANUAL</code> (0s submit delay). Click <strong>AI Check</strong> on any row or scan pending bills using your connected AI Vision provider.
               </div>

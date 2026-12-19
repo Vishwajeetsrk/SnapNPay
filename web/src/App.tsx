@@ -38,7 +38,8 @@ export function App() {
   const [configVersion, setConfigVersion] = useState<string>(initialCache?.branding?.configVersion || '');
   const [tab, setTab] = useState<NavTabId>('HOME');
   const [loading, setLoading] = useState(false);
-  const [loadPct, setLoadPct] = useState(12);
+  const [loadStage, setLoadStage] = useState<'CONNECTING' | 'SYNCING' | 'READY'>('CONNECTING');
+  const [loadElapsedSec, setLoadElapsedSec] = useState(0);
   const [bootError, setBootError] = useState('');
 
   useEffect(() => {
@@ -53,12 +54,15 @@ export function App() {
 
   const loadBootstrap = useCallback(async () => {
     setLoading((prev) => prev || !readWebCache<CachedBootstrap>('bootstrap'));
+    setLoadStage('CONNECTING');
+    setLoadElapsedSec(0);
     setBootError('');
     try {
+      setLoadStage('SYNCING');
       const boot = await webApi.getBootstrap();
       const bFull = boot.branding as WebBrandingFull;
       const uFull = boot.user as WebUserFull;
-      setLoadPct(100);
+      setLoadStage('READY');
       setUser(uFull);
       setBranding(bFull);
       setLists(boot.lists);
@@ -85,16 +89,13 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    if (!loading || (user && branding)) return;
-    setLoadPct(14);
-    const steps = [28, 46, 67, 84, 94];
-    let idx = 0;
+    if (!loading || (user && branding)) {
+      setLoadElapsedSec(0);
+      return;
+    }
     const t = window.setInterval(() => {
-      if (idx < steps.length) {
-        setLoadPct(steps[idx]);
-        idx += 1;
-      }
-    }, 320);
+      setLoadElapsedSec((s) => s + 1);
+    }, 1000);
     return () => window.clearInterval(t);
   }, [loading, user, branding]);
 
@@ -167,24 +168,36 @@ export function App() {
 
   if (loading && (!user || !branding)) {
     const stageText =
-      loadPct < 35
-        ? 'Connecting securely to SnapNPay…'
-        : loadPct < 70
-          ? 'Verifying your profile & policy rules…'
-          : loadPct < 95
-            ? 'Syncing Google Sheet & dropdown options…'
-            : 'Preparing workspace…';
+      loadStage === 'CONNECTING'
+        ? 'Connecting securely to SnapNPay API…'
+        : loadStage === 'SYNCING'
+          ? 'Syncing profile, policy rules & dropdown options…'
+          : 'Finalizing workspace…';
+    const isSlow = loadElapsedSec >= 10;
     return (
       <div className="auth-center">
-        <div className="card" style={{ textAlign: 'center', maxWidth: 380, width: '100%' }}>
+        <div className="card" style={{ textAlign: 'center', maxWidth: 400, width: '100%' }}>
           <div className="brand-logo-box" style={{ margin: '0 auto 12px', width: 54, height: 54 }}>
             <GuardiansUmbrellaSvg size={32} />
           </div>
-          <h2 className="font-display">Loading SnapNPay… {loadPct}%</h2>
-          <p style={{ fontSize: 13, color: 'var(--muted)', margin: '6px 0 12px' }}>{stageText}</p>
-          <div className="bar-track" style={{ height: 10 }}>
-            <div className="bar-fill" style={{ width: `${loadPct}%`, transition: 'width 0.25s ease' }} />
+          <h2 className="font-display">Loading SnapNPay…</h2>
+          <p style={{ fontSize: 13, color: 'var(--muted)', margin: '6px 0 10px' }}>
+            {stageText} ({loadElapsedSec}s)
+          </p>
+          <div style={{ textAlign: 'left', fontSize: 12, color: 'var(--muted)', background: 'var(--surface-2)', border: '1px solid var(--border)', borderRadius: 10, padding: '8px 12px', marginBottom: 12, display: 'grid', gap: 4 }}>
+            <div>✓ Authenticated session</div>
+            <div>{loadStage === 'READY' ? '✓' : '•'} Fetching Google Sheet &amp; policy config</div>
           </div>
+          {isSlow ? (
+            <div style={{ display: 'flex', gap: 8, justifyContent: 'center', flexWrap: 'wrap' }}>
+              <button type="button" className="btn btn-primary" onClick={() => void loadBootstrap()}>
+                Retry Sync
+              </button>
+              <button type="button" className="btn btn-secondary" onClick={() => void handleSignOut()}>
+                Sign Out
+              </button>
+            </div>
+          ) : null}
         </div>
       </div>
     );

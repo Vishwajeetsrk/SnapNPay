@@ -797,6 +797,19 @@ export function NewExpenseScreen() {
         Alert.alert('Too Many Bills', `Maximum ${maxBills} bills allowed per expense.`);
         return;
       }
+      if (billFiles.some((f) => f.stage === 'UPLOADING') || commentFile?.stage === 'UPLOADING') {
+        setSubmitPhase(isOnline ? 'READY' : 'OFFLINE');
+        Alert.alert('Upload In Progress', 'Please wait for your bill upload to finish before submitting.');
+        return;
+      }
+      if (billFiles.some((f) => f.stage === 'FAILED') || commentFile?.stage === 'FAILED') {
+        setSubmitPhase('FAILED');
+        Alert.alert(
+          'Bill Upload Failed',
+          'One or more bills failed to upload. Tap Retry or Remove the failed file before submitting so your claim is not submitted without receipts.'
+        );
+        return;
+      }
 
       const reqId = activeClientRequestIdRef.current || `EXP-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
       activeClientRequestIdRef.current = reqId;
@@ -1313,17 +1326,32 @@ export function NewExpenseScreen() {
       {outcome?.kind === 'ONLINE_SUCCESS' ? (
         <Card>
           <View style={styles.outcomeCenter}>
-            <View style={[styles.outcomeIcon, { backgroundColor: '#DCFCE7' }]}>
-              <Ionicons name="checkmark-circle" size={32} color="#16A34A" />
+            <View
+              style={[
+                styles.outcomeIcon,
+                { backgroundColor: (outcome.billsCount ?? 0) > 0 ? '#DCFCE7' : '#FEF3C7' },
+              ]}
+            >
+              <Ionicons
+                name={(outcome.billsCount ?? 0) > 0 ? 'checkmark-circle' : 'alert-circle'}
+                size={32}
+                color={(outcome.billsCount ?? 0) > 0 ? '#16A34A' : '#D97706'}
+              />
             </View>
-            <Text style={styles.outcomeTitle}>Expense submitted successfully</Text>
+            <Text style={styles.outcomeTitle}>
+              {(outcome.billsCount ?? 0) > 0
+                ? 'Expense submitted successfully'
+                : 'Expense recorded — no receipts attached'}
+            </Text>
             <View style={styles.outcomeMetaBox}>
               <Text style={styles.outcomeMetaLine}>Expense ID: {outcome.reimbursementId}</Text>
               {typeof outcome.amount === 'number' ? (
                 <Text style={styles.outcomeMetaLine}>Amount: {sym}{outcome.amount.toFixed(2)}</Text>
               ) : null}
               {typeof outcome.billsCount === 'number' ? (
-                <Text style={styles.outcomeMetaLine}>Bills: {outcome.billsCount} uploaded</Text>
+                <Text style={styles.outcomeMetaLine}>
+                  Bills: {outcome.billsCount} uploaded{outcome.billsCount === 0 ? ' (no receipts attached)' : ''}
+                </Text>
               ) : null}
               {outcome.sheetName ? (
                 <Text style={styles.outcomeMetaLine}>

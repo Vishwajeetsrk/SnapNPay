@@ -6685,7 +6685,7 @@ function createAppServer(env, repo, googleTokenVerifier, firebaseTokenVerifier) 
         console.error(
           `[snapnpay] Bridge error requestId=${requestId} method=${req.method} url=${req.url} status=${err.status} code=${err.code} message=${err.message}`
         );
-        const safeProdMsg = err.code === "SNP-BRIDGE-TIMEOUT" ? "Google Workspace took longer than expected. Check Submissions or tap Retry safely." : err.code === "SNP-CONFIG-LOCK-TIMEOUT" ? "The spreadsheet is busy saving another claim. Please wait 3 seconds and tap Retry." : err.code.startsWith("SNP-REGISTRY-") ? "Tracking log conflict detected \u2014 your bills are safe. Tap Retry or contact Admin." : err.code.startsWith("SNP-DRIVE-") ? "Bill verification timed out. Please tap Retry." : "Upstream workspace sync error.";
+        const safeProdMsg = err.code === "SNP-BRIDGE-TIMEOUT" ? "Google Workspace took longer than expected. Check Submissions or tap Retry safely." : err.code === "SNP-CONFIG-LOCK-TIMEOUT" ? "The spreadsheet is busy saving another claim. Please wait 3 seconds and tap Retry." : err.code.startsWith("SNP-REGISTRY-") ? "Tracking log conflict detected \u2014 your bills are safe. Tap Retry or contact Admin." : err.code === "SNP-DRIVE-CONFIG-001" || err.code === "SNP-DRIVE-FOLDER-001" ? "Your Google Drive receipt folder is missing or inaccessible. Ask Admin to check your Drive Folder ID in Users." : err.code.startsWith("SNP-DRIVE-") ? "Bill verification timed out. Please tap Retry." : "Upstream workspace sync error.";
         respond(err.status, {
           ok: false,
           errorCode: err.code,

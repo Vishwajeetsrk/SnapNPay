@@ -495,14 +495,15 @@ function appendToEmployeeSheet_(user, payload, reimbursementId, billUrls, amount
         allowed.indexOf(String(compatible)) === -1 &&
         (typeof dv.getAllowInvalid !== 'function' || !dv.getAllowInvalid());
       if (isOutdatedStrictRule) {
-        if (typeof dv.copy === 'function' && typeof range.setDataValidation === 'function') {
+        if (typeof range.clearDataValidation === 'function') {
           try {
-            range.setDataValidation(dv.copy().setAllowInvalid(true).build());
-          } catch (dvErr) {
-            if (typeof range.clearDataValidations === 'function') range.clearDataValidations();
-          }
-        } else if (typeof range.clearDataValidations === 'function') {
-          range.clearDataValidations();
+            range.clearDataValidation();
+          } catch (ignore) {}
+        }
+        if (typeof range.clearDataValidations === 'function') {
+          try {
+            range.clearDataValidations();
+          } catch (ignore) {}
         }
       }
     }
@@ -511,14 +512,15 @@ function appendToEmployeeSheet_(user, payload, reimbursementId, billUrls, amount
     } catch (setErr) {
       const setMsg = setErr && setErr.message ? String(setErr.message) : String(setErr);
       if (/data validation/i.test(setMsg)) {
-        if (dv && typeof dv.copy === 'function' && typeof range.setDataValidation === 'function') {
+        if (typeof range.clearDataValidation === 'function') {
           try {
-            range.setDataValidation(dv.copy().setAllowInvalid(true).build());
-          } catch (dvErr2) {
-            if (typeof range.clearDataValidations === 'function') range.clearDataValidations();
-          }
-        } else if (typeof range.clearDataValidations === 'function') {
-          range.clearDataValidations();
+            range.clearDataValidation();
+          } catch (ignore) {}
+        }
+        if (typeof range.clearDataValidations === 'function') {
+          try {
+            range.clearDataValidations();
+          } catch (ignore) {}
         }
         range.setValue(compatible);
       } else {

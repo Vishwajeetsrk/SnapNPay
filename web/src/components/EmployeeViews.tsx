@@ -921,6 +921,16 @@ export function NewExpenseView({
       setErr(`Maximum ${maxBills} bills allowed per expense.`);
       return;
     }
+    if (bills.some((b) => b.stage === 'UPLOADING') || commentPhoto?.stage === 'UPLOADING') {
+      setSubmitPhase(isOnline ? 'READY' : 'OFFLINE');
+      setErr('Please wait for your attachment upload to finish before submitting.');
+      return;
+    }
+    if (bills.some((b) => b.stage === 'FAILED') || commentPhoto?.stage === 'FAILED') {
+      setSubmitPhase('FAILED');
+      setErr('One or more attachments failed to upload. Tap Retry or Remove the failed file before submitting.');
+      return;
+    }
 
     const reqId = activeClientReqId || `EXP-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
     setActiveClientReqId(reqId);
@@ -1425,14 +1435,43 @@ export function NewExpenseView({
       ) : null}
 
       {outcome?.kind === 'ONLINE_SUCCESS' ? (
-        <div className="card" style={{ marginTop: 14, borderColor: '#86EFAC', background: '#DCFCE7' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10, fontWeight: 800, color: '#166534', fontSize: 16 }}>
-            <CheckCircle2 size={20} /> Expense submitted successfully
+        <div
+          className="card"
+          style={{
+            marginTop: 14,
+            borderColor: outcome.billsCount > 0 ? '#86EFAC' : '#FCD34D',
+            background: outcome.billsCount > 0 ? '#DCFCE7' : '#FFFBEB',
+          }}
+        >
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 10,
+              fontWeight: 800,
+              color: outcome.billsCount > 0 ? '#166534' : '#92400E',
+              fontSize: 16,
+            }}
+          >
+            {outcome.billsCount > 0 ? (
+              <>
+                <CheckCircle2 size={20} /> Expense submitted successfully
+              </>
+            ) : (
+              <>
+                <AlertCircle size={20} /> Expense recorded — no receipts attached
+              </>
+            )}
           </div>
           <div style={{ fontSize: 13, lineHeight: 1.75, marginTop: 8 }}>
             <div>Expense ID: <strong>{outcome.reimbursementId}</strong></div>
             <div>Amount: <strong>{sym}{outcome.amount.toFixed(2)}</strong></div>
-            <div>Bills: <strong>{outcome.billsCount} uploaded</strong></div>
+            <div>
+              Bills:{' '}
+              <strong style={{ color: outcome.billsCount > 0 ? undefined : '#B45309' }}>
+                {outcome.billsCount} uploaded{outcome.billsCount === 0 ? ' (attach receipts if required by Finance)' : ''}
+              </strong>
+            </div>
             <div>Saved to: <strong>{outcome.sheetName} reimbursement sheet</strong>{outcome.targetRow ? ` (Row ${outcome.targetRow})` : ''}</div>
             <div>Submitted: <strong>{outcome.submittedAt}</strong></div>
             <div>Time taken: <strong>{outcome.durationSec.toFixed(1)} seconds</strong></div>

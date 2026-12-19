@@ -14,8 +14,6 @@
     { "field": "Location", "value": "KOL", "active": true, "source": "FY26-27 workbook validation" },
     { "field": "Location", "value": "MUM", "active": true, "source": "FY26-27 workbook validation" },
     { "field": "Mode of transport", "value": "App-based", "active": true, "source": "FY26-27 workbook validation union" },
-    { "field": "Mode of transport", "value": "Bike", "active": true, "source": "FY26-27 workbook validation union" },
-    { "field": "Mode of transport", "value": "Bus", "active": true, "source": "FY26-27 workbook validation union" },
     { "field": "Mode of transport", "value": "Local", "active": true, "source": "FY26-27 workbook validation union" },
     { "field": "Mode of transport", "value": "Scooter", "active": true, "source": "FY26-27 workbook validation union" },
     { "field": "Project/Admin", "value": "CAP (all direct & indirect CAP expenses)", "active": true, "source": "Template validation" },
