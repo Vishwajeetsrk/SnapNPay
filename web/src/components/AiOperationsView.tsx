@@ -252,7 +252,7 @@ function AssistantMessageCard({
           </div>
         ) : null}
 
-        {hasDiagnosticSummary ? (
+        {hasDiagnosticSummary && (!res.summary || Boolean(res.previewTable?.rows?.length)) ? (
           <div className="bg-[#f0f5ff] border border-[#d6e4ff] rounded-2xl p-4 md:p-5 shadow-xs">
             <div className="space-y-3 md:space-y-3.5">
               {res.whatHappened ? (
@@ -804,18 +804,16 @@ export function AiOperationsView() {
       <header className="sticky top-0 z-30 bg-white border-b border-[#E8E6E3]">
         <div className="min-h-16 px-4 md:px-6 flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="w-9 h-9 rounded-lg bg-[#000000] border border-[#E8E6E3] flex items-center justify-center shrink-0 overflow-hidden shadow-xs">
+            <div className="w-9 h-9 rounded-lg bg-white border border-[#E8E6E3] flex items-center justify-center shrink-0 overflow-hidden shadow-xs p-1">
               {!logoImgErr ? (
                 <img
                   src="/guardians-logo.png"
                   alt="Guardians of Dreams"
-                  className="w-full h-full object-cover"
+                  className="w-full h-full object-contain"
                   onError={() => setLogoImgErr(true)}
                 />
               ) : (
-                <div className="w-full h-full bg-white flex items-center justify-center p-1">
-                  <GuardiansUmbrellaSvg size={22} />
-                </div>
+                <GuardiansUmbrellaSvg size={22} />
               )}
             </div>
             <div className="flex items-center gap-2.5 min-w-0">

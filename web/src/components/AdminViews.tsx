@@ -508,6 +508,15 @@ export function AdminConsole({
               disabled={busyAction === 'save_user'}
               onClick={async () => {
                 setErr('');
+                setMsg('');
+                if (!uEmail.trim() || !uEmail.includes('@')) {
+                  setErr('Enter a valid Work Email before saving.');
+                  return;
+                }
+                if (!uName.trim()) {
+                  setErr('Enter Full Name before saving.');
+                  return;
+                }
                 setBusyAction('save_user');
                 try {
                   await webApi.adminSaveUser({
