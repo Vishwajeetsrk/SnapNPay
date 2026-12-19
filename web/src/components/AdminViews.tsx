@@ -989,9 +989,35 @@ export function AdminConsole({
                 <div className="field"><label>Max File Size (MB)</label><input type="number" className="input" value={maxFileMb} onChange={(e) => setMaxFileMb(e.target.value)} /></div>
                 <div className="field"><label>Currency Symbol</label><input className="input" value={currencySymbol} onChange={(e) => setCurrencySymbol(e.target.value)} /></div>
               </div>
-              <div className="grid-2" style={{ gap: 10, marginBottom: 12 }}>
+              <div className="grid-2" style={{ gap: 10, marginBottom: 8 }}>
                 <div className="color-row"><input type="color" value={primaryColor} onChange={(e) => setPrimaryColor(e.target.value)} /> <span style={{ fontSize: 13 }}>Primary Color ({primaryColor})</span></div>
                 <div className="color-row"><input type="color" value={secondaryColor} onChange={(e) => setSecondaryColor(e.target.value)} /> <span style={{ fontSize: 13 }}>Secondary Color ({secondaryColor})</span></div>
+              </div>
+              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 12 }}>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  style={{ minHeight: 32, padding: '3px 9px', fontSize: 11.5 }}
+                  onClick={() => { setPrimaryColor('#212EE4'); setSecondaryColor('#F9B602'); }}
+                >
+                  Vibrant Blue (#212EE4) &amp; Gold (#F9B602)
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  style={{ minHeight: 32, padding: '3px 9px', fontSize: 11.5 }}
+                  onClick={() => { setPrimaryColor('#142847'); setSecondaryColor('#FDBF08'); }}
+                >
+                  Deep Navy (#142847) &amp; Yellow (#FDBF08)
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  style={{ minHeight: 32, padding: '3px 9px', fontSize: 11.5 }}
+                  onClick={() => { setPrimaryColor('#347A3D'); setSecondaryColor('#245F30'); }}
+                >
+                  Guardians Green (#347A3D)
+                </button>
               </div>
 
               <div className="toggle-row">
@@ -1109,13 +1135,25 @@ export function AdminConsole({
                   type="button"
                   className="btn btn-primary"
                   onClick={() => {
+                    setEmailHeaderColor('#212EE4');
+                    setEmailButtonColor('#212EE4');
+                    setEmailAccent('#F9B602');
+                    setEmailCanvas('#FFFCF8');
+                  }}
+                >
+                  Vibrant Blue (#212EE4) &amp; Gold (#F9B602)
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={() => {
                     setEmailHeaderColor('#142847');
                     setEmailButtonColor('#142847');
                     setEmailAccent('#FDBF08');
                     setEmailCanvas('#FFFCF8');
                   }}
                 >
-                  Apply Deep Blue (#142847) &amp; Yellow (#FDBF08)
+                  Deep Navy (#142847) &amp; Yellow (#FDBF08)
                 </button>
                 <button
                   type="button"
