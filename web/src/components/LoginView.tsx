@@ -62,21 +62,23 @@ export function LoginView({ onSuccess }: { onSuccess: () => void }) {
     }
   }
 
-  async function handleGoogle() {
+  function handleGoogle() {
     setError('');
     setNotice('');
     setLoading(true);
-    try {
-      const gRes = await signInWebGoogle();
-      if (!gRes) return;
-      const res = await webApi.login({ firebaseIdToken: gRes.firebaseIdToken });
-      setWebToken(res.token);
-      onSuccess();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Google sign-in failed.');
-    } finally {
-      setLoading(false);
-    }
+    signInWebGoogle()
+      .then(async (gRes) => {
+        if (!gRes) return;
+        const res = await webApi.login({ firebaseIdToken: gRes.firebaseIdToken });
+        setWebToken(res.token);
+        onSuccess();
+      })
+      .catch((err) => {
+        setError(err instanceof Error ? err.message : 'Google sign-in failed.');
+      })
+      .finally(() => {
+        setLoading(false);
+      });
   }
 
   async function handleForgot(e: FormEvent) {

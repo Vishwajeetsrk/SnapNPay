@@ -80,7 +80,10 @@ export class AppsScriptBridgeRepository extends MemoryRepository {
 
   private mapBridgeException(code: string | undefined, message: string): Error {
     const cleanCode = String(code || '').trim();
-    if (/SNP-AUTH-00[12]|SNP-BRIDGE-AUTH/i.test(cleanCode) || /SNP-AUTH-00[12]|SNP-BRIDGE-AUTH/i.test(message)) {
+    if (/SNP-BRIDGE-AUTH/i.test(cleanCode) || /SNP-BRIDGE-AUTH/i.test(message)) {
+      return new BridgeError(502, cleanCode || 'SNP-BRIDGE-AUTH', message);
+    }
+    if (/SNP-AUTH-00[12]/i.test(cleanCode) || /SNP-AUTH-00[12]/i.test(message)) {
       return new AuthError(401, cleanCode || 'SNP-AUTH-001', message);
     }
     if (/SNP-AUTH-00[3456]|SNP-MAINT/i.test(cleanCode) || /SNP-AUTH-00[3456]|Administrator/i.test(message)) {
