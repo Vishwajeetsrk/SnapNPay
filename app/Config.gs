@@ -71,8 +71,8 @@ const DEFAULTS = {
 };
 
 const DEFAULT_THEME = {
-  primary: '#212EE4',
-  secondary: '#F9B602',
+  primary: '#142847',
+  secondary: '#FDBF08',
   success: '#16A34A',
   warning: '#D97706',
   error: '#DC2626',
@@ -231,10 +231,10 @@ const ORG_DEFAULTS = {
   country: 'IN',
   currency: 'INR',
   currency_symbol: '₹',
-  brand_primary_color: '#212EE4',
-  brand_primary_dark: '#F9B602',
-  brand_primary_deep: '#212EE4',
-  brand_accent_color: '#F9B602',
+  brand_primary_color: '#142847',
+  brand_primary_dark: '#1C3150',
+  brand_primary_deep: '#142847',
+  brand_accent_color: '#FDBF08',
   brand_surface_color: '#FFFCF8'
 };
 
@@ -250,8 +250,8 @@ const INTEGRATIONS_DEFAULTS = {
   notify_on_failure: 'TRUE',
   ocr_provider_name: 'MANUAL',
   ocr_timeout_ms: '15000',
-  email_header_color: '#212EE4',
-  email_button_color: '#F9B602',
+  email_header_color: '#142847',
+  email_button_color: '#FDBF08',
   email_accent_color: '#EF1C1C',
   email_surface_color: '#FFFCF8',
   email_layout_style: 'MODERN_CARD',
@@ -412,7 +412,7 @@ function getRuntimeSettings_(spreadsheet, forceRefresh) {
 
 function cleanBrandColor(c, defaultVal) {
   const s = sanitizeColor(c, defaultVal);
-  if (/^#?(347A3D|245F30|174422|2E7D32|166534|2E6A37|1E4624)/i.test(s)) return defaultVal || '#212EE4';
+  if (/^#?(347A3D|245F30|174422|2E7D32|166534|2E6A37|1E4624)/i.test(s)) return defaultVal || '#142847';
   return s;
 }
 

@@ -1585,7 +1585,7 @@ test('52. Branded HTML email includes organization colors, godreams.org link, Sh
 
   const lastEmail = h.sentEmails[h.sentEmails.length - 1];
   assert.ok(lastEmail.htmlBody, 'Email should include branded htmlBody');
-  assert.match(lastEmail.htmlBody, /#212EE4/);
+  assert.match(lastEmail.htmlBody, /#142847/);
   assert.match(lastEmail.htmlBody, /Guardians of Dreams/);
   assert.match(lastEmail.htmlBody, /https:\/\/godreams\.org\//);
   assert.match(lastEmail.htmlBody, /https:\/\/docs\.google\.com\/spreadsheets\/d\/MOCK_SS_ID/);

@@ -104,12 +104,12 @@
   --color-warning: #f59e0b;
   --color-error: #f50;
 
-  /* Guardians of Dreams Deep Navy Blue (#142847) Palette */
+  /* Guardians of Dreams Deep Navy & Gold (#142847 / #FDBF08) Palette */
   --green: #142847;
   --dark-green: #1C3150;
   --deep-green: #142847;
   --primary: #142847;
-  --secondary: #1C3150;
+  --secondary: #FDBF08;
   --border: #cdd8e9;
   --orange: #FDBF08;
   --warm: #fffcf8;
@@ -118,6 +118,7 @@
   --muted: #575757;
   --danger: #dc2626;
   --warning: #d97706;
+  --success: #16a34a;
   --success: #16a34a;
 }
 
@@ -552,9 +553,9 @@ table.data-table th {
 }
 
 .stage-pill.done {
-  background: #fef9c3;
-  border-color: #fde047;
-  color: #142847;
+  background: #ECFDF5;
+  border-color: #A7F3D0;
+  color: #047857;
 }
 
 .stage-pill.active {
@@ -1214,9 +1215,9 @@ table.data-table th {
 }
 
 .alert-ok {
-  border-color: #fde047;
-  background: #fef9c3;
-  color: #142847;
+  border-color: #A7F3D0;
+  background: #ECFDF5;
+  color: #047857;
 }
 
 .alert-err {

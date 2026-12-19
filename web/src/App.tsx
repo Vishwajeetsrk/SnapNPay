@@ -53,7 +53,7 @@ function sanitizeBrandColor(color?: string, fallback = '#142847'): string {
   useEffect(() => {
     const root = document.documentElement;
     const pColor = sanitizeBrandColor(branding?.primaryColor, '#142847');
-    const sColor = sanitizeBrandColor(branding?.secondaryColor, '#1C3150');
+    const sColor = sanitizeBrandColor(branding?.secondaryColor, '#FDBF08');
     root.style.setProperty('--green', pColor);
     root.style.setProperty('--primary', pColor);
     root.style.setProperty('--secondary', sColor);
