@@ -511,16 +511,7 @@ function isImageEntry(mimeType?: string, filename?: string): boolean {
 }
 
 function getOptionsForFieldWeb(byFieldMap: Record<string, WebDropdownOption[]>, fieldName: string): WebDropdownOption[] {
-  if (!byFieldMap) return [];
-  if (Array.isArray(byFieldMap[fieldName]) && byFieldMap[fieldName].length > 0) {
-    return byFieldMap[fieldName];
-  }
-  const target = fieldName.trim().toLowerCase();
-  for (const k of Object.keys(byFieldMap)) {
-    if (k.trim().toLowerCase() === target && Array.isArray(byFieldMap[k]) && byFieldMap[k].length > 0) {
-      return byFieldMap[k];
-    }
-  }
+  const target = String(fieldName || '').trim().toLowerCase();
   const mkOpt = (id: string, field: string, value: string): WebDropdownOption => ({
     id,
     field,
@@ -530,21 +521,7 @@ function getOptionsForFieldWeb(byFieldMap: Record<string, WebDropdownOption[]>, 
     sortOrder: 1,
     usageCount: 0,
   });
-  if (target.includes('transport')) {
-    return [
-      mkOpt('m1', 'Mode of transport', 'App-based'),
-      mkOpt('m2', 'Mode of transport', 'Local'),
-      mkOpt('m3', 'Mode of transport', 'Scooter'),
-    ];
-  }
-  if (target.includes('project')) {
-    return [
-      mkOpt('p1', 'Project/Admin', 'CAP (all direct & indirect CAP expenses)'),
-      mkOpt('p2', 'Project/Admin', 'Project Ops (Scholastic, Financial Aid, Ops Lite)'),
-      mkOpt('p3', 'Project/Admin', 'COO\'s Office (Office Admin, Finance, Facilities)'),
-      mkOpt('p4', 'Project/Admin', 'Fundraising & Partnerships'),
-    ];
-  }
+
   if (target.includes('type') || target.includes('expense')) {
     return [
       mkOpt('t1', 'Type of expense', 'Accommodation'),
@@ -553,6 +530,17 @@ function getOptionsForFieldWeb(byFieldMap: Record<string, WebDropdownOption[]>, 
       mkOpt('t4', 'Type of expense', 'Intracity Travel'),
       mkOpt('t5', 'Type of expense', 'Worshop / Trainings'),
     ];
+  }
+
+  if (byFieldMap) {
+    if (Array.isArray(byFieldMap[fieldName]) && byFieldMap[fieldName].length > 0) {
+      return byFieldMap[fieldName];
+    }
+    for (const k of Object.keys(byFieldMap)) {
+      if (k.trim().toLowerCase() === target && Array.isArray(byFieldMap[k]) && byFieldMap[k].length > 0) {
+        return byFieldMap[k];
+      }
+    }
   }
   if (target.includes('location')) {
     return [

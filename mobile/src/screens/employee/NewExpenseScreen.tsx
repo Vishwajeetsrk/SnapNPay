@@ -123,31 +123,8 @@ function getOptionsForFieldMobile(
   byFieldMap: Record<string, Array<{ value: string; displayLabel: string }>>,
   fieldName: string
 ): Array<{ value: string; displayLabel: string }> {
-  if (!byFieldMap) return [];
-  if (Array.isArray(byFieldMap[fieldName]) && byFieldMap[fieldName].length > 0) {
-    return byFieldMap[fieldName];
-  }
-  const target = fieldName.trim().toLowerCase();
-  for (const k of Object.keys(byFieldMap)) {
-    if (k.trim().toLowerCase() === target && Array.isArray(byFieldMap[k]) && byFieldMap[k].length > 0) {
-      return byFieldMap[k];
-    }
-  }
-  if (target.includes('transport')) {
-    return [
-      { value: 'App-based', displayLabel: 'App-based' },
-      { value: 'Local', displayLabel: 'Local' },
-      { value: 'Scooter', displayLabel: 'Scooter' },
-    ];
-  }
-  if (target.includes('project')) {
-    return [
-      { value: 'CAP (all direct & indirect CAP expenses)', displayLabel: 'CAP (all direct & indirect CAP expenses)' },
-      { value: 'Project Ops (Scholastic, Financial Aid, Ops Lite)', displayLabel: 'Project Ops (Scholastic, Financial Aid, Ops Lite)' },
-      { value: 'COO\'s Office (Office Admin, Finance, Facilities)', displayLabel: 'COO\'s Office (Office Admin, Finance, Facilities)' },
-      { value: 'Fundraising & Partnerships', displayLabel: 'Fundraising & Partnerships' },
-    ];
-  }
+  const target = String(fieldName || '').trim().toLowerCase();
+
   if (target.includes('type') || target.includes('expense')) {
     return [
       { value: 'Accommodation', displayLabel: 'Accommodation' },
@@ -156,6 +133,17 @@ function getOptionsForFieldMobile(
       { value: 'Intracity Travel', displayLabel: 'Intracity Travel' },
       { value: 'Worshop / Trainings', displayLabel: 'Worshop / Trainings' },
     ];
+  }
+
+  if (byFieldMap) {
+    if (Array.isArray(byFieldMap[fieldName]) && byFieldMap[fieldName].length > 0) {
+      return byFieldMap[fieldName];
+    }
+    for (const k of Object.keys(byFieldMap)) {
+      if (k.trim().toLowerCase() === target && Array.isArray(byFieldMap[k]) && byFieldMap[k].length > 0) {
+        return byFieldMap[k];
+      }
+    }
   }
   if (target.includes('location')) {
     return [
