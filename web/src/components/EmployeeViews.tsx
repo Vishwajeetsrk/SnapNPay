@@ -547,10 +547,11 @@ function getOptionsForFieldWeb(byFieldMap: Record<string, WebDropdownOption[]>, 
   }
   if (target.includes('type') || target.includes('expense')) {
     return [
-      mkOpt('t1', 'Type of expense', 'Food Allowance'),
-      mkOpt('t2', 'Type of expense', 'Accommodation'),
-      mkOpt('t3', 'Type of expense', 'Travel / Conveyance'),
-      mkOpt('t4', 'Type of expense', 'Worshop / Trainings'),
+      mkOpt('t1', 'Type of expense', 'Accommodation'),
+      mkOpt('t2', 'Type of expense', 'Food Allowance'),
+      mkOpt('t3', 'Type of expense', 'Intercity'),
+      mkOpt('t4', 'Type of expense', 'Intracity'),
+      mkOpt('t5', 'Type of expense', 'Worshop / Trainings'),
     ];
   }
   if (target.includes('location')) {
@@ -1353,9 +1354,7 @@ export function NewExpenseView({
         <SmartSelectField
           label="Type of expense"
           fieldName="Type of expense"
-          options={getOptionsForFieldWeb(byField, 'Type of expense').filter(
-            (o) => !/^(intercity|intracity)$/i.test(o.value.trim())
-          )}
+          options={getOptionsForFieldWeb(byField, 'Type of expense')}
           value={expenseType}
           placeholder="Search Expense Type…"
           required

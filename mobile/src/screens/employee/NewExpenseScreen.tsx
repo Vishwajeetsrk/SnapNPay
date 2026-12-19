@@ -150,9 +150,10 @@ function getOptionsForFieldMobile(
   }
   if (target.includes('type') || target.includes('expense')) {
     return [
-      { value: 'Food Allowance', displayLabel: 'Food Allowance' },
       { value: 'Accommodation', displayLabel: 'Accommodation' },
-      { value: 'Travel / Conveyance', displayLabel: 'Travel / Conveyance' },
+      { value: 'Food Allowance', displayLabel: 'Food Allowance' },
+      { value: 'Intercity', displayLabel: 'Intercity' },
+      { value: 'Intracity', displayLabel: 'Intracity' },
       { value: 'Worshop / Trainings', displayLabel: 'Worshop / Trainings' },
     ];
   }
@@ -1119,9 +1120,7 @@ export function NewExpenseScreen() {
         {step === 2 ? (
           <SearchableDropdownField
             label="Type of Expense"
-            options={getOptionsForFieldMobile(listsByField, 'Type of expense').filter(
-              (o) => !/^(intercity|intracity)$/i.test(o.value.trim())
-            )}
+            options={getOptionsForFieldMobile(listsByField, 'Type of expense')}
             value={expenseType}
             placeholder="Tap to choose expense type…"
             required
