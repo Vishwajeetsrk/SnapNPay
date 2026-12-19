@@ -153,30 +153,47 @@ function upsertUserRecord_(actorEmail, input, ss) {
     const targetLookupEmail = normalizeEmail_(input && input.oldEmail) || email;
     const existing = getUserRecordByEmail_(targetLookupEmail, spreadsheet) || getUserRecordByEmail_(email, spreadsheet);
 
+    const nowIso = new Date().toISOString();
+    const driveFolderUrl = driveFolderId ? 'https://drive.google.com/drive/folders/' + driveFolderId : '';
+    const notesFolderUrl = notesFolderId ? 'https://drive.google.com/drive/folders/' + notesFolderId : '';
+
     const recordByHeader = {
-      email: email,
+      username: name,
       name: name,
-      sheetname: sheetName,
-      drivefolderid: driveFolderId,
+      email: email,
       role: role,
       active: active,
-      defaultproject: defaultProject
+      sheettabname: sheetName,
+      sheetname: sheetName,
+      userdrivefolderurl: driveFolderUrl,
+      billsfolderurl: driveFolderUrl,
+      drivefolderid: driveFolderId,
+      notesfolderurl: notesFolderUrl,
+      notesfolderid: notesFolderId,
+      mappingstatus: 'ADMIN-SUPPLIED / READY',
+      createdat: nowIso,
+      updatedat: nowIso,
+      defaultproject: defaultProject,
+      avatarurl: avatarUrl || ''
     };
-    if (avatarUrl !== undefined) {
-      recordByHeader.avatarurl = avatarUrl;
-      if (hMap.avatarurl === undefined) {
-        const nextCol = Math.max(lastCol, sh.getLastColumn()) + 1;
-        sh.getRange(1, nextCol).setValue('AvatarUrl');
-        hMap.avatarurl = nextCol - 1;
-      }
-    }
+
     const resolveHeaderCol = function(hKey) {
       const aliases = {
-        email: ['email', 'work email'],
+        username: ['user name'],
         name: ['name', 'user name', 'full name'],
+        email: ['email', 'work email'],
+        role: ['role'],
+        active: ['active'],
+        sheettabname: ['sheet tab name'],
         sheetname: ['sheetname', 'sheet tab name'],
+        userdrivefolderurl: ['user drive folder url'],
+        billsfolderurl: ['bills folder url'],
         drivefolderid: ['drivefolderid', 'bills folder url', 'user drive folder url'],
+        notesfolderurl: ['notes folder url'],
         notesfolderid: ['notesfolderid', 'notes folder url'],
+        mappingstatus: ['mapping status'],
+        createdat: ['created at'],
+        updatedat: ['updated at'],
         defaultproject: ['defaultproject', 'default project'],
         avatarurl: ['avatarurl', 'avatar url'],
       }[hKey] || [hKey];

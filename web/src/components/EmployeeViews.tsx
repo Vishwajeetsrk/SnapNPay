@@ -522,6 +522,17 @@ function getOptionsForFieldWeb(byFieldMap: Record<string, WebDropdownOption[]>, 
     usageCount: 0,
   });
 
+  if (byFieldMap) {
+    if (Array.isArray(byFieldMap[fieldName]) && byFieldMap[fieldName].length > 0) {
+      return byFieldMap[fieldName];
+    }
+    for (const k of Object.keys(byFieldMap)) {
+      if (k.trim().toLowerCase() === target && Array.isArray(byFieldMap[k]) && byFieldMap[k].length > 0) {
+        return byFieldMap[k];
+      }
+    }
+  }
+
   if (target.includes('type') || target.includes('expense')) {
     return [
       mkOpt('t1', 'Type of expense', 'Accommodation'),
@@ -532,15 +543,13 @@ function getOptionsForFieldWeb(byFieldMap: Record<string, WebDropdownOption[]>, 
     ];
   }
 
-  if (byFieldMap) {
-    if (Array.isArray(byFieldMap[fieldName]) && byFieldMap[fieldName].length > 0) {
-      return byFieldMap[fieldName];
-    }
-    for (const k of Object.keys(byFieldMap)) {
-      if (k.trim().toLowerCase() === target && Array.isArray(byFieldMap[k]) && byFieldMap[k].length > 0) {
-        return byFieldMap[k];
-      }
-    }
+  if (target.includes('project')) {
+    return [
+      mkOpt('p1', 'Project / Admin', 'CAP (all direct & indirect CAP expenses)'),
+      mkOpt('p2', 'Project / Admin', 'Project Ops (Scholastic, Financial Aid, Ops Lite)'),
+      mkOpt('p3', 'Project / Admin', 'COO\'s Office (Office Admin, Finance, Facilities)'),
+      mkOpt('p4', 'Project / Admin', 'Fundraising & Partnerships'),
+    ];
   }
   if (target.includes('location')) {
     return [
@@ -1273,7 +1282,7 @@ export function NewExpenseView({
     { id: 7, label: `7 Bills (Max ${maxBills})`, title: `Attach Bills (Max ${maxBills} Files)`, icon: <Receipt size={13} />, done: bills.length > 0 },
     { id: 8, label: '8 Amount', title: 'Amount (INR)', icon: <IndianRupee size={13} />, done: Number(enteredAmount) > 0 },
     { id: 9, label: '9 Comments', title: 'Comments (Optional)', icon: <MessageSquarePlus size={13} />, done: Boolean(comments.trim() || commentPhoto) },
-    { id: 10, label: '10 Project', title: 'Project', icon: <Briefcase size={13} />, done: Boolean(projectAdmin) },
+    { id: 10, label: '10 Project/Admin', title: 'Project / Admin', icon: <Briefcase size={13} />, done: Boolean(projectAdmin) },
     { id: 11, label: '11 Review & Submit', title: 'Review Expense & Submit', icon: <Eye size={13} />, done: false },
   ];
 
@@ -1522,11 +1531,11 @@ export function NewExpenseView({
 
       {step === 10 ? (
         <SmartSelectField
-          label="Project"
-          fieldName="Project"
-          options={getOptionsForFieldWeb(byField, 'Project')}
+          label="Project / Admin"
+          fieldName="Project/Admin"
+          options={getOptionsForFieldWeb(byField, 'Project/Admin')}
           value={projectAdmin}
-          placeholder="Select Project…"
+          placeholder="Select Project / Admin…"
           required={Boolean(branding.requireProjectAdmin)}
           onSelect={setProjectAdmin}
         />

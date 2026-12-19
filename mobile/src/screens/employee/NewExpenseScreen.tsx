@@ -82,7 +82,7 @@ const STAGES = [
   { id: 7, label: 'Bills', title: 'Bills (Max 5)', icon: 'receipt-outline' },
   { id: 8, label: 'Amount', title: 'Amount (INR)', icon: 'cash-outline' },
   { id: 9, label: 'Comments', title: 'Comments (Optional)', icon: 'chatbubble-ellipses-outline' },
-  { id: 10, label: 'Project', title: 'Project', icon: 'briefcase-outline' },
+  { id: 10, label: 'Project/Admin', title: 'Project / Admin', icon: 'briefcase-outline' },
   { id: 11, label: 'Review', title: 'Review & Submit', icon: 'eye-outline' },
 ] as const;
 
@@ -125,6 +125,17 @@ function getOptionsForFieldMobile(
 ): Array<{ value: string; displayLabel: string }> {
   const target = String(fieldName || '').trim().toLowerCase();
 
+  if (byFieldMap) {
+    if (Array.isArray(byFieldMap[fieldName]) && byFieldMap[fieldName].length > 0) {
+      return byFieldMap[fieldName];
+    }
+    for (const k of Object.keys(byFieldMap)) {
+      if (k.trim().toLowerCase() === target && Array.isArray(byFieldMap[k]) && byFieldMap[k].length > 0) {
+        return byFieldMap[k];
+      }
+    }
+  }
+
   if (target.includes('type') || target.includes('expense')) {
     return [
       { value: 'Accommodation', displayLabel: 'Accommodation' },
@@ -135,15 +146,13 @@ function getOptionsForFieldMobile(
     ];
   }
 
-  if (byFieldMap) {
-    if (Array.isArray(byFieldMap[fieldName]) && byFieldMap[fieldName].length > 0) {
-      return byFieldMap[fieldName];
-    }
-    for (const k of Object.keys(byFieldMap)) {
-      if (k.trim().toLowerCase() === target && Array.isArray(byFieldMap[k]) && byFieldMap[k].length > 0) {
-        return byFieldMap[k];
-      }
-    }
+  if (target.includes('project')) {
+    return [
+      { value: 'CAP (all direct & indirect CAP expenses)', displayLabel: 'CAP (all direct & indirect CAP expenses)' },
+      { value: 'Project Ops (Scholastic, Financial Aid, Ops Lite)', displayLabel: 'Project Ops (Scholastic, Financial Aid, Ops Lite)' },
+      { value: 'COO\'s Office (Office Admin, Finance, Facilities)', displayLabel: 'COO\'s Office (Office Admin, Finance, Facilities)' },
+      { value: 'Fundraising & Partnerships', displayLabel: 'Fundraising & Partnerships' },
+    ];
   }
   if (target.includes('location')) {
     return [
@@ -1253,11 +1262,11 @@ export function NewExpenseScreen() {
 
         {step === 10 ? (
           <SearchableDropdownField
-            label="Project"
-            options={getOptionsForFieldMobile(listsByField, 'Project')}
+            label="Project / Admin"
+            options={getOptionsForFieldMobile(listsByField, 'Project/Admin')}
             value={projectAdmin}
-            recentValues={recentChoices.recentValues?.['Project'] || recentChoices.recentValues?.['Project/Admin'] || []}
-            placeholder="Tap to choose Project…"
+            recentValues={recentChoices.recentValues?.['Project/Admin'] || []}
+            placeholder="Tap to choose Project / Admin…"
             required={Boolean(boot.data?.branding.requireProjectAdmin)}
             onSelect={setProjectAdmin}
           />
