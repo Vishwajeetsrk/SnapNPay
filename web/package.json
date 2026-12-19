@@ -14,6 +14,7 @@
   "dependencies": {
     "@assistant-ui/react": "^0.15.40",
     "@assistant-ui/react-markdown": "^0.14.27",
+    "@vercel/speed-insights": "^2.1.1",
     "clsx": "^2.1.1",
     "firebase": "^11.4.0",
     "firebase-admin": "^14.6.0",
