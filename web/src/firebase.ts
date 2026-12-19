@@ -57,12 +57,19 @@ export async function signInWebGoogle(): Promise<{ firebaseIdToken: string } | n
     return { firebaseIdToken };
   } catch (err) {
     const code = (err as { code?: string })?.code || '';
-    if (code === 'auth/popup-blocked' || code === 'auth/cancelled-popup-request' || code === 'auth/operation-not-supported-in-this-environment') {
-      await signInWithRedirect(auth, provider);
-      return null;
+    if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+      throw new Error('Google Sign-In window was closed. Please tap Google Sign-In again or use Email & Password.');
     }
-    if (code === 'auth/popup-closed-by-user') {
-      throw new Error('Google Sign-In window was closed. Tap Google Sign-In again or use Work Email & Password.');
+    if (code === 'auth/popup-blocked' || code === 'auth/operation-not-supported-in-this-environment') {
+      try {
+        await signInWithRedirect(auth, provider);
+        return null;
+      } catch (redirectErr) {
+        throw new Error('Google Sign-In redirect blocked. Please allow popups or sign in with Work Email.');
+      }
+    }
+    if (code === 'auth/unauthorized-domain') {
+      throw new Error('Domain not authorized in Firebase Console. Add websnapnpay.vercel.app & snapnpay-web.vishwajeetsrk.workers.dev to Authorized Domains.');
     }
     throw err;
   }
