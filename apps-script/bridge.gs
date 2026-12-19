@@ -499,7 +499,11 @@ function doPost(e) {
     if (action === 'resolveUser') {
       const lookupEmail = normalizeEmail_(payload.email || '');
       if (!lookupEmail) throw new Error('SNP-AUTH-001: Missing email.');
-      const lookupUser = getUserRecordByEmail_(lookupEmail, ss);
+      let lookupUser = getUserRecordByEmail_(lookupEmail, ss);
+      if (!lookupUser || !lookupUser.active) {
+        if (typeof getAllUsers_ === 'function') getAllUsers_(ss, true);
+        lookupUser = getUserRecordByEmail_(lookupEmail, ss);
+      }
       if (!lookupUser) return bridgeJsonResponse_({ ok: true, data: null });
       return bridgeJsonResponse_({
         ok: true,

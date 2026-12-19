@@ -200,7 +200,9 @@ function estimateDataUrlBytes_(dataUrl) {
 }
 
 function toBool_(value) {
-  return value === true || String(value).trim().toLowerCase() === 'true';
+  if (value === true) return true;
+  const v = String(value).trim().toLowerCase();
+  return v === 'true' || v === 'yes' || v === 'y' || v === '1' || v === 'active';
 }
 
 function renderTemplate_(template, vars) {
