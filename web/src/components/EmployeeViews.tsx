@@ -887,16 +887,19 @@ export function NewExpenseView({
       if (entry.kind === 'COMMENT') setCommentPhoto((p) => (p ? { ...p, ...patch } : null));
       else setBills((prev) => prev.map((x) => (x.id === entry.id ? { ...x, ...patch } : x)));
     };
-    update({ stage: 'UPLOADING', progress: 55, error: undefined });
+    update({ stage: 'UPLOADING', progress: 5, error: undefined });
     try {
-      const res = await extendedWebApi.uploadDocument({
-        filename: entry.filename,
-        mimeType: entry.mimeType,
-        base64Content: entry.base64Content,
-        kind: entry.kind,
-        recordId,
-        billNumber,
-      });
+      const res = await extendedWebApi.uploadDocument(
+        {
+          filename: entry.filename,
+          mimeType: entry.mimeType,
+          base64Content: entry.base64Content,
+          kind: entry.kind,
+          recordId,
+          billNumber,
+        },
+        (pct) => update({ stage: pct >= 95 ? 'VERIFYING' : 'UPLOADING', progress: pct })
+      );
       update({
         stage: 'COMPLETE',
         progress: 100,

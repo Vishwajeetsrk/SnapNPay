@@ -109,18 +109,61 @@ export const extendedWebApi = {
     });
   },
 
-  uploadDocument(payload: {
-    filename: string;
-    mimeType: string;
-    base64Content: string;
-    kind: 'BILL' | 'GPAY' | 'COMMENT';
-    recordId?: string;
-    billNumber?: number;
-  }) {
-    return apiJson<{ document: { documentId: string; driveFileId: string; driveUrl: string } }>(
-      '/api/documents/upload',
-      { method: 'POST', body: JSON.stringify(payload) }
-    );
+  uploadDocument(
+    payload: {
+      filename: string;
+      mimeType: string;
+      base64Content: string;
+      kind: 'BILL' | 'GPAY' | 'COMMENT';
+      recordId?: string;
+      billNumber?: number;
+    },
+    onProgress?: (pct: number) => void
+  ): Promise<{ document: { documentId: string; driveFileId: string; driveUrl: string } }> {
+    if (typeof XMLHttpRequest === 'undefined') {
+      return apiJson<{ document: { documentId: string; driveFileId: string; driveUrl: string } }>(
+        '/api/documents/upload',
+        { method: 'POST', body: JSON.stringify(payload) }
+      );
+    }
+    return new Promise((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      const token = getWebToken();
+      xhr.open('POST', `${resolveApiBase()}/api/documents/upload`);
+      xhr.timeout = 55_000;
+      xhr.setRequestHeader('Content-Type', 'application/json');
+      if (token) xhr.setRequestHeader('Authorization', `Bearer ${token}`);
+      xhr.upload.onprogress = (evt) => {
+        if (evt.lengthComputable && evt.total > 0) {
+          const pct = Math.max(5, Math.min(92, Math.round((evt.loaded / evt.total) * 90)));
+          onProgress?.(pct);
+        }
+      };
+      xhr.upload.onload = () => {
+        onProgress?.(95);
+      };
+      xhr.onload = () => {
+        try {
+          const json = JSON.parse(xhr.responseText || '{}') as {
+            ok?: boolean;
+            message?: string;
+            error?: string;
+            document?: { documentId: string; driveFileId: string; driveUrl: string };
+          };
+          if (xhr.status >= 200 && xhr.status < 300 && json.ok !== false && json.document) {
+            onProgress?.(100);
+            resolve({ document: json.document });
+          } else {
+            reject(new Error(json.message || json.error || `Upload failed (${xhr.status})`));
+          }
+        } catch {
+          reject(new Error(`Upload failed (${xhr.status})`));
+        }
+      };
+      xhr.ontimeout = () => reject(new Error('Upload timed out after 55s while uploading to Google Drive.'));
+      xhr.onerror = () => reject(new Error('Network error while uploading receipt.'));
+      xhr.send(JSON.stringify(payload));
+    });
   },
 
   adminUpdateBrandingFull(patch: Record<string, unknown>) {

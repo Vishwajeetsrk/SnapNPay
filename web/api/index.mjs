@@ -5905,6 +5905,7 @@ async function handleAiOpsRoute(params) {
 }
 
 // ../backend/src/app.ts
+var recentUploadDedupeCache = /* @__PURE__ */ new Map();
 var DEFAULT_ALLOWED_ORIGINS = [
   "https://websnapnpay.vercel.app",
   "https://snapnpay-web.vishwajeetsrk.workers.dev"
@@ -6258,6 +6259,27 @@ function createAppServer(env, repo, googleTokenVerifier, firebaseTokenVerifier) 
         respond(200, { ok: true, summary }, "no-store");
         return;
       }
+      if (method === "GET" && path3 === "/api/sync") {
+        const sinceRaw = String(url.searchParams.get("since") || "").trim();
+        const sinceMs = sinceRaw ? Date.parse(sinceRaw) : 0;
+        const [branding, list] = await Promise.all([
+          repo.getBranding(user.email),
+          recordsSvc.listForUser(user, { page: 1, pageSize: 100 })
+        ]);
+        const changedRecords = Number.isFinite(sinceMs) && sinceMs > 0 ? list.items.filter((r) => Date.parse(r.updatedAt || r.createdAt || "") > sinceMs) : list.items;
+        respond(
+          200,
+          {
+            ok: true,
+            version: branding.configVersion || "",
+            serverTime: (/* @__PURE__ */ new Date()).toISOString(),
+            changedRecords,
+            total: changedRecords.length
+          },
+          "no-store"
+        );
+        return;
+      }
       if (method === "GET" && path3 === "/api/records") {
         if (url.searchParams.get("refresh") === "1") {
           const cacheCapable = repo;
@@ -6342,6 +6364,12 @@ function createAppServer(env, repo, googleTokenVerifier, firebaseTokenVerifier) 
         const billNumber = Number.isInteger(billNumRaw) && billNumRaw >= 1 && billNumRaw <= 10 ? billNumRaw : void 0;
         const validated = validateUploadedFile(filename, mimeType, base64Content, branding);
         const fileHash = crypto5.createHash("sha256").update(base64Content).digest("hex");
+        const dedupeKey = `${user.userId}:${recordId}:${kind}:${fileHash}`;
+        const cachedDoc = recentUploadDedupeCache.get(dedupeKey);
+        if (cachedDoc && cachedDoc.expiresAt > Date.now()) {
+          respond(200, { ok: true, document: cachedDoc.doc, deduplicated: true });
+          return;
+        }
         const doc = await repo.storeDocument({
           userId: user.userId,
           actorEmail: user.email,
@@ -6354,6 +6382,11 @@ function createAppServer(env, repo, googleTokenVerifier, firebaseTokenVerifier) 
           folderId: user.driveFolderId || "ROOT",
           base64Content
         });
+        recentUploadDedupeCache.set(dedupeKey, { doc, expiresAt: Date.now() + 15 * 60 * 1e3 });
+        if (recentUploadDedupeCache.size > 500) {
+          const oldest = recentUploadDedupeCache.keys().next().value;
+          if (oldest) recentUploadDedupeCache.delete(oldest);
+        }
         await repo.appendAudit({
           logId: newUuid(),
           userId: user.userId,

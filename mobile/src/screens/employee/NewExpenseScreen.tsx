@@ -653,26 +653,25 @@ export function NewExpenseScreen() {
     recordId?: string,
     billNumber?: number
   ) {
-    updateFileStage(target, file.id, 'UPLOADING', 60);
+    updateFileStage(target, file.id, 'UPLOADING', 5);
     try {
-      const res =
-        target === 'COMMENT'
-          ? await mobileExtendedApi.uploadDocument({
-            filename: file.filename,
-            mimeType: file.mimeType,
-            base64Content: file.base64Content,
-            kind: 'COMMENT',
-            recordId,
-          })
-          : await mobileApi.uploadDocument({
-            filename: file.filename,
-            mimeType: file.mimeType,
-            base64Content: file.base64Content,
-            kind: target,
-            recordId,
-            billNumber,
-          });
-      updateFileStage(target, file.id, 'VERIFYING', 90);
+      const res = await mobileExtendedApi.uploadDocument(
+        {
+          filename: file.filename,
+          mimeType: file.mimeType,
+          base64Content: file.base64Content,
+          kind: target === 'COMMENT' ? 'COMMENT' : target,
+          recordId,
+          billNumber: target === 'COMMENT' ? undefined : billNumber,
+        },
+        (pct) =>
+          updateFileStage(
+            target,
+            file.id,
+            pct >= 95 ? 'VERIFYING' : 'UPLOADING',
+            pct
+          )
+      );
       if (!res.document.driveFileId || !res.document.driveUrl) {
         updateFileStage(target, file.id, 'FAILED', 0, 'Verification missing Drive ID');
         throw new Error('Drive upload verification failed.');

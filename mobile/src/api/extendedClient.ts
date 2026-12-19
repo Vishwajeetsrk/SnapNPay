@@ -50,14 +50,59 @@ export const mobileExtendedApi = {
     return mobileExtendedRequest<{ user: MobileUser }>('/api/profile', 'PATCH', patch);
   },
 
-  uploadDocument(payload: {
-    filename: string;
-    mimeType: string;
-    base64Content: string;
-    kind: 'BILL' | 'GPAY' | 'COMMENT';
-    recordId?: string;
-    billNumber?: number;
-  }) {
-    return mobileExtendedRequest<{ document: MobileDocument }>('/api/documents/upload', 'POST', payload);
+  async uploadDocument(
+    payload: {
+      filename: string;
+      mimeType: string;
+      base64Content: string;
+      kind: 'BILL' | 'GPAY' | 'COMMENT';
+      recordId?: string;
+      billNumber?: number;
+    },
+    onProgress?: (pct: number) => void
+  ): Promise<{ document: MobileDocument }> {
+    if (typeof XMLHttpRequest === 'undefined') {
+      return mobileExtendedRequest<{ document: MobileDocument }>('/api/documents/upload', 'POST', payload);
+    }
+    const baseUrl = getPublicApiUrl().replace(/\/+$/, '');
+    const token = await getSessionToken();
+    return new Promise((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open('POST', `${baseUrl}/api/documents/upload`);
+      xhr.timeout = 55_000;
+      xhr.setRequestHeader('Content-Type', 'application/json');
+      if (token) xhr.setRequestHeader('Authorization', `Bearer ${token}`);
+      xhr.upload.onprogress = (evt) => {
+        if (evt.lengthComputable && evt.total > 0) {
+          const pct = Math.max(5, Math.min(92, Math.round((evt.loaded / evt.total) * 90)));
+          onProgress?.(pct);
+        }
+      };
+      xhr.upload.onload = () => {
+        onProgress?.(95);
+      };
+      xhr.onload = () => {
+        try {
+          const json = JSON.parse(xhr.responseText || '{}') as {
+            ok?: boolean;
+            message?: string;
+            error?: string;
+            document?: MobileDocument;
+          };
+          if (xhr.status >= 200 && xhr.status < 300 && json.ok !== false && json.document) {
+            onProgress?.(100);
+            resolve({ document: json.document });
+          } else {
+            reject(new Error(json.message || json.error || `Request failed (${xhr.status})`));
+          }
+        } catch {
+          reject(new Error(`Request failed (${xhr.status})`));
+        }
+      };
+      xhr.ontimeout = () =>
+        reject(new Error('Request timed out after 55s. Google Workspace may still be waking up — please retry.'));
+      xhr.onerror = () => reject(new Error('Network error while uploading receipt.'));
+      xhr.send(JSON.stringify(payload));
+    });
   },
 };

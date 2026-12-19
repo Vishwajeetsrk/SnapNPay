@@ -17,7 +17,10 @@ import { NotFoundError, RecordService } from './services/recordService.ts';
 import { createAiOpsServices, handleAiOpsRoute } from './routes/aiOpsRoutes.ts';
 import { executeAdminAiCheckForRecord } from './services/aiWorkspaceToolsHelpers.ts';
 import { validateEmail, validateUploadedFile, ValidationError } from './services/validationService.ts';
+import type { DocumentRecord } from './types/domain.ts';
 import { newUuid } from './utils/crypto.ts';
+
+const recentUploadDedupeCache = new Map<string, { doc: DocumentRecord; expiresAt: number }>();
 
 const DEFAULT_ALLOWED_ORIGINS = [
   'https://websnapnpay.vercel.app',
@@ -448,6 +451,31 @@ export function createAppServer(
         return;
       }
 
+      if (method === 'GET' && path === '/api/sync') {
+        const sinceRaw = String(url.searchParams.get('since') || '').trim();
+        const sinceMs = sinceRaw ? Date.parse(sinceRaw) : 0;
+        const [branding, list] = await Promise.all([
+          repo.getBranding(user.email),
+          recordsSvc.listForUser(user, { page: 1, pageSize: 100 }),
+        ]);
+        const changedRecords =
+          Number.isFinite(sinceMs) && sinceMs > 0
+            ? list.items.filter((r) => Date.parse(r.updatedAt || r.createdAt || '') > sinceMs)
+            : list.items;
+        respond(
+          200,
+          {
+            ok: true,
+            version: branding.configVersion || '',
+            serverTime: new Date().toISOString(),
+            changedRecords,
+            total: changedRecords.length,
+          },
+          'no-store'
+        );
+        return;
+      }
+
       if (method === 'GET' && path === '/api/records') {
         if (url.searchParams.get('refresh') === '1') {
           const cacheCapable = repo as unknown as { clearRecordsCache?: () => void };
@@ -539,6 +567,12 @@ export function createAppServer(
 
         const validated = validateUploadedFile(filename, mimeType, base64Content, branding);
         const fileHash = crypto.createHash('sha256').update(base64Content).digest('hex');
+        const dedupeKey = `${user.userId}:${recordId}:${kind}:${fileHash}`;
+        const cachedDoc = recentUploadDedupeCache.get(dedupeKey);
+        if (cachedDoc && cachedDoc.expiresAt > Date.now()) {
+          respond(200, { ok: true, document: cachedDoc.doc, deduplicated: true });
+          return;
+        }
         const doc = await repo.storeDocument({
           userId: user.userId,
           actorEmail: user.email,
@@ -551,6 +585,11 @@ export function createAppServer(
           folderId: user.driveFolderId || 'ROOT',
           base64Content,
         });
+        recentUploadDedupeCache.set(dedupeKey, { doc, expiresAt: Date.now() + 15 * 60 * 1000 });
+        if (recentUploadDedupeCache.size > 500) {
+          const oldest = recentUploadDedupeCache.keys().next().value;
+          if (oldest) recentUploadDedupeCache.delete(oldest);
+        }
         await repo.appendAudit({
           logId: newUuid(),
           userId: user.userId,
