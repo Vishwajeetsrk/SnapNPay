@@ -93,11 +93,84 @@ function setupSnapNPay() {
   seedIntegrationsSheet_(ss);
   seedEmailTemplatesSheet_(ss);
   seedEnvironmentSheet_(ss);
+  importDropdownsSheetIntoLists_(ss);
+  linkEmployeeTabDriveHeaders_(ss);
 
   return {
     ok: true,
-    message: 'SnapNPay support and configuration sheets are ready. Populate SnapNPay_Users, SnapNPay_Organization, and SnapNPay_Lists (or import from config/seed_lists.*.json) before testing.'
+    message: 'SnapNPay support and configuration sheets are ready, dropdowns synced from SnapNPay_Dropdowns, and Bills/Comments Drive links attached to employee tabs.'
   };
+}
+
+function importDropdownsSheetIntoLists_(ss) {
+  const listsSh = ss.getSheetByName(SHEETS.LISTS);
+  const ddSh = ss.getSheetByName('SnapNPay_Dropdowns');
+  if (!listsSh || !ddSh || listsSh.getLastRow() > 1 || ddSh.getLastRow() < 2) return 0;
+
+  const lastCol = Math.max(1, ddSh.getLastColumn());
+  const headers = ddSh.getRange(1, 1, 1, lastCol).getValues()[0];
+  const values = ddSh.getRange(2, 1, ddSh.getLastRow() - 1, lastCol).getValues();
+  const rowsToWrite = [];
+  const now = nowIso_();
+
+  for (let c = 0; c < headers.length; c++) {
+    const fieldName = String(headers[c] || '').trim();
+    if (!fieldName) continue;
+    let sort = 1;
+    for (let r = 0; r < values.length; r++) {
+      const val = String(values[r][c] || '').trim();
+      if (!val) continue;
+      rowsToWrite.push([fieldName, val, val, true, sort++, now, 'setupSnapNPay']);
+    }
+  }
+  if (rowsToWrite.length > 0) {
+    listsSh.getRange(2, 1, rowsToWrite.length, LIST_HEADERS.length).setValues(rowsToWrite);
+    if (typeof cacheRemove_ === 'function') cacheRemove_(CACHE_KEYS_.LISTS);
+  }
+  return rowsToWrite.length;
+}
+
+function linkEmployeeTabDriveHeaders_(ss) {
+  if (typeof SpreadsheetApp === 'undefined' || typeof SpreadsheetApp.newRichTextValue !== 'function') return 0;
+  if (typeof getAllUsers_ !== 'function' || typeof findSheetByNameCompat_ !== 'function') return 0;
+
+  const users = getAllUsers_(ss, true);
+  let linkedCount = 0;
+  users.forEach(function(u) {
+    if (!u || !u.sheetName) return;
+    const sh = findSheetByNameCompat_(ss, u.sheetName);
+    if (!sh || sh.getLastRow() < 1) return;
+
+    const key = String(u.name || u.sheetName || '').trim().toLowerCase();
+    const billsId = extractDriveId_(u.driveFolderId || (typeof CANONICAL_BILLS_FOLDERS_ !== 'undefined' && CANONICAL_BILLS_FOLDERS_[key]) || '');
+    const notesId = extractDriveId_(u.notesFolderId || (typeof CANONICAL_NOTES_FOLDERS_ !== 'undefined' && CANONICAL_NOTES_FOLDERS_[key]) || '');
+    if (!billsId && !notesId) return;
+
+    const scanRows = Math.min(4, sh.getLastRow());
+    const lastCol = Math.max(1, sh.getLastColumn());
+    const grid = sh.getRange(1, 1, scanRows, lastCol).getValues();
+    for (let r = 0; r < grid.length; r++) {
+      for (let c = 0; c < grid[r].length; c++) {
+        const text = String(grid[r][c] || '').trim();
+        const norm = normalizeHeader_(text);
+        let url = '';
+        if (norm === 'bills' && billsId) {
+          url = 'https://drive.google.com/drive/folders/' + billsId + '?usp=sharing';
+        } else if (norm === 'comments' && notesId) {
+          url = 'https://drive.google.com/drive/folders/' + notesId + '?usp=sharing';
+        }
+        if (url) {
+          const cell = sh.getRange(r + 1, c + 1);
+          if (typeof cell.setRichTextValue === 'function') {
+            const rt = SpreadsheetApp.newRichTextValue().setText(text).setLinkUrl(url).build();
+            cell.setRichTextValue(rt);
+            linkedCount++;
+          }
+        }
+      }
+    }
+  });
+  return linkedCount;
 }
 
 function ensureSheetWithHeaders_(ss, name, headers) {
