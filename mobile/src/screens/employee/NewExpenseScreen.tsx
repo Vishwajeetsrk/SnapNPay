@@ -1292,9 +1292,9 @@ export function NewExpenseScreen() {
               <Ionicons
                 name={isOnline ? 'cloud-done-outline' : 'cloud-offline-outline'}
                 size={16}
-                color={isOnline ? '#16A34A' : '#92400E'}
+                color={isOnline ? T.primary : '#92400E'}
               />
-              <Text style={[styles.statusBannerText, { color: isOnline ? '#166534' : '#92400E' }]}>
+              <Text style={[styles.statusBannerText, { color: isOnline ? T.primary : '#92400E' }]}>
                 {isOnline
                   ? 'Connected • Ready to upload and submit'
                   : 'Offline • Will save on device and wait for connection'}
@@ -1418,13 +1418,13 @@ export function NewExpenseScreen() {
             <View
               style={[
                 styles.outcomeIcon,
-                { backgroundColor: (outcome.billsCount ?? 0) > 0 ? '#DCFCE7' : '#FEF3C7' },
+                { backgroundColor: (outcome.billsCount ?? 0) > 0 ? '#FEF9C3' : '#FEF3C7' },
               ]}
             >
               <Ionicons
                 name={(outcome.billsCount ?? 0) > 0 ? 'checkmark-circle' : 'alert-circle'}
                 size={32}
-                color={(outcome.billsCount ?? 0) > 0 ? '#16A34A' : '#D97706'}
+                color={(outcome.billsCount ?? 0) > 0 ? T.primary : '#D97706'}
               />
             </View>
             <Text style={styles.outcomeTitle}>
@@ -1582,12 +1582,14 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    backgroundColor: '#DCFCE7',
+    backgroundColor: '#FEF9C3',
+    borderWidth: 1,
+    borderColor: '#FDE047',
     paddingHorizontal: 10,
     paddingVertical: 5,
     borderRadius: 999,
   },
-  autosaveText: { fontSize: 12, fontWeight: '700', color: '#166534' },
+  autosaveText: { fontSize: 12, fontWeight: '700', color: T.primary },
   quickFillBtn: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1757,7 +1759,7 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     borderWidth: 1,
   },
-  statusBannerOnline: { backgroundColor: '#DCFCE7', borderColor: '#86EFAC' },
+  statusBannerOnline: { backgroundColor: '#FEF9C3', borderColor: '#FDE047' },
   statusBannerOffline: { backgroundColor: '#FFFBEB', borderColor: '#FDE68A' },
   statusBannerText: { fontSize: 12.5, fontWeight: '700', flex: 1 },
   revSection: {

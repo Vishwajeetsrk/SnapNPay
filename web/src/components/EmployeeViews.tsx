@@ -1648,8 +1648,8 @@ export function NewExpenseView({
           className="card"
           style={{
             marginTop: 14,
-            borderColor: outcome.billsCount > 0 ? '#86EFAC' : '#FCD34D',
-            background: outcome.billsCount > 0 ? '#DCFCE7' : '#FFFBEB',
+            borderColor: '#FDE047',
+            background: '#FEF9C3',
           }}
         >
           <div
@@ -1658,7 +1658,7 @@ export function NewExpenseView({
               alignItems: 'center',
               gap: 10,
               fontWeight: 800,
-              color: outcome.billsCount > 0 ? '#166534' : '#92400E',
+              color: '#142847',
               fontSize: 16,
             }}
           >

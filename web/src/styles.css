@@ -386,9 +386,9 @@ a {
 }
 
 .badge-ok {
-  background: #dcfce7;
-  color: #166534;
-  border: 1px solid #86efac;
+  background: #fef9c3;
+  color: #142847;
+  border: 1px solid #fde047;
 }
 
 .badge-warn {
@@ -552,9 +552,9 @@ table.data-table th {
 }
 
 .stage-pill.done {
-  background: #dcfce7;
-  border-color: #86efac;
-  color: #166534;
+  background: #fef9c3;
+  border-color: #fde047;
+  color: #142847;
 }
 
 .stage-pill.active {
@@ -782,16 +782,16 @@ table.data-table th {
   border-radius: 999px;
   font-size: 11.5px;
   font-weight: 700;
-  color: #166534;
-  background: #dcfce7;
-  border: 1px solid #86efac;
+  color: #142847;
+  background: #fef9c3;
+  border: 1px solid #fde047;
 }
 
 .live-dot-pulse {
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: #16a34a;
+  background: #fdbf08;
   animation: snpLivePulse 1.8s ease-in-out infinite;
 }
 
