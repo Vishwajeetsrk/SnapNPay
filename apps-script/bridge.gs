@@ -2161,7 +2161,18 @@ function bridgeAiAdminCellPatch_(actor, payload, runtime, ss) {
 
 function bridgeAiOpsStateGet_() {
   const props = PropertiesService.getScriptProperties();
-  const raw = props ? props.getProperty('SNP_AI_OPS_ENCRYPTED_STATE') : '';
+  if (!props) return { empty: true, state: null };
+  const chunkCount = Number(props.getProperty('SNP_AI_OPS_ENCRYPTED_STATE_CHUNKS') || '0');
+  let raw = '';
+  if (chunkCount > 0) {
+    const parts = [];
+    for (let i = 0; i < chunkCount; i++) {
+      parts.push(props.getProperty('SNP_AI_OPS_ENCRYPTED_STATE_' + i) || '');
+    }
+    raw = parts.join('');
+  } else {
+    raw = props.getProperty('SNP_AI_OPS_ENCRYPTED_STATE') || '';
+  }
   if (!raw) return { empty: true, state: null };
   try {
     return { empty: false, state: JSON.parse(raw) };
@@ -2175,11 +2186,22 @@ function bridgeAiOpsStatePut_(payload) {
     const props = PropertiesService.getScriptProperties();
     const state = payload && payload.state ? payload.state : {};
     const serialized = JSON.stringify(state);
-    if (serialized.length > 450000) {
-      throw new Error('SNP-VALID-001: AI Operations state payload exceeds ScriptProperties capacity.');
+    if (serialized.length > 360000) {
+      throw new Error('SNP-VALID-001: AI Operations state payload exceeds ScriptProperties total capacity.');
     }
-    props.setProperty('SNP_AI_OPS_ENCRYPTED_STATE', serialized);
-    return { ok: true, savedBytes: serialized.length };
+    // Apps Script PropertiesService enforces a 9 KB per-property limit; chunk at 8,000 chars.
+    const CHUNK_SIZE = 8000;
+    const prevChunks = Number(props.getProperty('SNP_AI_OPS_ENCRYPTED_STATE_CHUNKS') || '0');
+    const totalChunks = Math.max(1, Math.ceil(serialized.length / CHUNK_SIZE));
+    for (let i = 0; i < totalChunks; i++) {
+      props.setProperty('SNP_AI_OPS_ENCRYPTED_STATE_' + i, serialized.slice(i * CHUNK_SIZE, (i + 1) * CHUNK_SIZE));
+    }
+    for (let j = totalChunks; j < prevChunks; j++) {
+      props.deleteProperty('SNP_AI_OPS_ENCRYPTED_STATE_' + j);
+    }
+    props.setProperty('SNP_AI_OPS_ENCRYPTED_STATE_CHUNKS', String(totalChunks));
+    props.deleteProperty('SNP_AI_OPS_ENCRYPTED_STATE');
+    return { ok: true, savedBytes: serialized.length, chunks: totalChunks };
   });
 }
 

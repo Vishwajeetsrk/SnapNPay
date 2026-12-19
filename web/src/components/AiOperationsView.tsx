@@ -803,28 +803,14 @@ export function AiOperationsView() {
     <div className="rounded-3xl border border-[#E8E6E3] bg-[#faf9f7] overflow-hidden shadow-xs">
       <header className="sticky top-0 z-30 bg-white border-b border-[#E8E6E3]">
         <div className="min-h-16 px-4 md:px-6 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="w-9 h-9 rounded-lg bg-white border border-[#E8E6E3] flex items-center justify-center shrink-0 overflow-hidden shadow-xs p-1">
-              {!logoImgErr ? (
-                <img
-                  src="/guardians-logo.png"
-                  alt="Guardians of Dreams"
-                  className="w-full h-full object-contain"
-                  onError={() => setLogoImgErr(true)}
-                />
-              ) : (
-                <GuardiansUmbrellaSvg size={22} />
-              )}
-            </div>
-            <div className="flex items-center gap-2.5 min-w-0">
-              <h3 className="m-0 font-semibold text-[#1A1F2E] text-base sm:text-lg tracking-tight truncate">
-                SnapNPay Admin
-              </h3>
-              <span className="text-[#E8E6E3] hidden sm:inline">|</span>
-              <span className="font-medium text-[#64748b] text-sm hidden sm:inline truncate">
-                AI Operations
-              </span>
-            </div>
+          <div className="flex items-center gap-2.5 min-w-0">
+            <h3 className="m-0 font-semibold text-[#1A1F2E] text-base sm:text-lg tracking-tight truncate">
+              SnapNPay Admin
+            </h3>
+            <span className="text-[#E8E6E3] hidden sm:inline">|</span>
+            <span className="font-medium text-[#64748b] text-sm hidden sm:inline truncate">
+              AI Operations
+            </span>
           </div>
 
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Alert, Image, Linking, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Alert, Image, Linking, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import ImagePicker from 'react-native-image-crop-picker';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigation } from '@react-navigation/native';
@@ -12,6 +12,8 @@ import { cacheBootstrapConfig } from '../../services/offlineQueue';
 import { sendFirebasePasswordReset } from '../../services/firebaseAuth';
 
 export function ProfileScreen({ onSignedOut }: { onSignedOut: () => Promise<void> }) {
+  const { width } = useWindowDimensions();
+  const isWide = width >= 640;
   const qc = useQueryClient();
   const navigation = useNavigation();
   const boot = useQuery({ queryKey: ['bootstrap'], queryFn: () => mobileApi.getBootstrap() });
@@ -126,7 +128,14 @@ export function ProfileScreen({ onSignedOut }: { onSignedOut: () => Promise<void
 
   return (
     <>
-      <ScrollView style={styles.root} contentContainerStyle={{ padding: 16, paddingBottom: 32 }}>
+      <ScrollView
+        style={styles.root}
+        contentContainerStyle={[
+          styles.scrollContent,
+          isWide && { maxWidth: 640, alignSelf: 'center', width: '100%' },
+        ]}
+        showsVerticalScrollIndicator={false}
+      >
         <View style={styles.glassCard}>
           <View style={styles.avatarRow}>
             {avatarUrl ? (
@@ -208,17 +217,35 @@ export function ProfileScreen({ onSignedOut }: { onSignedOut: () => Promise<void
           </View>
         ) : null}
 
-        <View style={[styles.glassCard, { marginTop: 16 }]}>
+        <View style={[styles.glassCard, { marginTop: 14 }]}>
           <Text style={styles.sectionTitle}>About & Policies</Text>
-          <View style={{ gap: 8, marginTop: 4 }}>
-            <Pressable accessibilityRole="link" onPress={() => Linking.openURL('https://godreams.org/about/')}>
+          <View style={styles.policyList}>
+            <Pressable
+              accessibilityRole="link"
+              style={styles.policyItem}
+              hitSlop={6}
+              onPress={() => Linking.openURL('https://godreams.org/about/')}
+            >
               <Text style={styles.linkLine}>About Guardians of Dreams</Text>
+              <Ionicons name="chevron-forward" size={16} color={T.muted} />
             </Pressable>
-            <Pressable accessibilityRole="link" onPress={() => Linking.openURL('https://godreams.org/privacypolicy')}>
+            <Pressable
+              accessibilityRole="link"
+              style={styles.policyItem}
+              hitSlop={6}
+              onPress={() => Linking.openURL('https://godreams.org/privacypolicy')}
+            >
               <Text style={styles.linkLine}>Privacy Policy</Text>
+              <Ionicons name="chevron-forward" size={16} color={T.muted} />
             </Pressable>
-            <Pressable accessibilityRole="link" onPress={() => Linking.openURL('https://godreams.org/termsandconditions')}>
+            <Pressable
+              accessibilityRole="link"
+              style={[styles.policyItem, { borderBottomWidth: 0, paddingBottom: 2 }]}
+              hitSlop={6}
+              onPress={() => Linking.openURL('https://godreams.org/termsandconditions')}
+            >
               <Text style={styles.linkLine}>Terms & Conditions</Text>
+              <Ionicons name="chevron-forward" size={16} color={T.muted} />
             </Pressable>
           </View>
         </View>
@@ -279,22 +306,23 @@ export function ProfileScreen({ onSignedOut }: { onSignedOut: () => Promise<void
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: '#f4f7fa' },
+  root: { flex: 1, backgroundColor: T.warmSurface },
+  scrollContent: { padding: 16, paddingBottom: 120 },
   glassCard: {
-    backgroundColor: 'rgba(255, 255, 255, 0.72)',
-    borderColor: 'rgba(255, 255, 255, 0.92)',
+    backgroundColor: '#FFFFFF',
+    borderColor: T.border,
     borderWidth: 1,
-    borderRadius: 24,
-    padding: 20,
-    elevation: 4,
-    shadowColor: T.secondary,
-    shadowOpacity: 0.10,
-    shadowOffset: { width: 0, height: 8 },
-    shadowRadius: 18,
+    borderRadius: 20,
+    padding: 18,
+    elevation: 2,
+    shadowColor: T.deepGreen,
+    shadowOpacity: 0.05,
+    shadowOffset: { width: 0, height: 4 },
+    shadowRadius: 12,
   },
-  sectionTitle: { fontSize: 18, fontWeight: '800', color: T.deepGreen, marginBottom: 16 },
-  avatarRow: { flexDirection: 'row', alignItems: 'center', gap: 16, marginBottom: 20 },
-  avatarLarge: { width: 64, height: 64, borderRadius: 32, borderWidth: 2, borderColor: '#fff' },
+  sectionTitle: { fontSize: 17, fontWeight: '800', color: T.deepGreen, marginBottom: 12 },
+  avatarRow: { flexDirection: 'row', alignItems: 'center', gap: 14, marginBottom: 18 },
+  avatarLarge: { width: 64, height: 64, borderRadius: 32, borderWidth: 2, borderColor: T.border },
   title: { fontSize: 18, fontWeight: '800', color: T.deepGreen },
   meta: { fontSize: 13, color: T.muted, marginTop: 2 },
   roleBadge: {
@@ -308,21 +336,31 @@ const styles = StyleSheet.create({
     marginTop: 6,
   },
   roleText: { fontSize: 11, fontWeight: '800', color: '#854D0E' },
-  label: { fontSize: 13, fontWeight: '700', color: '#475569', marginBottom: 8 },
+  label: { fontSize: 13, fontWeight: '700', color: '#475569', marginBottom: 6 },
   glassInput: {
-    minHeight: 48,
+    minHeight: 46,
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.9)',
-    borderRadius: 14,
-    paddingHorizontal: 16,
-    marginBottom: 16,
-    backgroundColor: 'rgba(255, 255, 255, 0.7)',
-    fontSize: 15,
+    borderColor: T.border,
+    borderRadius: 12,
+    paddingHorizontal: 14,
+    marginBottom: 14,
+    backgroundColor: '#FAFBF9',
+    fontSize: 14,
     color: T.deepGreen,
   },
-  line: { fontSize: 14, color: T.muted, marginBottom: 10, fontWeight: '600' },
+  line: { fontSize: 14, color: T.muted, marginBottom: 8, fontWeight: '600' },
   lineValue: { color: T.deepGreen, fontWeight: '700' },
-  linkLine: { fontSize: 14, color: T.primary, textDecorationLine: 'underline', fontWeight: '700' },
+  linkLine: { fontSize: 14, color: T.primary, fontWeight: '700' },
+  policyList: { marginTop: 2 },
+  policyItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: '#EEF2EE',
+    minHeight: 44,
+  },
 
   modalOverlay: {
     flex: 1,

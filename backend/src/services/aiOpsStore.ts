@@ -183,7 +183,7 @@ export class AiOpsStore {
   private readonly env: BackendEnv;
   private readonly repo: IDataRepository;
   private state: PersistedAiOpsState;
-  private hydratedFromBridge = false;
+  private hydratedAtMs = 0;
 
   constructor(env: BackendEnv, repo: IDataRepository) {
     this.env = env;
@@ -191,9 +191,9 @@ export class AiOpsStore {
     this.state = createEmptyState();
   }
 
-  private async ensureHydrated(actorEmail: string): Promise<void> {
-    if (this.hydratedFromBridge) return;
-    this.hydratedFromBridge = true;
+  private async ensureHydrated(actorEmail: string, forceRefresh = false): Promise<void> {
+    if (!forceRefresh && this.hydratedAtMs > 0 && Date.now() - this.hydratedAtMs < 15_000) return;
+    this.hydratedAtMs = Date.now();
     const bridge = this.repo as unknown as BridgeStateCapable;
     if (typeof bridge.aiOpsStateGet === 'function') {
       try {
@@ -201,8 +201,11 @@ export class AiOpsStore {
         if (res && !res.empty && res.state) {
           this.mergeHydratedState(res.state as Partial<PersistedAiOpsState>);
         }
-      } catch {
-        // Bridge may be older deployment before aiOpsStateGet; run cleanly with defaults
+      } catch (err) {
+        this.hydratedAtMs = 0;
+        if (this.env.environment === 'PRODUCTION') {
+          console.warn('[snapnpay-ai-ops] aiOpsStateGet failed:', err instanceof Error ? err.message : String(err));
+        }
       }
     }
   }
@@ -242,8 +245,11 @@ export class AiOpsStore {
     if (typeof bridge.aiOpsStatePut === 'function') {
       try {
         await bridge.aiOpsStatePut(actorEmail, this.state as unknown as Record<string, unknown>);
-      } catch {
-        // Keep in-memory state cleanly even if remote bridge properties are unreachable in tests
+        this.hydratedAtMs = Date.now();
+      } catch (err) {
+        if (this.env.environment === 'PRODUCTION') {
+          console.error('[snapnpay-ai-ops] aiOpsStatePut failed:', err instanceof Error ? err.message : String(err));
+        }
       }
     }
   }
@@ -279,7 +285,7 @@ export class AiOpsStore {
     model?: string;
     enabled?: boolean;
   }): Promise<AiProviderConfig> {
-    await this.ensureHydrated(params.actorEmail);
+    await this.ensureHydrated(params.actorEmail, true);
     const cur = this.state.providers[params.provider];
     let envUsed = cur.envConfigured;
     if (params.apiKey && params.apiKey.trim()) {

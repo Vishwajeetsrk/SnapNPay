@@ -2928,15 +2928,15 @@ var AiOpsStore = class {
   env;
   repo;
   state;
-  hydratedFromBridge = false;
+  hydratedAtMs = 0;
   constructor(env, repo) {
     this.env = env;
     this.repo = repo;
     this.state = createEmptyState();
   }
-  async ensureHydrated(actorEmail) {
-    if (this.hydratedFromBridge) return;
-    this.hydratedFromBridge = true;
+  async ensureHydrated(actorEmail, forceRefresh = false) {
+    if (!forceRefresh && this.hydratedAtMs > 0 && Date.now() - this.hydratedAtMs < 15e3) return;
+    this.hydratedAtMs = Date.now();
     const bridge = this.repo;
     if (typeof bridge.aiOpsStateGet === "function") {
       try {
@@ -2944,7 +2944,11 @@ var AiOpsStore = class {
         if (res && !res.empty && res.state) {
           this.mergeHydratedState(res.state);
         }
-      } catch {
+      } catch (err) {
+        this.hydratedAtMs = 0;
+        if (this.env.environment === "PRODUCTION") {
+          console.warn("[snapnpay-ai-ops] aiOpsStateGet failed:", err instanceof Error ? err.message : String(err));
+        }
       }
     }
   }
@@ -2978,7 +2982,11 @@ var AiOpsStore = class {
     if (typeof bridge.aiOpsStatePut === "function") {
       try {
         await bridge.aiOpsStatePut(actorEmail, this.state);
-      } catch {
+        this.hydratedAtMs = Date.now();
+      } catch (err) {
+        if (this.env.environment === "PRODUCTION") {
+          console.error("[snapnpay-ai-ops] aiOpsStatePut failed:", err instanceof Error ? err.message : String(err));
+        }
       }
     }
   }
@@ -3006,7 +3014,7 @@ var AiOpsStore = class {
     };
   }
   async saveProviderKey(params) {
-    await this.ensureHydrated(params.actorEmail);
+    await this.ensureHydrated(params.actorEmail, true);
     const cur = this.state.providers[params.provider];
     let envUsed = cur.envConfigured;
     if (params.apiKey && params.apiKey.trim()) {
