@@ -168,7 +168,7 @@ Follow these steps once when setting up SnapNPay for a new organization or works
 5. **Add Your First Users (Web Admin → Users)**
    - Open `https://websnapnpay.vercel.app/` signed in as the initial `ADMIN`.
    - Go to **Admin → Users → Add / Edit User**.
-   - Enter `Work Email`, `Full Name`, `Role` (`EMPLOYEE`, `FINANCE`, `MANAGER`, `VIEWER`, or `ADMIN`), `Sheet Tab Name`, and `Drive Folder ID`, then click **Save User**.
+   - Enter `Work Email`, `Full Name`, `Role` (`EMPLOYEE`, `FINANCE`, `MANAGER`, `VIEWER`, or `ADMIN`), `Sheet Tab Name`, `Bills Drive Folder ID` (`DriveFolderId`), and `GPay / Notes Folder ID` (`NotesFolderId`), then click **Save User** (see [`docs/admin-guide.md`](./docs/admin-guide.md) for the v4 DriveMapped 2026-12-19 folder IDs).
    - Go to **Admin → Dropdown Lists** to confirm/add allowed values for `Type of Expense`, `Location`, `CCI Name`, `Mode of Transport`, and `Project/Admin`.
 6. **Verify & Onboard Staff**
    - Click **Admin → System Health → Run Health Check** and confirm Spreadsheet, Drive, Gmail, Users, Dropdowns, Templates, and Security are green.

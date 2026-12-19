@@ -12,6 +12,7 @@ SnapNPay (Root: 1omPiyNcZZcgRXAAgxbY7kP_gO-AeRzoT)
 │   └── <User Name>/          # Comment photos & supporting proof images (15 mapped user folders)
 └── bills/                    # ID: 11mM3twx1zqxlCPFULX_vFZTUAavw8yHH
     └── <User Name>/          # Receipt images & PDFs (15 mapped user folders, e.g. Vishwajeet: 1V_BqBcoRRwFnBGFQ7JZ3pN6na_H8nruv)
+```
 
 ### Master Drive Mappings Reference (v4 DriveMapped 2026-12-19)
 - **Top Containers**: `Root`: `1omPiyNcZZcgRXAAgxbY7kP_gO-AeRzoT`, `bills`: `11mM3twx1zqxlCPFULX_vFZTUAavw8yHH`, `Gpay-Proofs_Notes`: `1x0ix0E0CI3m_en5R2PnPTGQJyJH0TZqF`, `Assets`: `1eqYQMFZX8VftrWVPHt3Pvxa9L2BOXDb5`, `Logs`: `1yWNlNGdu1ei2TfsN6NQQVpkYkcWSnp9V`, `brand`: `1_Y0qhy-vDJQUWsABHbUTjm7vdQ3Ct5iv`.
@@ -25,7 +26,8 @@ SnapNPay (Root: 1omPiyNcZZcgRXAAgxbY7kP_gO-AeRzoT)
 - **Save User (`Add / Edit Staff User`):**
   - Automatically defaults `Sheet Tab Name` to `Full Name` if blank.
   - Creates or reuses the user's Google Sheet tab (preserving existing rows, formulas, and summary blocks).
-  - Creates or reuses `bills/<User Name>` and `Gpay-Proofs_Notes/<User Name>` in Google Drive and saves the verified folder ID.
+  - Creates or reuses `bills/<User Name>` (`DriveFolderId`) and `Gpay-Proofs_Notes/<User Name>` (`NotesFolderId`) in Google Drive and saves both verified folder IDs in `SnapNPay_Users`.
+  - Both **Bills Drive Folder ID** and **GPay / Notes Folder ID** can be edited directly in **Admin Center → Users**.
 - **Verify Drive & Sheet (Dry Run):**
   - Scans the root folder, top-level folders (`Assets`, `Logs`, `Gpay-Proofs_Notes`, `brand`, `bills`), and every active user's Sheet tab + Drive folders without making changes.
   - Flags any `MISSING` or `AMBIGUOUS` (duplicate-named) folders before any repair.

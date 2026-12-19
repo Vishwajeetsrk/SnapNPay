@@ -91,7 +91,7 @@ export class AdminService {
         metadata: JSON.stringify({ active: saved.active }),
         timestamp: new Date().toISOString(),
       });
-    } catch (ignore) {}
+    } catch (ignore) { }
     return saved;
   }
 
@@ -131,7 +131,7 @@ export class AdminService {
         metadata: `${opt.field}=${opt.value}`,
         timestamp: now,
       });
-    } catch (ignore) {}
+    } catch (ignore) { }
     return opt;
   }
 
@@ -285,7 +285,7 @@ export class AdminService {
         metadata: JSON.stringify(nextPatch),
         timestamp: new Date().toISOString(),
       });
-    } catch (ignore) {}
+    } catch (ignore) { }
     return saved;
   }
 
