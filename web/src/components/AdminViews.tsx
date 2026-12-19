@@ -164,6 +164,7 @@ export function AdminConsole({
 
   // Users form
   const [uEmail, setUEmail] = useState('');
+  const [editingOldEmail, setEditingOldEmail] = useState('');
   const [uName, setUName] = useState('');
   const [uRole, setURole] = useState('EMPLOYEE');
   const [uSheet, setUSheet] = useState('');
@@ -569,6 +570,7 @@ export function AdminConsole({
                 setBusyAction('save_user');
                 try {
                   await webApi.adminSaveUser({
+                    oldEmail: editingOldEmail || uEmail,
                     email: uEmail,
                     name: uName,
                     role: uRole,
@@ -579,6 +581,7 @@ export function AdminConsole({
                     active: uActive,
                   });
                   setUEmail('');
+                  setEditingOldEmail('');
                   setUName('');
                   setUSheet('');
                   setUFolder('');
@@ -725,6 +728,7 @@ export function AdminConsole({
                           style={{ minHeight: 38, padding: '4px 10px' }}
                           onClick={() => {
                             setUEmail(u.email);
+                            setEditingOldEmail(u.email);
                             setUName(u.name);
                             setURole(u.role);
                             setUSheet(u.sheetName || '');

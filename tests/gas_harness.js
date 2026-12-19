@@ -434,7 +434,8 @@ function createGasHarness(options = {}) {
       getScriptProperties() {
         return {
           getProperty(k) { return Object.prototype.hasOwnProperty.call(propsStore, k) ? propsStore[k] : null; },
-          setProperty(k, v) { propsStore[k] = String(v); }
+          setProperty(k, v) { propsStore[k] = String(v); },
+          deleteProperty(k) { delete propsStore[k]; }
         };
       }
     },

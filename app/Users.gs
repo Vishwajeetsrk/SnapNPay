@@ -146,7 +146,8 @@ function upsertUserRecord_(actorEmail, input, ss) {
     const lastCol = Math.max(USER_HEADERS.length, sh.getLastColumn());
     const headers = sh.getRange(1, 1, 1, lastCol).getValues()[0];
     const hMap = buildHeaderIndexMap_(headers);
-    const existing = getUserRecordByEmail_(email, spreadsheet);
+    const targetLookupEmail = normalizeEmail_(input && input.oldEmail) || email;
+    const existing = getUserRecordByEmail_(targetLookupEmail, spreadsheet) || getUserRecordByEmail_(email, spreadsheet);
 
     const recordByHeader = {
       email: email,
