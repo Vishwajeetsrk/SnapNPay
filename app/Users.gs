@@ -23,23 +23,27 @@ function getUsersSheet_(ss) {
 }
 
 function mapUserRow_(row, hMap) {
-  const col = function(name, fallbackIdx) {
-    const idx = hMap[normalizeHeader_(name)];
-    return idx !== undefined ? row[idx] : row[fallbackIdx];
+  const col = function(names, fallbackIdx) {
+    const list = Array.isArray(names) ? names : [names];
+    for (let i = 0; i < list.length; i++) {
+      const idx = hMap[normalizeHeader_(list[i])];
+      if (idx !== undefined) return row[idx];
+    }
+    return row[fallbackIdx];
   };
-  const email = normalizeEmail_(col('Email', 0));
+  const email = normalizeEmail_(col(['Email', 'Work Email'], 0));
   if (!email) return null;
 
   return {
     email: email,
-    name: String(col('Name', 1) || '').trim(),
-    sheetName: String(col('SheetName', 2) || '').trim(),
-    driveFolderId: extractDriveId_(col('DriveFolderId', 3) || ''),
-    role: String(col('Role', 4) || 'EMPLOYEE').trim().toUpperCase(),
-    active: toBool_(col('Active', 5)),
-    defaultProject: String(col('DefaultProject', 6) || '').trim(),
-    avatarUrl: String(col('AvatarUrl', 7) || '').trim(),
-    notesFolderId: extractDriveId_(col('NotesFolderId', 8) || '')
+    name: String(col(['Name', 'User Name', 'Full Name'], 1) || '').trim(),
+    sheetName: String(col(['SheetName', 'Sheet Tab Name'], 2) || '').trim(),
+    driveFolderId: extractDriveId_(col(['DriveFolderId', 'Bills Folder URL', 'User Drive Folder URL'], 3) || ''),
+    role: String(col(['Role'], 4) || 'EMPLOYEE').trim().toUpperCase(),
+    active: toBool_(col(['Active'], 5)),
+    defaultProject: String(col(['DefaultProject', 'Default Project'], 6) || '').trim(),
+    avatarUrl: String(col(['AvatarUrl', 'Avatar URL'], 7) || '').trim(),
+    notesFolderId: extractDriveId_(col(['NotesFolderId', 'Notes Folder URL'], 8) || '')
   };
 }
 
@@ -166,9 +170,25 @@ function upsertUserRecord_(actorEmail, input, ss) {
         hMap.avatarurl = nextCol - 1;
       }
     }
+    const resolveHeaderCol = function(hKey) {
+      const aliases = {
+        email: ['email', 'work email'],
+        name: ['name', 'user name', 'full name'],
+        sheetname: ['sheetname', 'sheet tab name'],
+        drivefolderid: ['drivefolderid', 'bills folder url', 'user drive folder url'],
+        notesfolderid: ['notesfolderid', 'notes folder url'],
+        defaultproject: ['defaultproject', 'default project'],
+        avatarurl: ['avatarurl', 'avatar url'],
+      }[hKey] || [hKey];
+      for (let i = 0; i < aliases.length; i++) {
+        if (hMap[aliases[i]] !== undefined) return hMap[aliases[i]];
+      }
+      return undefined;
+    };
+
     if (input.notesFolderId !== undefined) {
       recordByHeader.notesfolderid = notesFolderId;
-      if (hMap.notesfolderid === undefined) {
+      if (resolveHeaderCol('notesfolderid') === undefined) {
         const nextCol = Math.max(lastCol, sh.getLastColumn()) + 1;
         sh.getRange(1, nextCol).setValue('NotesFolderId');
         hMap.notesfolderid = nextCol - 1;
@@ -177,7 +197,7 @@ function upsertUserRecord_(actorEmail, input, ss) {
 
     if (existing) {
       Object.keys(recordByHeader).forEach(function(hKey) {
-        const cIdx = hMap[hKey];
+        const cIdx = resolveHeaderCol(hKey);
         if (cIdx !== undefined) sh.getRange(existing.rowNumber, cIdx + 1).setValue(recordByHeader[hKey]);
       });
       if (typeof cacheRemove_ === 'function') cacheRemove_(CACHE_KEYS_.USERS);
@@ -191,7 +211,7 @@ function upsertUserRecord_(actorEmail, input, ss) {
 
     const row = new Array(lastCol).fill('');
     Object.keys(recordByHeader).forEach(function(hKey) {
-      const cIdx = hMap[hKey];
+      const cIdx = resolveHeaderCol(hKey);
       if (cIdx !== undefined) row[cIdx] = recordByHeader[hKey];
     });
     sh.appendRow(row);
