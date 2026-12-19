@@ -71,8 +71,8 @@ const DEFAULTS = {
 };
 
 const DEFAULT_THEME = {
-  primary: '#142847',
-  secondary: '#1C3150',
+  primary: '#212EE4',
+  secondary: '#F9B602',
   success: '#16A34A',
   warning: '#D97706',
   error: '#DC2626',
@@ -231,10 +231,10 @@ const ORG_DEFAULTS = {
   country: 'IN',
   currency: 'INR',
   currency_symbol: '₹',
-  brand_primary_color: '#142847',
-  brand_primary_dark: '#1C3150',
-  brand_primary_deep: '#142847',
-  brand_accent_color: '#FDBF08',
+  brand_primary_color: '#212EE4',
+  brand_primary_dark: '#F9B602',
+  brand_primary_deep: '#212EE4',
+  brand_accent_color: '#F9B602',
   brand_surface_color: '#FFFCF8'
 };
 
@@ -250,9 +250,9 @@ const INTEGRATIONS_DEFAULTS = {
   notify_on_failure: 'TRUE',
   ocr_provider_name: 'MANUAL',
   ocr_timeout_ms: '15000',
-  email_header_color: '#142847',
-  email_button_color: '#142847',
-  email_accent_color: '#FDBF08',
+  email_header_color: '#212EE4',
+  email_button_color: '#F9B602',
+  email_accent_color: '#EF1C1C',
   email_surface_color: '#FFFCF8',
   email_layout_style: 'MODERN_CARD',
   email_show_logo: 'TRUE',
@@ -389,9 +389,9 @@ function getRuntimeSettings_(spreadsheet, forceRefresh) {
     },
     organization: Object.assign({}, orgCfg, {
       timezone: effectiveTimezone,
-      brand_primary_color: sanitizeColor(orgCfg.brand_primary_color, '#142847'),
-      brand_primary_dark: sanitizeColor(orgCfg.brand_primary_dark, '#1C3150'),
-      brand_primary_deep: sanitizeColor(orgCfg.brand_primary_deep, '#142847'),
+      brand_primary_color: cleanBrandColor(orgCfg.brand_primary_color, '#142847'),
+      brand_primary_dark: cleanBrandColor(orgCfg.brand_primary_dark, '#1C3150'),
+      brand_primary_deep: cleanBrandColor(orgCfg.brand_primary_deep, '#142847'),
       brand_accent_color: sanitizeColor(orgCfg.brand_accent_color, '#FDBF08'),
       brand_surface_color: sanitizeColor(orgCfg.brand_surface_color, '#FFFCF8')
     }),
@@ -410,6 +410,12 @@ function getRuntimeSettings_(spreadsheet, forceRefresh) {
   return result;
 }
 
+function cleanBrandColor(c, defaultVal) {
+  const s = sanitizeColor(c, defaultVal);
+  if (/^#?(347A3D|245F30|174422|2E7D32|166534|2E6A37|1E4624)/i.test(s)) return defaultVal || '#212EE4';
+  return s;
+}
+
 function getPublicBootstrapConfig_(runtime) {
   const rt = runtime || getRuntimeSettings_();
   const safeAppName = normalizeAppName(rt.app.appName);
@@ -421,11 +427,6 @@ function getPublicBootstrapConfig_(runtime) {
   const parseIntegBool = function(val, fallback) {
     if (val === undefined || val === null || String(val).trim() === '') return fallback;
     return toBool_(val);
-  };
-  const cleanBrandColor = function(c, defaultVal) {
-    const s = sanitizeColor(c, defaultVal);
-    if (/^#?(347A3D|245F30|174422|2E7D32)/i.test(s)) return defaultVal;
-    return s;
   };
   return {
     appName: safeAppName,

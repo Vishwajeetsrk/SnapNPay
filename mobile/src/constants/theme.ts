@@ -29,13 +29,13 @@ export interface AppTheme {
 }
 
 export const DEFAULT_MOBILE_THEME: AppTheme = {
-  primary: '#142847',
+  primary: '#212EE4',
   darkGreen: '#1C3150',
-  deepGreen: '#142847',
-  secondary: '#314D7C',
+  deepGreen: '#212EE4',
+  secondary: '#F9B602',
   border: '#CDD8E9',
   warmSurface: '#FFFCF8',
-  accentOrange: '#FDBF08',
+  accentOrange: '#F9B602',
   surface: '#FFFFFF',
   text: '#142847',
   muted: '#575757',
@@ -44,14 +44,21 @@ export const DEFAULT_MOBILE_THEME: AppTheme = {
   success: '#16A34A',
 };
 
-export function applyMobileBranding(primaryColor?: string, secondaryColor?: string) {
-  if (primaryColor && /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(primaryColor.trim())) {
-    const cleanPrimary = primaryColor.trim();
-    DEFAULT_MOBILE_THEME.primary = cleanPrimary;
-    DEFAULT_MOBILE_THEME.darkGreen = cleanPrimary;
-    DEFAULT_MOBILE_THEME.deepGreen = cleanPrimary;
+function sanitizeNonGreenBrandColor(color?: string, fallback = '#212EE4'): string {
+  const clean = String(color || '').trim();
+  if (!clean || /^#?(347A3D|245F30|174422|2E7D32|166534|2E6A37|1E4624)/i.test(clean)) {
+    return fallback;
   }
+  return clean;
+}
+
+export function applyMobileBranding(primaryColor?: string, secondaryColor?: string) {
+  const cleanP = sanitizeNonGreenBrandColor(primaryColor, '#212EE4');
+  const cleanS = sanitizeNonGreenBrandColor(secondaryColor, '#F9B602');
+  DEFAULT_MOBILE_THEME.primary = cleanP;
+  DEFAULT_MOBILE_THEME.darkGreen = cleanP;
+  DEFAULT_MOBILE_THEME.deepGreen = cleanP;
   if (secondaryColor && /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(secondaryColor.trim())) {
-    DEFAULT_MOBILE_THEME.secondary = secondaryColor.trim();
+    DEFAULT_MOBILE_THEME.secondary = cleanS;
   }
 }

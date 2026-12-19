@@ -42,10 +42,18 @@ export function App() {
   const [loadElapsedSec, setLoadElapsedSec] = useState(0);
   const [bootError, setBootError] = useState('');
 
+function sanitizeNonGreenBrandColor(color?: string, fallback = '#212EE4'): string {
+  const clean = String(color || '').trim();
+  if (!clean || /^#?(347A3D|245F30|174422|2E7D32|166534|2E6A37|1E4624)/i.test(clean)) {
+    return fallback;
+  }
+  return clean;
+}
+
   useEffect(() => {
     const root = document.documentElement;
-    const pColor = branding?.primaryColor || '#142847';
-    const sColor = branding?.secondaryColor || '#1C3150';
+    const pColor = sanitizeNonGreenBrandColor(branding?.primaryColor, '#212EE4');
+    const sColor = sanitizeNonGreenBrandColor(branding?.secondaryColor, '#F9B602');
     root.style.setProperty('--green', pColor);
     root.style.setProperty('--primary', pColor);
     root.style.setProperty('--secondary', sColor);
