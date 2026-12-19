@@ -7,22 +7,93 @@
  * - G24: Drive failures throw explicit errors recorded in Registry/Audit.
  */
 
+var CANONICAL_TOP_FOLDERS_ = {
+  Logs: '1yWNlNGdu1ei2TfsN6NQQVpkYkcWSnp9V',
+  'Gpay-Proofs_Notes': '1x0ix0E0CI3m_en5R2PnPTGQJyJH0TZqF',
+  bills: '11mM3twx1zqxlCPFULX_vFZTUAavw8yHH',
+  Assets: '1eqYQMFZX8VftrWVPHt3Pvxa9L2BOXDb5',
+  brand: '1_Y0qhy-vDJQUWsABHbUTjm7vdQ3Ct5iv'
+};
+
+var CANONICAL_BILLS_FOLDERS_ = {
+  vishwajeet: '1V_BqBcoRRwFnBGFQ7JZ3pN6na_H8nruv',
+  saru: '15PgG-hwILgVR5df_InLjg-SptI0D-9xn',
+  vaishnavi: '1FBrhLYFpJVZOpxqIv0JtAzb7ziAboLTR',
+  'sai veena': '1FPbfA4xwir85LlJCwzUUatg6ivg68SXN',
+  mohini: '1mhQ9ZtsSZmE2qyItglIOCjk91wSr9uct',
+  mekha: '19I9errTXLqZG0hm0F9ALh6LfT7bIszV_',
+  hridhu: '14Da6yLhskNJWN043_bkMGx4ny9U98hMa',
+  gloria: '1kpa3MaCP_qEoxs4ybd_1Ed1OmxWvleuu',
+  saumya: '19qYEDivOss_fp1oY42qqdxLILUT4C3Ea',
+  navneeth: '1kGX9aFF81w9QNAMzHEFBFrxrSi6mCj4H',
+  liya: '1Z3N8zN-1n-5g5Zs4VZheozASZJtipQM-',
+  deepthi: '1m7So-6B5jxcUWbe-8N9GoKxv5ilon9V0',
+  anna: '1YUzXxMgptVPGvpBJpXuZNwsT5Oc493Ua',
+  anjana: '1nqe7-rDhw7lN5c8r7LCCcbHLm8jYTNaF',
+  abhiram: '18Atfu467gJvOH7PrqzbeT9uDAZTkrHdi'
+};
+
+var CANONICAL_NOTES_FOLDERS_ = {
+  vishwajeet: '1JPvsLwf5eOXavz-Bo2ZfPcATkGSO9vyd',
+  vaishnavi: '1JjV2-ZE6n9TeXvt81_X1qJ1wwI5AJPuB',
+  saru: '1PJbb0hWzzNU5sdnPfzDTwC8uqi0WCXxt',
+  'sai veena': '1Fd1onUM04FmDFssVpL1TYP23bFv-8UAy',
+  saumya: '1cjtJgrGmVg0fuHNy6wySw72YRVSKDths',
+  navneeth: '1z-0te2Sof73x6MTouDlVYeySIZW28QvX',
+  mohini: '1RmUZiwFpHC1WHg6-vmIDGxceI9pDxN1v',
+  mekha: '1ylVclMIBVkOdU67wBwCcyxU2sXce6LiG',
+  liya: '1s-Ov5-lInV-3vAMF20UH5cTSDsyDgAvx',
+  hridhu: '1KXkuZ753qldiUsIg7yYc6A75x6xbY5yI',
+  gloria: '1b_QZnnCrQ2Xyu_-zvgN5JyvbUKeP8XOJ',
+  deepthi: '1xmujFSfkjplOGO4i_jpfk1Za8EFUr-YQ',
+  anna: '1ZdBHp1QfX-bregdOerPWKHpvZNpCbcwv',
+  anjana: '1Nn-lSWN-QOfZNgvsJgMoBshZMW_EiM9C',
+  abhiram: '1YdyH9oPdiEwZ5gFH-CSM0mN4LAvscFUf'
+};
+
+function resolveKnownDriveFolder_(folderId) {
+  const cleanId = extractDriveId_(folderId || '', false);
+  if (!cleanId) return null;
+  try {
+    const f = getValidatedDriveFolder_(cleanId);
+    return {
+      name: f.getName(),
+      status: 'PASS',
+      id: cleanId,
+      url: typeof f.getUrl === 'function' ? f.getUrl() : ('https://drive.google.com/drive/folders/' + cleanId),
+      count: 1
+    };
+  } catch (e) {
+    return null;
+  }
+}
+
 function resolveNotesDriveFolderId_(user, rt) {
   const gpayRootId = rt.integrations && rt.integrations.gpay_root_folder_id
     ? extractDriveId_(rt.integrations.gpay_root_folder_id)
     : '';
   const userLabel = String((user && (user.name || (user.email ? user.email.split('@')[0] : ''))) || '').trim();
+  const userKey = userLabel.toLowerCase();
+  if (!gpayRootId && userKey && CANONICAL_NOTES_FOLDERS_[userKey]) {
+    const knownUserNotes = resolveKnownDriveFolder_(CANONICAL_NOTES_FOLDERS_[userKey]);
+    if (knownUserNotes && knownUserNotes.id) return knownUserNotes.id;
+  }
   try {
     let notesParent = null;
     if (gpayRootId) {
       notesParent = getValidatedDriveFolder_(gpayRootId);
     } else {
-      const rootId = extractDriveId_((rt.properties && rt.properties.rootDriveFolderId) || getConfig_().rootDriveFolderId || '', false);
-      if (rootId) {
-        const rootFolder = getValidatedDriveFolder_(rootId);
-        const notesRes = ensureChildFolderSafe_(rootFolder, 'Gpay-Proofs_Notes', false);
-        if (notesRes && notesRes.id) {
-          notesParent = getValidatedDriveFolder_(notesRes.id);
+      const knownNotesTop = resolveKnownDriveFolder_(CANONICAL_TOP_FOLDERS_['Gpay-Proofs_Notes']);
+      if (knownNotesTop && knownNotesTop.id) {
+        notesParent = getValidatedDriveFolder_(knownNotesTop.id);
+      } else {
+        const rootId = extractDriveId_((rt.properties && rt.properties.rootDriveFolderId) || getConfig_().rootDriveFolderId || '', false);
+        if (rootId) {
+          const rootFolder = getValidatedDriveFolder_(rootId);
+          const notesRes = ensureChildFolderSafe_(rootFolder, 'Gpay-Proofs_Notes', false);
+          if (notesRes && notesRes.id) {
+            notesParent = getValidatedDriveFolder_(notesRes.id);
+          }
         }
       }
     }
@@ -48,6 +119,15 @@ function resolveTargetDriveFolderId_(user, kind, runtime) {
   }
 
   let userFolderId = extractDriveId_(user && user.driveFolderId ? user.driveFolderId : '');
+  if (!userFolderId && user && (user.name || user.email)) {
+    const folderLabel = String(user.name || user.email.split('@')[0] || '').trim();
+    const knownBillId = folderLabel ? CANONICAL_BILLS_FOLDERS_[folderLabel.toLowerCase()] : '';
+    const knownRes = knownBillId ? resolveKnownDriveFolder_(knownBillId) : null;
+    if (knownRes && knownRes.id) {
+      userFolderId = knownRes.id;
+      user.driveFolderId = knownRes.id;
+    }
+  }
   if (!userFolderId && user && (user.name || user.email)) {
     try {
       const folderLabel = String(user.name || user.email.split('@')[0] || '').trim();
@@ -399,10 +479,10 @@ function provisionWorkspaceStructure_(actorEmail, opts, runtime, ss) {
     status: 'PASS'
   };
 
-  const assetsRes = ensureChildFolderSafe_(rootFolder, 'Assets', dryRun);
-  const logsRes = ensureChildFolderSafe_(rootFolder, 'Logs', dryRun);
-  const gpayNotesRes = ensureChildFolderSafe_(rootFolder, 'Gpay-Proofs_Notes', dryRun);
-  const billsRes = ensureChildFolderSafe_(rootFolder, 'bills', dryRun);
+  const assetsRes = resolveKnownDriveFolder_(CANONICAL_TOP_FOLDERS_.Assets) || ensureChildFolderSafe_(rootFolder, 'Assets', dryRun);
+  const logsRes = resolveKnownDriveFolder_(CANONICAL_TOP_FOLDERS_.Logs) || ensureChildFolderSafe_(rootFolder, 'Logs', dryRun);
+  const gpayNotesRes = resolveKnownDriveFolder_(CANONICAL_TOP_FOLDERS_['Gpay-Proofs_Notes']) || ensureChildFolderSafe_(rootFolder, 'Gpay-Proofs_Notes', dryRun);
+  const billsRes = resolveKnownDriveFolder_(CANONICAL_TOP_FOLDERS_.bills) || ensureChildFolderSafe_(rootFolder, 'bills', dryRun);
 
   let brandRes = null;
   const configuredBrandId = extractDriveId_(
@@ -455,12 +535,18 @@ function provisionWorkspaceStructure_(actorEmail, opts, runtime, ss) {
       }
     }
 
-    const userBillsRes = billsParent
-      ? ensureChildFolderSafe_(billsParent, label, dryRun)
-      : { name: label, status: billsRes.status === 'AMBIGUOUS' ? 'AMBIGUOUS' : 'MISSING', id: '', url: '', count: 0 };
-    const userNotesRes = notesParent
-      ? ensureChildFolderSafe_(notesParent, label, dryRun)
-      : { name: label, status: gpayNotesRes.status === 'AMBIGUOUS' ? 'AMBIGUOUS' : 'MISSING', id: '', url: '', count: 0 };
+    const labelKey = label.toLowerCase();
+    const userBillsRes =
+      (u.driveFolderId ? resolveKnownDriveFolder_(u.driveFolderId) : null) ||
+      (CANONICAL_BILLS_FOLDERS_[labelKey] ? resolveKnownDriveFolder_(CANONICAL_BILLS_FOLDERS_[labelKey]) : null) ||
+      (billsParent
+        ? ensureChildFolderSafe_(billsParent, label, dryRun)
+        : { name: label, status: billsRes.status === 'AMBIGUOUS' ? 'AMBIGUOUS' : 'MISSING', id: '', url: '', count: 0 });
+    const userNotesRes =
+      (CANONICAL_NOTES_FOLDERS_[labelKey] ? resolveKnownDriveFolder_(CANONICAL_NOTES_FOLDERS_[labelKey]) : null) ||
+      (notesParent
+        ? ensureChildFolderSafe_(notesParent, label, dryRun)
+        : { name: label, status: gpayNotesRes.status === 'AMBIGUOUS' ? 'AMBIGUOUS' : 'MISSING', id: '', url: '', count: 0 });
 
     if (!dryRun && userBillsRes.id && !u.driveFolderId && typeof upsertUserRecord_ === 'function') {
       try {
