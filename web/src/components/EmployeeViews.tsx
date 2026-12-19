@@ -1273,7 +1273,7 @@ export function NewExpenseView({
     { id: 7, label: `7 Bills (Max ${maxBills})`, title: `Attach Bills (Max ${maxBills} Files)`, icon: <Receipt size={13} />, done: bills.length > 0 },
     { id: 8, label: '8 Amount', title: 'Amount (INR)', icon: <IndianRupee size={13} />, done: Number(enteredAmount) > 0 },
     { id: 9, label: '9 Comments', title: 'Comments (Optional)', icon: <MessageSquarePlus size={13} />, done: Boolean(comments.trim() || commentPhoto) },
-    { id: 10, label: '10 Project/Admin', title: 'Project / Admin', icon: <Briefcase size={13} />, done: Boolean(projectAdmin) },
+    { id: 10, label: '10 Project', title: 'Project', icon: <Briefcase size={13} />, done: Boolean(projectAdmin) },
     { id: 11, label: '11 Review & Submit', title: 'Review Expense & Submit', icon: <Eye size={13} />, done: false },
   ];
 
@@ -1522,11 +1522,11 @@ export function NewExpenseView({
 
       {step === 10 ? (
         <SmartSelectField
-          label="Project / Admin"
-          fieldName="Project/Admin"
-          options={getOptionsForFieldWeb(byField, 'Project/Admin')}
+          label="Project"
+          fieldName="Project"
+          options={getOptionsForFieldWeb(byField, 'Project')}
           value={projectAdmin}
-          placeholder="Select Project / Admin…"
+          placeholder="Select Project…"
           required={Boolean(branding.requireProjectAdmin)}
           onSelect={setProjectAdmin}
         />

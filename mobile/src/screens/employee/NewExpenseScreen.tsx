@@ -82,7 +82,7 @@ const STAGES = [
   { id: 7, label: 'Bills', title: 'Bills (Max 5)', icon: 'receipt-outline' },
   { id: 8, label: 'Amount', title: 'Amount (INR)', icon: 'cash-outline' },
   { id: 9, label: 'Comments', title: 'Comments (Optional)', icon: 'chatbubble-ellipses-outline' },
-  { id: 10, label: 'Project/Admin', title: 'Project / Admin', icon: 'briefcase-outline' },
+  { id: 10, label: 'Project', title: 'Project', icon: 'briefcase-outline' },
   { id: 11, label: 'Review', title: 'Review & Submit', icon: 'eye-outline' },
 ] as const;
 
@@ -1253,11 +1253,11 @@ export function NewExpenseScreen() {
 
         {step === 10 ? (
           <SearchableDropdownField
-            label="Project / Admin"
-            options={getOptionsForFieldMobile(listsByField, 'Project/Admin')}
+            label="Project"
+            options={getOptionsForFieldMobile(listsByField, 'Project')}
             value={projectAdmin}
-            recentValues={recentChoices.recentValues?.['Project/Admin'] || []}
-            placeholder="Tap to choose Project / Admin…"
+            recentValues={recentChoices.recentValues?.['Project'] || recentChoices.recentValues?.['Project/Admin'] || []}
+            placeholder="Tap to choose Project…"
             required={Boolean(boot.data?.branding.requireProjectAdmin)}
             onSelect={setProjectAdmin}
           />
