@@ -1101,10 +1101,12 @@ export function createAppServer(
                   : err.code.startsWith('SNP-DRIVE-')
                     ? 'Bill verification timed out. Please tap Retry.'
                     : 'Upstream workspace sync error.';
+        const reqUrl = String(req.url || '');
+        const isAdminEndpoint = reqUrl.startsWith('/api/admin/') || reqUrl.startsWith('/admin/health');
         respond(err.status, {
           ok: false,
           errorCode: err.code,
-          message: env.environment === 'PRODUCTION' ? safeProdMsg : err.message,
+          message: env.environment === 'PRODUCTION' && !isAdminEndpoint ? safeProdMsg : err.message,
           requestId,
         });
         return;

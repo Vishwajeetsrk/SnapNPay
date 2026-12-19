@@ -56,6 +56,10 @@ function loadEnv() {
     googleSpreadsheetId: process.env.GOOGLE_SPREADSHEET_ID || "",
     googleRootDriveFolderId: process.env.GOOGLE_ROOT_DRIVE_FOLDER_ID || "",
     databaseUrl: process.env.DATABASE_URL || "",
+    supabaseUrl: (process.env.SUPABASE_URL || "https://mtlmhjcpdujhyaheejaz.supabase.co").trim(),
+    supabasePublishableKey: (process.env.SUPABASE_PUBLISHABLE_KEY || "sb_publishable_SQeWZWzKZ_VBIrcFPLWGGA_O0_Rqw-d").trim(),
+    supabaseSecretKey: (process.env.SUPABASE_SECRET_KEY || "").trim(),
+    supabaseJwksUrl: (process.env.SUPABASE_JWKS_URL || "https://mtlmhjcpdujhyaheejaz.supabase.co/auth/v1/.well-known/jwks.json").trim(),
     maxFileMb: parsePositiveInt(process.env.MAX_FILE_MB, 8),
     maxFilesPerSubmission: parsePositiveInt(process.env.MAX_FILES_PER_SUBMISSION, 5)
   };
@@ -1855,7 +1859,7 @@ var AdminService = class {
       fcmToken: existing?.fcmToken,
       createdAt: existing?.createdAt || (/* @__PURE__ */ new Date()).toISOString(),
       updatedAt: (/* @__PURE__ */ new Date()).toISOString()
-    });
+    }, actor.email);
     try {
       await this.repo.appendAudit({
         logId: newUuid(),
@@ -6856,10 +6860,12 @@ function createAppServer(env, repo, googleTokenVerifier, firebaseTokenVerifier) 
           `[snapnpay] Bridge error requestId=${requestId} method=${req.method} url=${req.url} status=${err.status} code=${err.code} message=${err.message}`
         );
         const safeProdMsg = err.code === "SNP-BRIDGE-TIMEOUT" ? "Google Workspace took longer than expected. Check Submissions or tap Retry safely." : err.code === "SNP-CONFIG-LOCK-TIMEOUT" ? "The spreadsheet is busy saving another claim. Please wait 3 seconds and tap Retry." : err.code.startsWith("SNP-REGISTRY-") ? "Tracking log conflict detected \u2014 your bills are safe. Tap Retry or contact Admin." : err.code === "SNP-DRIVE-CONFIG-001" || err.code === "SNP-DRIVE-FOLDER-001" ? "Your Google Drive receipt folder is missing or inaccessible. Ask Admin to check your Drive Folder ID in Users." : err.code.startsWith("SNP-DRIVE-") ? "Bill verification timed out. Please tap Retry." : "Upstream workspace sync error.";
+        const reqUrl = String(req.url || "");
+        const isAdminEndpoint = reqUrl.startsWith("/api/admin/") || reqUrl.startsWith("/admin/health");
         respond(err.status, {
           ok: false,
           errorCode: err.code,
-          message: env.environment === "PRODUCTION" ? safeProdMsg : err.message,
+          message: env.environment === "PRODUCTION" && !isAdminEndpoint ? safeProdMsg : err.message,
           requestId
         });
         return;

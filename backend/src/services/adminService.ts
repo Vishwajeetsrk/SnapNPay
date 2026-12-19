@@ -77,7 +77,7 @@ export class AdminService {
       fcmToken: existing?.fcmToken,
       createdAt: existing?.createdAt || new Date().toISOString(),
       updatedAt: new Date().toISOString(),
-    });
+    }, actor.email);
     try {
       await this.repo.appendAudit({
         logId: newUuid(),
