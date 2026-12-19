@@ -120,7 +120,22 @@ function importDropdownsSheetIntoLists_(ss) {
     for (let r = 0; r < values.length; r++) {
       const val = String(values[r][c] || '').trim();
       if (!val) continue;
-      rowsToWrite.push([fieldName, val, val, true, sort++, now, 'setupSnapNPay']);
+      const id = 'LST-' + Date.now().toString(36).toUpperCase() + '-' + rowsToWrite.length;
+      rowsToWrite.push([
+        fieldName,
+        val,
+        true,
+        'IMPORT',
+        id,
+        val,
+        sort++,
+        now,
+        now,
+        'setupSnapNPay',
+        'setupSnapNPay',
+        false,
+        ''
+      ]);
     }
   }
   if (rowsToWrite.length > 0) {
