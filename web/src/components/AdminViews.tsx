@@ -219,10 +219,10 @@ export function AdminConsole({
   // Email Design, Logo & Notification state
   const ed = branding.emailDesign;
   const [emailLayout, setEmailLayout] = useState<WebEmailDesign['layoutStyle']>(ed?.layoutStyle || 'MODERN_CARD');
-  const [emailHeaderColor, setEmailHeaderColor] = useState(ed?.headerColor || '#151e2d');
-  const [emailButtonColor, setEmailButtonColor] = useState(ed?.buttonColor || '#fdbf08');
-  const [emailAccent, setEmailAccent] = useState(ed?.accentColor || '#5a7ca5');
-  const [emailCanvas, setEmailCanvas] = useState(ed?.canvasColor || '#f4f7fa');
+  const [emailHeaderColor, setEmailHeaderColor] = useState(ed?.headerColor || '#212EE4');
+  const [emailButtonColor, setEmailButtonColor] = useState(ed?.buttonColor || '#F9B602');
+  const [emailAccent, setEmailAccent] = useState(ed?.accentColor || '#EF1C1C');
+  const [emailCanvas, setEmailCanvas] = useState(ed?.canvasColor || '#FFFCF8');
   const [emailFooter, setEmailFooter] = useState(
     ed?.footerNote || 'Retrying failed uploads or sheet syncs from SnapNPay never creates duplicate rows or duplicate Reimbursement IDs.'
   );
@@ -360,7 +360,7 @@ export function AdminConsole({
     const isFail = previewKind === 'FAILED';
     const compactFont = emailLayout === 'COMPACT_EXEC' ? '12.5px' : '13.5px';
 
-    const isYellowBtn = /fdbf08|eab308|facc15|fef9c3|fde047/i.test(emailButtonColor);
+    const isYellowBtn = /fdbf08|f9b602|eab308|facc15|fef9c3|fde047|yellow/i.test(emailButtonColor);
     const btnTextColor = isYellowBtn ? '#142847' : '#ffffff';
 
     return `<!doctype html><html><body style="margin:0;padding:16px;background:${escapeHtml(emailCanvas)};font-family:'Merriweather',Georgia,Arial,sans-serif;font-size:${compactFont};color:#142847;">
