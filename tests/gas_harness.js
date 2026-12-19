@@ -171,6 +171,17 @@ class MockRange {
     }
     return this;
   }
+  clearDataValidation() {
+    for (let r = 0; r < this.numRows; r++) {
+      for (let c = 0; c < this.numCols; c++) {
+        this.sheet.validations.delete(this.sheet._key(this.startRow + r, this.startCol + c));
+      }
+    }
+    return this;
+  }
+  clearDataValidations() {
+    return this.clearDataValidation();
+  }
   setBackground() { return this; }
   setFontColor() { return this; }
   setFontWeight() { return this; }

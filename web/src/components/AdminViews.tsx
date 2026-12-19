@@ -38,6 +38,24 @@ import {
 } from '../extendedApi';
 import { sendWebPasswordReset } from '../firebase';
 
+const KNOWN_USER_FOLDER_MAPS: Record<string, { email: string; billsFolderId: string; notesFolderId: string }> = {
+  vishwajeet: { email: 'vishwajeetsrk@gmail.com', billsFolderId: '1V_BqBcoRRwFnBGFQ7JZ3pN6na_H8nruv', notesFolderId: '1JPvsLwf5eOXavz-Bo2ZfPcATkGSO9vyd' },
+  saru: { email: 'saru@godreams.org', billsFolderId: '15PgG-hwILgVR5df_InLjg-SptI0D-9xn', notesFolderId: '1PJbb0hWzzNU5sdnPfzDTwC8uqi0WCXxt' },
+  vaishnavi: { email: 'vaishnavi@godreams.org', billsFolderId: '1FBrhLYFpJVZOpxqIv0JtAzb7ziAboLTR', notesFolderId: '1JjV2-ZE6n9TeXvt81_X1qJ1wwI5AJPuB' },
+  'sai veena': { email: 'saiveena@godreams.org', billsFolderId: '1FPbfA4xwir85LlJCwzUUatg6ivg68SXN', notesFolderId: '1Fd1onUM04FmDFssVpL1TYP23bFv-8UAy' },
+  mohini: { email: 'mohini@godreams.org', billsFolderId: '1mhQ9ZtsSZmE2qyItglIOCjk91wSr9uct', notesFolderId: '1RmUZiwFpHC1WHg6-vmIDGxceI9pDxN1v' },
+  mekha: { email: 'mekha@godreams.org', billsFolderId: '19I9errTXLqZG0hm0F9ALh6LfT7bIszV_', notesFolderId: '1ylVclMIBVkOdU67wBwCcyxU2sXce6LiG' },
+  hridhu: { email: 'hridhu@godreams.org', billsFolderId: '14Da6yLhskNJWN043_bkMGx4ny9U98hMa', notesFolderId: '1KXkuZ753qldiUsIg7yYc6A75x6xbY5yI' },
+  gloria: { email: 'gloria@godreams.org', billsFolderId: '1kpa3MaCP_qEoxs4ybd_1Ed1OmxWvleuu', notesFolderId: '1b_QZnnCrQ2Xyu_-zvgN5JyvbUKeP8XOJ' },
+  saumya: { email: 'saumya@godreams.org', billsFolderId: '19qYEDivOss_fp1oY42qqdxLILUT4C3Ea', notesFolderId: '1cjtJgrGmVg0fuHNy6wySw72YRVSKDths' },
+  navneeth: { email: 'navneeth@godreams.org', billsFolderId: '1kGX9aFF81w9QNAMzHEFBFrxrSi6mCj4H', notesFolderId: '1z-0te2Sof73x6MTouDlVYeySIZW28QvX' },
+  liya: { email: 'liya@godreams.org', billsFolderId: '1Z3N8zN-1n-5g5Zs4VZheozASZJtipQM-', notesFolderId: '1s-Ov5-lInV-3vAMF20UH5cTSDsyDgAvx' },
+  deepthi: { email: 'deepthi@godreams.org', billsFolderId: '1m7So-6B5jxcUWbe-8N9GoKxv5ilon9V0', notesFolderId: '1xmujFSfkjplOGO4i_jpfk1Za8EFUr-YQ' },
+  anna: { email: 'anna@godreams.org', billsFolderId: '1YUzXxMgptVPGvpBJpXuZNwsT5Oc493Ua', notesFolderId: '1ZdBHp1QfX-bregdOerPWKHpvZNpCbcwv' },
+  anjana: { email: 'anjana@godreams.org', billsFolderId: '1nqe7-rDhw7lN5c8r7LCCcbHLm8jYTNaF', notesFolderId: '1Nn-lSWN-QOfZNgvsJgMoBshZMW_EiM9C' },
+  abhiram: { email: 'abhiram@godreams.org', billsFolderId: '18Atfu467gJvOH7PrqzbeT9uDAZTkrHdi', notesFolderId: '1YdyH9oPdiEwZ5gFH-CSM0mN4LAvscFUf' },
+};
+
 type AdminSubTab = 'USERS' | 'LISTS' | 'ORG' | 'EMAILS' | 'ENTRIES' | 'AUDIT' | 'HEALTH' | 'AI_OPS';
 
 interface HealthReport {
@@ -487,6 +505,34 @@ export function AdminConsole({
             <h3 className="card-title">Add / Edit Staff User</h3>
             <div className="info-callout" style={{ marginBottom: 12 }}>
               If a user&apos;s Google Sheet tab does not exist yet, SnapNPay creates it automatically from your template on their first claim (or via <strong>Repair All Sheets</strong> in System Health).
+            </div>
+            <div className="field">
+              <label>Quick Select / Auto-fill Staff Member</label>
+              <select
+                className="select"
+                onChange={(e) => {
+                  const key = e.target.value.toLowerCase();
+                  if (!key) return;
+                  const formattedName = key.split(' ').map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
+                  setUName(formattedName);
+                  setUSheet(formattedName);
+                  const known = KNOWN_USER_FOLDER_MAPS[key];
+                  if (known) {
+                    setUEmail(known.email);
+                    setUFolder(known.billsFolderId);
+                    setUNotesFolder(known.notesFolderId);
+                  } else {
+                    if (!uEmail) setUEmail(`${key.replace(/\s+/g, '')}@godreams.org`);
+                  }
+                }}
+              >
+                <option value="">-- Select staff member to auto-fill details --</option>
+                {Object.keys(KNOWN_USER_FOLDER_MAPS).map((k) => (
+                  <option key={k} value={k}>
+                    {k.split(' ').map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(' ')} ({KNOWN_USER_FOLDER_MAPS[k].email})
+                  </option>
+                ))}
+              </select>
             </div>
             <div className="field"><label>Work Email *</label><input className="input" value={uEmail} onChange={(e) => setUEmail(e.target.value)} placeholder="name@godreams.org" /></div>
             <div className="field"><label>Full Name *</label><input className="input" value={uName} onChange={(e) => setUName(e.target.value)} /></div>

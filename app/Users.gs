@@ -111,20 +111,25 @@ function upsertUserRecord_(actorEmail, input, ss) {
   }
 
   const name = String(input.name || '').trim();
-  const sheetName = String(input.sheetName || '').trim();
+  if (!name) throw new Error('SNP-VALID-USER: User Name is required.');
+  const userKey = name.toLowerCase();
+
+  const sheetName = String(input.sheetName || '').trim() || name;
+
   let driveFolderId = '';
   try {
-    driveFolderId = extractDriveId_(input.driveFolderId || '', true);
-  } catch (driveErr) {
-    throw new Error('SNP-VALID-USER: ' + (driveErr && driveErr.message ? driveErr.message : driveErr));
+    driveFolderId = extractDriveId_(input.driveFolderId || '', false);
+  } catch (ignore) {}
+  if (!driveFolderId && typeof CANONICAL_BILLS_FOLDERS_ !== 'undefined' && CANONICAL_BILLS_FOLDERS_[userKey]) {
+    driveFolderId = CANONICAL_BILLS_FOLDERS_[userKey];
   }
+
   let notesFolderId = '';
-  if (input.notesFolderId !== undefined) {
-    try {
-      notesFolderId = extractDriveId_(input.notesFolderId || '', true);
-    } catch (notesDriveErr) {
-      throw new Error('SNP-VALID-USER: ' + (notesDriveErr && notesDriveErr.message ? notesDriveErr.message : notesDriveErr));
-    }
+  try {
+    notesFolderId = extractDriveId_(input.notesFolderId || '', false);
+  } catch (ignore) {}
+  if (!notesFolderId && typeof CANONICAL_NOTES_FOLDERS_ !== 'undefined' && CANONICAL_NOTES_FOLDERS_[userKey]) {
+    notesFolderId = CANONICAL_NOTES_FOLDERS_[userKey];
   }
   const role = String(input.role || 'EMPLOYEE').trim().toUpperCase();
   const validRoles = ['EMPLOYEE', 'VIEWER', 'MANAGER', 'ADMIN', 'FINANCE', 'SUPER_ADMIN'];
