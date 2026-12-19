@@ -57,8 +57,12 @@ export async function signInWebGoogle(): Promise<{ firebaseIdToken: string } | n
     return { firebaseIdToken };
   } catch (err) {
     const code = (err as { code?: string })?.code || '';
-    if (code === 'auth/popup-blocked' || code === 'auth/popup-closed-by-user') {
-      throw new Error('Google Sign-In popup was blocked or closed. Please enable popups for websnapnpay.vercel.app or sign in with Work Email.');
+    if (code === 'auth/popup-blocked' || code === 'auth/cancelled-popup-request' || code === 'auth/operation-not-supported-in-this-environment') {
+      await signInWithRedirect(auth, provider);
+      return null;
+    }
+    if (code === 'auth/popup-closed-by-user') {
+      throw new Error('Google Sign-In window was closed. Tap Google Sign-In again or use Work Email & Password.');
     }
     throw err;
   }
