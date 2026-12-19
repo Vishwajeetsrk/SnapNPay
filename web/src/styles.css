@@ -104,14 +104,14 @@
   --color-warning: #f59e0b;
   --color-error: #f50;
 
-  /* Guardians of Dreams Navy & Yellow Palette + Liquid Glass Surface Tokens */
-  --green: #142847;
-  --dark-green: #1c3150;
-  --deep-green: #142847;
-  --primary: #fdbf08;
-  --secondary: #1c3150;
+  /* Guardians of Dreams Vibrant Blue (#212EE4) & Gold (#F9B602) Palette */
+  --green: #212EE4;
+  --dark-green: #1C3150;
+  --deep-green: #212EE4;
+  --primary: #212EE4;
+  --secondary: #F9B602;
   --border: #cdd8e9;
-  --orange: #fdbf08;
+  --orange: #F9B602;
   --warm: #fffcf8;
   --surface: #ffffff;
   --text: #142847;
