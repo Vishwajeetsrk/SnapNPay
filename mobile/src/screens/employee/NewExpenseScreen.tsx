@@ -653,11 +653,17 @@ export function NewExpenseScreen() {
           ? await pickReceiptDocumentFile(target, maxFileMb)
           : await captureOrPickReceiptImage(mode, target);
       if (!picked) return;
-      if (target === 'GPAY') setGpayFile(picked);
-      else if (target === 'COMMENT') setCommentFile(picked);
-      else setBillFiles((prev) => [...prev, picked]);
 
-      updateFileStage(target, picked.id, 'PREPARING', 100, 'Ready to upload on Submit.');
+      const readyPicked: SelectedReceiptFile = {
+        ...picked,
+        stage: 'PREPARING',
+        progress: 100,
+        errorMessage: 'Ready to upload on Submit.',
+      };
+
+      if (target === 'GPAY') setGpayFile(readyPicked);
+      else if (target === 'COMMENT') setCommentFile(readyPicked);
+      else setBillFiles((prev) => [...prev, readyPicked]);
     } catch (err) {
       Alert.alert('Attachment Error', err instanceof Error ? err.message : String(err));
     }
