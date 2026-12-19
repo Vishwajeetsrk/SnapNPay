@@ -152,6 +152,7 @@ export function AdminConsole({
   const [uFolder, setUFolder] = useState('');
   const [uProject, setUProject] = useState('');
   const [uActive, setUActive] = useState(true);
+  const [provReport, setProvReport] = useState<Awaited<ReturnType<typeof webApi.adminProvisionWorkspace>>['result'] | null>(null);
 
   // Lists form + filter
   const [lField, setLField] = useState('Type of expense');
@@ -549,7 +550,91 @@ export function AdminConsole({
           </div>
 
           <div className="card">
-            <h3 className="card-title">Organization Users ({users.length})</h3>
+            <div className="toolbar-row" style={{ marginBottom: 10, gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
+              <div>
+                <h3 className="card-title" style={{ marginBottom: 2 }}>Organization Users ({users.length})</h3>
+                <div className="muted" style={{ fontSize: 12 }}>
+                  Auto-provisions <code>Assets</code>, <code>Logs</code>, <code>Gpay-Proofs_Notes</code>, <code>brand</code>, <code>bills/&lt;User&gt;</code> &amp; Sheet tabs safely (no duplicates, never deletes history).
+                </div>
+              </div>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  disabled={Boolean(busyAction)}
+                  onClick={async () => {
+                    setErr('');
+                    setMsg('');
+                    setBusyAction('verify_prov');
+                    try {
+                      const res = await webApi.adminProvisionWorkspace(true);
+                      setProvReport(res.result);
+                      setMsg(`Verified ${res.result.summary?.totalUsers ?? 0} user mappings (${res.result.summary?.missingCount ?? 0} missing, ${res.result.summary?.ambiguousCount ?? 0} ambiguous).`);
+                    } catch (e) {
+                      setErr(e instanceof Error ? e.message : 'Unable to verify Drive & Sheet mappings.');
+                    } finally {
+                      setBusyAction('');
+                    }
+                  }}
+                >
+                  {busyAction === 'verify_prov' ? 'Verifying…' : 'Verify Drive & Sheet'}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  disabled={Boolean(busyAction)}
+                  onClick={async () => {
+                    setErr('');
+                    setMsg('');
+                    setBusyAction('run_prov');
+                    try {
+                      const res = await webApi.adminProvisionWorkspace(false);
+                      setProvReport(res.result);
+                      setMsg(`Provisioned folders & Sheet tabs: ${res.result.summary?.readyCount ?? 0}/${res.result.summary?.totalUsers ?? 0} users ready.`);
+                      await refreshTab('USERS');
+                      onConfigMutated();
+                    } catch (e) {
+                      setErr(e instanceof Error ? e.message : 'Unable to provision missing folders/tabs.');
+                    } finally {
+                      setBusyAction('');
+                    }
+                  }}
+                >
+                  {busyAction === 'run_prov' ? 'Provisioning…' : 'Provision Missing Folders & Tabs'}
+                </button>
+              </div>
+            </div>
+            {provReport ? (
+              <div style={{ marginBottom: 14, padding: 12, borderRadius: 12, border: '1px solid var(--border)', background: 'var(--surface-2)', fontSize: 12.5 }}>
+                <div style={{ fontWeight: 700, marginBottom: 6 }}>
+                  {provReport.dryRun ? 'Verification Report (Dry Run)' : 'Provisioning Complete'} • Root: {provReport.root?.name || 'SnapNPay'} ({provReport.root?.status || 'PASS'})
+                </div>
+                {provReport.topLevel ? (
+                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 8 }}>
+                    {Object.entries(provReport.topLevel).map(([k, v]) => (
+                      <span
+                        key={k}
+                        className={`badge ${v.status === 'PASS' || v.status === 'CREATED' ? 'badge-ok' : v.status === 'AMBIGUOUS' ? 'badge-err' : 'badge-warn'}`}
+                      >
+                        {k}: {v.status}
+                      </span>
+                    ))}
+                  </div>
+                ) : null}
+                {provReport.users && provReport.users.length > 0 ? (
+                  <div style={{ display: 'grid', gap: 4, maxHeight: 180, overflowY: 'auto' }}>
+                    {provReport.users.map((ur) => (
+                      <div key={ur.email} style={{ display: 'flex', justifyContent: 'space-between', gap: 8, borderBottom: '1px solid var(--border)', paddingBottom: 4 }}>
+                        <span><strong>{ur.name}</strong> ({ur.sheetName})</span>
+                        <span>
+                          Sheet: <strong>{ur.sheetStatus}</strong> • Bills: <strong>{ur.billsFolder.status}</strong> • Notes: <strong>{ur.notesFolder.status}</strong>
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
             <div className="table-scroll hidden md:block">
               <table className="data-table">
                 <thead>

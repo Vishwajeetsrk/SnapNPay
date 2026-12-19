@@ -293,3 +293,209 @@ function uploadSubmissionFile_(user, reimbursementId, fileInput, kind, runtime) 
     verified: true
   };
 }
+
+var DEFAULT_BRAND_FOLDER_ID_ = '1_Y0qhy-vDJQUWsABHbUTjm7vdQ3Ct5iv';
+
+function findChildFoldersByName_(parentFolder, targetName) {
+  const matches = [];
+  const cleanTarget = String(targetName || '').trim().toLowerCase();
+  if (!parentFolder || !cleanTarget || typeof parentFolder.getFolders !== 'function') return matches;
+  const iter = parentFolder.getFolders();
+  while (iter.hasNext()) {
+    const child = iter.next();
+    if (String(child.getName() || '').trim().toLowerCase() === cleanTarget) {
+      matches.push(child);
+    }
+  }
+  return matches;
+}
+
+function ensureChildFolderSafe_(parentFolder, folderName, dryRun) {
+  const cleanName = String(folderName || '').trim();
+  if (!cleanName) {
+    return { name: '', status: 'MISSING', id: '', url: '', count: 0 };
+  }
+  const matches = findChildFoldersByName_(parentFolder, cleanName);
+  if (matches.length > 1) {
+    return {
+      name: cleanName,
+      status: 'AMBIGUOUS',
+      id: '',
+      url: '',
+      count: matches.length,
+      error: 'Duplicate folders named "' + cleanName + '" found. Resolve manually.'
+    };
+  }
+  if (matches.length === 1) {
+    const f = matches[0];
+    const id = f.getId();
+    return {
+      name: f.getName(),
+      status: 'PASS',
+      id: id,
+      url: typeof f.getUrl === 'function' ? f.getUrl() : ('https://drive.google.com/drive/folders/' + id),
+      count: 1
+    };
+  }
+  if (dryRun) {
+    return { name: cleanName, status: 'MISSING', id: '', url: '', count: 0 };
+  }
+  const created = parentFolder.createFolder(cleanName);
+  const cid = created.getId();
+  return {
+    name: created.getName(),
+    status: 'CREATED',
+    id: cid,
+    url: typeof created.getUrl === 'function' ? created.getUrl() : ('https://drive.google.com/drive/folders/' + cid),
+    count: 1
+  };
+}
+
+function provisionWorkspaceStructure_(actorEmail, opts, runtime, ss) {
+  const spreadsheet = ss || getMainSpreadsheet_();
+  const rt = runtime || getRuntimeSettings_(spreadsheet);
+  const dryRun = Boolean(opts && opts.dryRun);
+  const rootId = extractDriveId_((rt.properties && rt.properties.rootDriveFolderId) || getConfig_().rootDriveFolderId || '', false);
+  if (!rootId) {
+    throw new Error('SNP-DRIVE-CONFIG-001: ROOT_DRIVE_FOLDER_ID is not configured.');
+  }
+
+  const rootFolder = getValidatedDriveFolder_(rootId);
+  const rootInfo = {
+    id: rootId,
+    name: rootFolder.getName(),
+    url: typeof rootFolder.getUrl === 'function' ? rootFolder.getUrl() : ('https://drive.google.com/drive/folders/' + rootId),
+    status: 'PASS'
+  };
+
+  const assetsRes = ensureChildFolderSafe_(rootFolder, 'Assets', dryRun);
+  const logsRes = ensureChildFolderSafe_(rootFolder, 'Logs', dryRun);
+  const gpayNotesRes = ensureChildFolderSafe_(rootFolder, 'Gpay-Proofs_Notes', dryRun);
+  const billsRes = ensureChildFolderSafe_(rootFolder, 'bills', dryRun);
+
+  let brandRes = null;
+  const configuredBrandId = extractDriveId_(
+    (rt.integrations && rt.integrations.brand_folder_id) || DEFAULT_BRAND_FOLDER_ID_,
+    false
+  );
+  if (configuredBrandId) {
+    try {
+      const bf = getValidatedDriveFolder_(configuredBrandId);
+      brandRes = {
+        name: bf.getName(),
+        status: 'PASS',
+        id: configuredBrandId,
+        url: typeof bf.getUrl === 'function' ? bf.getUrl() : ('https://drive.google.com/drive/folders/' + configuredBrandId),
+        count: 1
+      };
+    } catch (e) {
+      brandRes = null;
+    }
+  }
+  if (!brandRes) {
+    brandRes = ensureChildFolderSafe_(rootFolder, 'brand', dryRun);
+  }
+
+  const billsParent = billsRes.id ? getValidatedDriveFolder_(billsRes.id) : null;
+  const notesParent = gpayNotesRes.id ? getValidatedDriveFolder_(gpayNotesRes.id) : null;
+
+  const allUsers = typeof getAllUsers_ === 'function' ? getAllUsers_(spreadsheet, true) : [];
+  const activeUsers = allUsers.filter(function(u) { return u && u.active; });
+  const targetEmail = opts && opts.email ? normalizeEmail_(opts.email) : '';
+  const scopedUsers = targetEmail
+    ? activeUsers.filter(function(u) { return normalizeEmail_(u.email) === targetEmail; })
+    : activeUsers;
+
+  const userReports = [];
+  scopedUsers.forEach(function(u) {
+    const label = String(u.name || u.email.split('@')[0] || '').trim();
+    const tabName = String(u.sheetName || label).trim();
+    let sheetStatus = 'MISSING';
+    let sheetCreated = false;
+    if (typeof findSheetByNameCompat_ === 'function' && findSheetByNameCompat_(spreadsheet, tabName)) {
+      sheetStatus = 'PASS';
+    } else if (!dryRun && typeof ensureEmployeeTabReady_ === 'function') {
+      try {
+        const tabRes = ensureEmployeeTabReady_(Object.assign({}, u, { sheetName: tabName }), rt, spreadsheet);
+        sheetStatus = tabRes && tabRes.created ? 'CREATED' : 'PASS';
+        sheetCreated = Boolean(tabRes && tabRes.created);
+      } catch (tabErr) {
+        sheetStatus = 'ERROR';
+      }
+    }
+
+    const userBillsRes = billsParent
+      ? ensureChildFolderSafe_(billsParent, label, dryRun)
+      : { name: label, status: billsRes.status === 'AMBIGUOUS' ? 'AMBIGUOUS' : 'MISSING', id: '', url: '', count: 0 };
+    const userNotesRes = notesParent
+      ? ensureChildFolderSafe_(notesParent, label, dryRun)
+      : { name: label, status: gpayNotesRes.status === 'AMBIGUOUS' ? 'AMBIGUOUS' : 'MISSING', id: '', url: '', count: 0 };
+
+    if (!dryRun && userBillsRes.id && !u.driveFolderId && typeof upsertUserRecord_ === 'function') {
+      try {
+        upsertUserRecord_(actorEmail || u.email, {
+          email: u.email,
+          name: u.name || label,
+          sheetName: tabName,
+          driveFolderId: userBillsRes.id,
+          role: u.role || 'EMPLOYEE',
+          active: true,
+          defaultProject: u.defaultProject || ''
+        }, spreadsheet);
+      } catch (persistErr) {
+        // Non-fatal
+      }
+    }
+
+    userReports.push({
+      email: u.email,
+      name: label,
+      sheetName: tabName,
+      sheetStatus: sheetStatus,
+      sheetCreated: sheetCreated,
+      billsFolder: userBillsRes,
+      notesFolder: userNotesRes
+    });
+  });
+
+  if (!dryRun && typeof appendAudit_ === 'function') {
+    try {
+      appendAudit_(
+        'SYSTEM-DRIVE',
+        actorEmail || 'admin',
+        'PROVISION_WORKSPACE',
+        'DRY_RUN=false',
+        'COMPLETE',
+        'Users=' + userReports.length + ',Root=' + rootId,
+        spreadsheet
+      );
+    } catch (auditErr) {}
+  }
+
+  return {
+    ok: true,
+    dryRun: dryRun,
+    root: rootInfo,
+    topLevel: {
+      Assets: assetsRes,
+      Logs: logsRes,
+      'Gpay-Proofs_Notes': gpayNotesRes,
+      brand: brandRes,
+      bills: billsRes
+    },
+    users: userReports,
+    summary: {
+      totalUsers: userReports.length,
+      readyCount: userReports.filter(function(r) {
+        return (r.sheetStatus === 'PASS' || r.sheetStatus === 'CREATED') &&
+          (r.billsFolder.status === 'PASS' || r.billsFolder.status === 'CREATED');
+      }).length,
+      missingCount: userReports.filter(function(r) {
+        return r.sheetStatus === 'MISSING' || r.billsFolder.status === 'MISSING' || r.notesFolder.status === 'MISSING';
+      }).length,
+      ambiguousCount: userReports.filter(function(r) {
+        return r.billsFolder.status === 'AMBIGUOUS' || r.notesFolder.status === 'AMBIGUOUS';
+      }).length
+    }
+  };
+}

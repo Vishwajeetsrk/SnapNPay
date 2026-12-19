@@ -56,6 +56,7 @@ const BRIDGE_ALLOWED_ACTIONS_ = {
   storeDocument: true,
   listUsers: true,
   saveUser: true,
+  provisionWorkspace: true,
   listAudits: true,
   healthCheck: true,
   resolveNotes: true,
@@ -914,7 +915,28 @@ function doPost(e) {
 
     if (action === 'saveUser') {
       requireBridgeAdmin_(actor, runtime);
-      return bridgeJsonResponse_({ ok: true, data: upsertUserRecord_(actor.email, payload.user || payload, ss) });
+      const userInput = Object.assign({}, payload.user || payload);
+      if (!userInput.sheetName && userInput.name) {
+        userInput.sheetName = String(userInput.name).trim();
+      }
+      const saved = upsertUserRecord_(actor.email, userInput, ss);
+      let provisioning = null;
+      if (typeof provisionWorkspaceStructure_ === 'function' && userInput.active !== false) {
+        try {
+          provisioning = provisionWorkspaceStructure_(actor.email, { dryRun: false, email: saved.email }, runtime, ss);
+        } catch (provErr) {
+          provisioning = { ok: false, error: provErr && provErr.message ? provErr.message : String(provErr) };
+        }
+      }
+      return bridgeJsonResponse_({ ok: true, data: Object.assign({}, saved, { provisioning: provisioning }) });
+    }
+
+    if (action === 'provisionWorkspace') {
+      requireBridgeAdmin_(actor, runtime);
+      const provRes = typeof provisionWorkspaceStructure_ === 'function'
+        ? provisionWorkspaceStructure_(actor.email, payload || {}, runtime, ss)
+        : { ok: false, error: 'provisionWorkspaceStructure_ is unavailable.' };
+      return bridgeJsonResponse_({ ok: true, data: provRes });
     }
 
     if (action === 'listAudits') {

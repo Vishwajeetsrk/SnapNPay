@@ -746,6 +746,13 @@ export class AppsScriptBridgeRepository extends MemoryRepository {
     return res;
   }
 
+  async provisionWorkspace(actorEmail: string, options: { dryRun?: boolean; email?: string } = {}): Promise<Record<string, unknown>> {
+    const res = await this.callBridge<Record<string, unknown>>('provisionWorkspace', options, this.getServiceActor(actorEmail));
+    this.usersCache = null;
+    this.userCache.clear();
+    return res;
+  }
+
   async listEmailTemplates(actorEmail: string): Promise<EmailTemplateRecord[]> {
     return this.callBridge<EmailTemplateRecord[]>('listEmailTemplates', {}, this.getServiceActor(actorEmail));
   }

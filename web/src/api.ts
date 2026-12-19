@@ -244,6 +244,24 @@ export const webApi = {
   adminListUsers: () => request<{ items: WebUser[] }>('/api/admin/users'),
   adminSaveUser: (payload: Record<string, unknown>) =>
     request<{ user: WebUser }>('/api/admin/users', { method: 'POST', body: JSON.stringify(payload) }),
+  adminProvisionWorkspace: (dryRun: boolean, email?: string) =>
+    request<{
+      result: {
+        ok: boolean;
+        dryRun: boolean;
+        root?: { id: string; name: string; url: string; status: string };
+        topLevel?: Record<string, { name: string; status: string; id: string; url: string }>;
+        users?: Array<{
+          email: string;
+          name: string;
+          sheetName: string;
+          sheetStatus: string;
+          billsFolder: { name: string; status: string; url: string };
+          notesFolder: { name: string; status: string; url: string };
+        }>;
+        summary?: { totalUsers: number; readyCount: number; missingCount: number; ambiguousCount: number };
+      };
+    }>('/api/admin/workspace/provision', { method: 'POST', body: JSON.stringify({ dryRun, email }) }, 55_000),
   adminSendPasswordReset: (email: string) =>
     request<{ email: string; clientTriggerRequired: boolean; message: string }>('/api/admin/users/send-reset', {
       method: 'POST',

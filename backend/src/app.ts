@@ -832,6 +832,24 @@ export function createAppServer(
         respond(200, { ok: true, health: await adminSvc.getHealthReport(user, full) }, 'no-store');
         return;
       }
+      if (method === 'POST' && path === '/api/admin/workspace/provision') {
+        requireRole(user, ['ADMIN']);
+        const body = await readJsonBody(req);
+        const bridgeCapable = repo as unknown as {
+          provisionWorkspace?: (email: string, options: { dryRun?: boolean; email?: string }) => Promise<Record<string, unknown>>;
+        };
+        if (typeof bridgeCapable.provisionWorkspace === 'function') {
+          const result = await bridgeCapable.provisionWorkspace(user.email, {
+            dryRun: Boolean(body.dryRun),
+            email: typeof body.email === 'string' ? body.email : undefined,
+          });
+          respond(200, { ok: true, result });
+          return;
+        }
+        respond(200, { ok: true, result: { ok: true, dryRun: Boolean(body.dryRun), users: [], summary: { totalUsers: 0, readyCount: 0, missingCount: 0, ambiguousCount: 0 } } });
+        return;
+      }
+
       if (method === 'POST' && path === '/api/admin/health/repair-sheets') {
         requireRole(user, ['ADMIN']);
         const body = await readJsonBody(req);

@@ -1597,6 +1597,12 @@ var AppsScriptBridgeRepository = class extends MemoryRepository {
     this.invalidateRecordCaches();
     return res;
   }
+  async provisionWorkspace(actorEmail, options = {}) {
+    const res = await this.callBridge("provisionWorkspace", options, this.getServiceActor(actorEmail));
+    this.usersCache = null;
+    this.userCache.clear();
+    return res;
+  }
   async listEmailTemplates(actorEmail) {
     return this.callBridge("listEmailTemplates", {}, this.getServiceActor(actorEmail));
   }
@@ -6599,6 +6605,21 @@ function createAppServer(env, repo, googleTokenVerifier, firebaseTokenVerifier) 
       if (method === "GET" && path3 === "/api/admin/health") {
         const full = url.searchParams.get("full") === "1" || url.searchParams.get("full") === "true";
         respond(200, { ok: true, health: await adminSvc.getHealthReport(user, full) }, "no-store");
+        return;
+      }
+      if (method === "POST" && path3 === "/api/admin/workspace/provision") {
+        requireRole(user, ["ADMIN"]);
+        const body = await readJsonBody(req);
+        const bridgeCapable = repo;
+        if (typeof bridgeCapable.provisionWorkspace === "function") {
+          const result = await bridgeCapable.provisionWorkspace(user.email, {
+            dryRun: Boolean(body.dryRun),
+            email: typeof body.email === "string" ? body.email : void 0
+          });
+          respond(200, { ok: true, result });
+          return;
+        }
+        respond(200, { ok: true, result: { ok: true, dryRun: Boolean(body.dryRun), users: [], summary: { totalUsers: 0, readyCount: 0, missingCount: 0, ambiguousCount: 0 } } });
         return;
       }
       if (method === "POST" && path3 === "/api/admin/health/repair-sheets") {
