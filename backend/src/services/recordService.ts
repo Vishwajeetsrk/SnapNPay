@@ -1,4 +1,4 @@
-import { AuthError, isPrivilegedRole } from '../middleware/auth.ts';
+import { AuthError, isPrivilegedRole, requireRole } from '../middleware/auth.ts';
 import type { IDataRepository, RecordFilter } from '../repositories/types.ts';
 import type { ExpenseRecord, UserRecord } from '../types/domain.ts';
 import { newReimbursementId, newUuid } from '../utils/crypto.ts';
@@ -198,10 +198,39 @@ export class RecordService {
       allowed.expenseDetails = patch.expenseDetails.trim();
     }
     if (typeof patch.comments === 'string') allowed.comments = patch.comments.trim();
+    if (typeof patch.expenseDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(patch.expenseDate.trim())) {
+      allowed.expenseDate = patch.expenseDate.trim();
+    }
+    if (typeof patch.expenseType === 'string' && patch.expenseType.trim()) {
+      allowed.expenseType = patch.expenseType.trim();
+    }
+    if (typeof patch.location === 'string' && patch.location.trim()) {
+      allowed.location = patch.location.trim();
+    }
+    if (typeof patch.cciName === 'string') allowed.cciName = patch.cciName.trim();
+    if (typeof patch.modeOfTransport === 'string') allowed.modeOfTransport = patch.modeOfTransport.trim();
+    if (typeof patch.projectAdmin === 'string') allowed.projectAdmin = patch.projectAdmin.trim();
+    if (typeof patch.driveFileId === 'string') allowed.driveFileId = patch.driveFileId.trim();
+    if (typeof patch.driveUrl === 'string') allowed.driveUrl = patch.driveUrl.trim();
     if (patch.enteredAmount !== undefined) {
       const amt = Number(patch.enteredAmount);
       if (!Number.isFinite(amt) || amt <= 0) throw new ValidationError('Invalid amount.');
       allowed.enteredAmount = amt;
+    }
+
+    // If employee edited a flagged/mismatch claim, reset to SYNCED + PENDING for Admin re-check
+    const isResubmit =
+      !isPrivilegedRole(user.role) &&
+      (cur.status === 'NEEDS_JUSTIFICATION' || cur.amountCheck === 'MISMATCH') &&
+      (allowed.enteredAmount !== undefined ||
+        allowed.expenseDetails !== undefined ||
+        allowed.driveUrl !== undefined ||
+        allowed.comments !== undefined);
+    if (isResubmit) {
+      allowed.status = 'SYNCED';
+      allowed.amountCheck = 'PENDING';
+      allowed.errorMessage = '';
+      allowed.errorCode = '';
     }
 
     const bridgeRepo = this.repo as unknown as BridgeCapableRepository;
@@ -211,12 +240,79 @@ export class RecordService {
         logId: newUuid(),
         userId: user.userId,
         actorEmail: user.email,
-        action: 'RECORD_UPDATED',
+        action: isResubmit ? 'RECORD_EDITED_RESUBMITTED' : 'RECORD_UPDATED',
         entity: 'RECORDS',
         entityId: reimbursementId,
         oldStatus: cur.status,
         newStatus: updated?.status || cur.status,
         metadata: JSON.stringify(allowed),
+        timestamp: new Date().toISOString(),
+      });
+    } catch (ignore) {}
+    return updated!;
+  }
+
+  async reviewRecord(
+    actor: UserRecord,
+    reimbursementId: string,
+    payload: { decision?: string; issueNote?: string }
+  ): Promise<ExpenseRecord> {
+    requireRole(actor, ['ADMIN', 'FINANCE']);
+    const cur = await this.getById(actor, reimbursementId);
+    const decision = String(payload.decision || '').trim().toUpperCase();
+    const issueNote = String(payload.issueNote || '').trim();
+
+    if (decision !== 'APPROVE' && decision !== 'MISMATCH') {
+      throw new ValidationError('Decision must be APPROVE or MISMATCH.');
+    }
+    if (decision === 'MISMATCH' && !issueNote) {
+      throw new ValidationError('Please describe the issue before sending to the user.');
+    }
+
+    const patch: Partial<ExpenseRecord> =
+      decision === 'APPROVE'
+        ? {
+            amountCheck: 'MATCH',
+            status: 'SYNCED',
+            errorCode: '',
+            errorMessage: '',
+          }
+        : {
+            amountCheck: 'MISMATCH',
+            status: 'NEEDS_JUSTIFICATION',
+            errorCode: 'SNP-ADMIN-MISMATCH',
+            errorMessage: issueNote,
+          };
+
+    const updated = await this.repo.updateRecord(reimbursementId, patch, actor.email);
+    try {
+      await this.repo.createNotification({
+        notificationId: newUuid(),
+        userId: cur.userId || cur.email,
+        type: decision === 'APPROVE' ? 'SYNCED' : 'MISMATCH',
+        title:
+          decision === 'APPROVE'
+            ? `Approved (Matched): ${reimbursementId}`
+            : `Action Required: ${reimbursementId}`,
+        message:
+          decision === 'APPROVE'
+            ? `Your expense (${reimbursementId}) was approved by ${actor.name} and marked Matched.`
+            : `${actor.name} flagged an issue: "${issueNote}". Open the expense in SnapNPay to edit and resubmit.`,
+        read: false,
+        createdAt: new Date().toISOString(),
+      });
+    } catch (ignore) {}
+    try {
+      await this.repo.appendAudit({
+        logId: newUuid(),
+        userId: actor.userId,
+        actorEmail: actor.email,
+        action: decision === 'APPROVE' ? 'ADMIN_APPROVED_MATCH' : 'ADMIN_FLAGGED_MISMATCH',
+        entity: 'RECORDS',
+        entityId: reimbursementId,
+        oldStatus: `${cur.status}/${cur.amountCheck}`,
+        newStatus: `${patch.status}/${patch.amountCheck}`,
+        metadata: JSON.stringify({ issueNote }),
         timestamp: new Date().toISOString(),
       });
     } catch (ignore) {}

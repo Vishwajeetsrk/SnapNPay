@@ -1144,7 +1144,6 @@ export function NewExpenseView({
           value={expenseType}
           placeholder="Search Expense Type…"
           required
-          multiSelect
           onSelect={setExpenseType}
         />
       ) : null}
@@ -1157,7 +1156,6 @@ export function NewExpenseView({
           value={location}
           placeholder="Search Location…"
           required
-          multiSelect
           onSelect={setLocation}
         />
       ) : null}
@@ -1170,7 +1168,6 @@ export function NewExpenseView({
           value={cciName}
           placeholder="Search CCI / Home (Optional)…"
           required={Boolean(branding.requireCciForTravel)}
-          multiSelect
           onSelect={setCciName}
         />
       ) : null}
@@ -1650,6 +1647,11 @@ export function SubmissionsView() {
   });
   const [retryingId, setRetryingId] = useState<string | null>(null);
   const [justifyingId, setJustifyingId] = useState<string | null>(null);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editAmount, setEditAmount] = useState('');
+  const [editDetails, setEditDetails] = useState('');
+  const [editComments, setEditComments] = useState('');
+  const [editSaving, setEditSaving] = useState(false);
   const [note, setNote] = useState('');
   const [loading, setLoading] = useState(!cached);
   const [refreshing, setRefreshing] = useState(false);
@@ -1943,6 +1945,24 @@ export function SubmissionsView() {
                   Explain Amount Difference
                 </button>
               ) : null}
+              {r.status === 'NEEDS_JUSTIFICATION' || r.amountCheck === 'MISMATCH' || r.amountCheck === 'PENDING' ? (
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={() => {
+                    if (editingId === r.reimbursementId) {
+                      setEditingId(null);
+                    } else {
+                      setEditingId(r.reimbursementId);
+                      setEditAmount(String(r.enteredAmount ?? ''));
+                      setEditDetails(r.expenseDetails || '');
+                      setEditComments(stripCommentPhotoTag(r.comments));
+                    }
+                  }}
+                >
+                  Edit &amp; Resubmit
+                </button>
+              ) : null}
               {r.status === 'FAILED_RETRYABLE' || r.status === 'SYNCED_NOTIFICATION_FAILED' ? (
                 <button
                   className="btn btn-primary"
@@ -1955,6 +1975,63 @@ export function SubmissionsView() {
                 </button>
               ) : null}
             </div>
+            {editingId === r.reimbursementId ? (
+              <div style={{ marginTop: 12, paddingTop: 12, borderTop: '1px solid var(--border)', display: 'grid', gap: 8 }}>
+                <div style={{ fontWeight: 700, fontSize: 13 }}>Edit &amp; Resubmit Expense</div>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 8 }}>
+                  <input
+                    type="number"
+                    className="input"
+                    placeholder="Amount"
+                    value={editAmount}
+                    onChange={(e) => setEditAmount(e.target.value)}
+                  />
+                  <input
+                    type="text"
+                    className="input"
+                    placeholder="Expense details"
+                    value={editDetails}
+                    onChange={(e) => setEditDetails(e.target.value)}
+                  />
+                </div>
+                <input
+                  type="text"
+                  className="input"
+                  placeholder="Comments / note for Finance"
+                  value={editComments}
+                  onChange={(e) => setEditComments(e.target.value)}
+                />
+                <div style={{ display: 'flex', gap: 8 }}>
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    disabled={editSaving}
+                    onClick={async () => {
+                      setEditSaving(true);
+                      setErr('');
+                      try {
+                        await webApi.updateRecord(r.reimbursementId, {
+                          enteredAmount: Number(editAmount),
+                          expenseDetails: editDetails,
+                          comments: editComments,
+                        });
+                        setEditingId(null);
+                        await load(true);
+                      } catch (e) {
+                        setErr(e instanceof Error ? e.message : 'Unable to save edits.');
+                      } finally {
+                        setEditSaving(false);
+                      }
+                    }}
+                  >
+                    {editSaving ? 'Saving…' : 'Save & Resubmit'}
+                  </button>
+                  <button type="button" className="btn btn-secondary" onClick={() => setEditingId(null)}>
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            ) : null}
             {justifyingId === r.reimbursementId ? (
               <div style={{ marginTop: 12, paddingTop: 12, borderTop: '1px solid var(--border)' }}>
                 <textarea

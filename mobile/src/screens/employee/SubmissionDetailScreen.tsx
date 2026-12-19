@@ -30,7 +30,13 @@ export function SubmissionDetailScreen({ route, navigation }: Props) {
   const [localItem, setLocalItem] = useState<QueuedExpenseSubmission | null>(null);
   const [note, setNote] = useState('');
   const [busyAction, setBusyAction] = useState<string | null>(null);
+  const [editing, setEditing] = useState(false);
+  const [editAmount, setEditAmount] = useState('');
+  const [editDetails, setEditDetails] = useState('');
+  const [editComments, setEditComments] = useState('');
   const r = q.data?.record;
+  const boot = qc.getQueryData<{ user?: { role?: string } }>(['bootstrap']);
+  const isAdminOrFinance = boot?.user?.role === 'ADMIN' || boot?.user?.role === 'FINANCE';
 
   useEffect(() => {
     if (!isLocalDraft) return;
@@ -114,6 +120,50 @@ export function SubmissionDetailScreen({ route, navigation }: Props) {
       qc.invalidateQueries({ queryKey: ['record', id] });
       qc.invalidateQueries({ queryKey: ['records'] });
       Alert.alert('Retried', 'Submission retried safely.');
+    });
+  }
+
+  async function handleAdminReview(decision: 'APPROVE' | 'MISMATCH') {
+    if (!r) return;
+    if (decision === 'MISMATCH' && !note.trim()) {
+      Alert.alert('Issue Note Required', 'Enter what is wrong in the note box so the employee receives it.');
+      return;
+    }
+    await runAction(`review-${decision}`, async () => {
+      await mobileApi.adminReviewRecord(r.reimbursementId, {
+        decision,
+        issueNote: decision === 'MISMATCH' ? note.trim() : undefined,
+      });
+      qc.invalidateQueries({ queryKey: ['record', id] });
+      qc.invalidateQueries({ queryKey: ['records'] });
+      qc.invalidateQueries({ queryKey: ['dashboard'] });
+      Alert.alert(
+        decision === 'APPROVE' ? 'Approved (Matched)' : 'Mismatch Sent',
+        decision === 'APPROVE'
+          ? 'Expense marked as Matched.'
+          : 'Issue flagged and sent to the employee via email & in-app alert.'
+      );
+    });
+  }
+
+  async function handleSaveEdit() {
+    if (!r) return;
+    const amt = Number(editAmount);
+    if (!Number.isFinite(amt) || amt <= 0) {
+      Alert.alert('Invalid Amount', 'Enter a valid expense amount greater than 0.');
+      return;
+    }
+    await runAction('save-edit', async () => {
+      await mobileApi.updateRecord(r.reimbursementId, {
+        enteredAmount: amt,
+        expenseDetails: editDetails.trim() || r.expenseDetails,
+        comments: editComments.trim(),
+      });
+      setEditing(false);
+      qc.invalidateQueries({ queryKey: ['record', id] });
+      qc.invalidateQueries({ queryKey: ['records'] });
+      qc.invalidateQueries({ queryKey: ['dashboard'] });
+      Alert.alert('Saved & Resubmitted', 'Your updated expense is synced.');
     });
   }
 
@@ -253,6 +303,73 @@ export function SubmissionDetailScreen({ route, navigation }: Props) {
               loading={busyAction === 'comment'}
               disabled={Boolean(busyAction)}
             />
+            {(r.status === 'NEEDS_JUSTIFICATION' || r.amountCheck === 'MISMATCH' || r.amountCheck === 'PENDING') ? (
+              <PrimaryButton
+                label={editing ? 'Cancel Edit' : 'Edit & Resubmit Expense'}
+                variant="secondary"
+                iconName="create-outline"
+                onPress={() => {
+                  if (!editing) {
+                    setEditAmount(String(r.enteredAmount ?? ''));
+                    setEditDetails(r.expenseDetails || '');
+                    setEditComments(stripCommentPhotoTag(r.comments));
+                  }
+                  setEditing((v) => !v);
+                }}
+              />
+            ) : null}
+            {editing ? (
+              <View style={{ gap: 8, marginTop: 6, padding: 10, borderRadius: 12, backgroundColor: '#F8FAFC', borderWidth: 1, borderColor: T.border }}>
+                <Text style={{ fontWeight: '700', fontSize: 13, color: T.deepGreen }}>Edit Expense Details</Text>
+                <TextInput
+                  value={editAmount}
+                  onChangeText={setEditAmount}
+                  keyboardType="decimal-pad"
+                  placeholder="Amount"
+                  style={[styles.input, { minHeight: 44, marginTop: 0, marginBottom: 0 }]}
+                />
+                <TextInput
+                  value={editDetails}
+                  onChangeText={setEditDetails}
+                  placeholder="Expense details"
+                  style={[styles.input, { minHeight: 56, marginTop: 0, marginBottom: 0 }]}
+                  multiline
+                />
+                <TextInput
+                  value={editComments}
+                  onChangeText={setEditComments}
+                  placeholder="Comments"
+                  style={[styles.input, { minHeight: 44, marginTop: 0, marginBottom: 0 }]}
+                />
+                <PrimaryButton
+                  label="Save & Resubmit"
+                  iconName="checkmark-circle-outline"
+                  onPress={() => void handleSaveEdit()}
+                  loading={busyAction === 'save-edit'}
+                  disabled={Boolean(busyAction)}
+                />
+              </View>
+            ) : null}
+            {isAdminOrFinance ? (
+              <View style={{ gap: 8, marginTop: 6, paddingTop: 10, borderTopWidth: 1, borderTopColor: T.border }}>
+                <Text style={{ fontWeight: '700', fontSize: 12.5, color: T.deepGreen }}>Admin Quick Review</Text>
+                <PrimaryButton
+                  label="Approve (Mark Matched)"
+                  iconName="checkmark-done-outline"
+                  onPress={() => void handleAdminReview('APPROVE')}
+                  loading={busyAction === 'review-APPROVE'}
+                  disabled={Boolean(busyAction)}
+                />
+                <PrimaryButton
+                  label="Flag Mismatch & Email User"
+                  variant="secondary"
+                  iconName="alert-circle-outline"
+                  onPress={() => void handleAdminReview('MISMATCH')}
+                  loading={busyAction === 'review-MISMATCH'}
+                  disabled={Boolean(busyAction)}
+                />
+              </View>
+            ) : null}
           </View>
         </Card>
       ) : (

@@ -204,6 +204,11 @@ export const mobileApi = {
       method: 'PATCH',
       body: JSON.stringify(patch),
     }),
+  adminReviewRecord: (id: string, payload: { decision: 'APPROVE' | 'MISMATCH'; issueNote?: string }) =>
+    apiRequest<{ record: MobileExpenseRecord }>(`/api/admin/records/${encodeURIComponent(id)}/review`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
   justifyRecord: (id: string, payload: { comments: string; gpayFileId?: string; gpayUrl?: string }) =>
     apiRequest<{ record: MobileExpenseRecord }>(
       `/api/records/${encodeURIComponent(id)}/justify`,

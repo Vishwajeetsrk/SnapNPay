@@ -213,6 +213,16 @@ export const webApi = {
       method: 'POST',
       body: JSON.stringify(payload),
     }, 50_000),
+  updateRecord: (id: string, patch: Record<string, unknown>) =>
+    request<{ record: WebExpenseRecord }>(`/api/records/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(patch),
+    }),
+  adminReviewRecord: (id: string, payload: { decision: 'APPROVE' | 'MISMATCH'; issueNote?: string }) =>
+    request<{ record: WebExpenseRecord }>(`/api/admin/records/${encodeURIComponent(id)}/review`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
   justifyRecord: (id: string, payload: { comments: string }) =>
     request<{ record: WebExpenseRecord }>(`/api/records/${encodeURIComponent(id)}/justify`, {
       method: 'POST',

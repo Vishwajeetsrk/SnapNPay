@@ -712,13 +712,26 @@ function doPost(e) {
       if (!adminActor && String(actor.role || '').toUpperCase() === 'VIEWER') {
         throw new Error('SNP-AUTH-005: Viewer accounts are read-only.');
       }
+      const canEmployeeEdit =
+        String(rec.status || '').toUpperCase() === 'NEEDS_JUSTIFICATION' ||
+        String(rec.amountCheck || '').toUpperCase() === 'MISMATCH' ||
+        String(rec.amountCheck || 'PENDING').toUpperCase() === 'PENDING';
       const allowedKeys = adminActor
         ? {
-            comments: true, expensedetails: true, enteredamount: true, gpayfileid: true, gpayurl: true,
+            comments: true, expensedetails: true, enteredamount: true, expensedate: true,
+            expensetype: true, location: true, cciname: true, modeoftransport: true, projectadmin: true,
+            drivefileid: true, driveurl: true, gpayfileid: true, gpayurl: true,
             status: true, retrycount: true, errorcode: true, errormessage: true, amountcheck: true,
             ocramount: true, difference: true, ocrprovider: true, ocrconfidence: true
           }
-        : { comments: true, expensedetails: true, gpayfileid: true, gpayurl: true };
+        : canEmployeeEdit
+          ? {
+              comments: true, expensedetails: true, enteredamount: true, expensedate: true,
+              expensetype: true, location: true, cciname: true, modeoftransport: true, projectadmin: true,
+              drivefileid: true, driveurl: true, gpayfileid: true, gpayurl: true,
+              status: true, amountcheck: true, errormessage: true, errorcode: true
+            }
+          : { comments: true, expensedetails: true, gpayfileid: true, gpayurl: true };
       const cleanPatch = {};
       Object.keys(patch).forEach(function(key) {
         if (allowedKeys[normalizeHeader_(key)]) cleanPatch[key] = patch[key];
@@ -729,6 +742,19 @@ function doPost(e) {
       return withScriptLock_(function() {
         updateRegistryById_(id, cleanPatch, ss);
         const updated = findRegistryById_(id, ss);
+        if (adminActor && String(cleanPatch.amountCheck || '').toUpperCase() === 'MISMATCH' && typeof sendTemplatedNotification_ === 'function') {
+          try {
+            sendTemplatedNotification_('MISMATCH_NEEDS_JUSTIFICATION', rec.email, {
+              reimbursementId: id,
+              status: 'NEEDS_JUSTIFICATION',
+              amount: String(updated && updated.enteredAmount ? updated.enteredAmount : rec.enteredAmount || ''),
+              appName: runtime.branding.appName || 'SnapNPay',
+              details: String(cleanPatch.errorMessage || 'Admin flagged a receipt/amount issue. Please review and edit your expense in SnapNPay.')
+            }, runtime, ss);
+          } catch (mailErr) {
+            // Non-fatal: in-app alert and Sheet status are already updated.
+          }
+        }
         appendAudit_(
           id,
           actor.email,

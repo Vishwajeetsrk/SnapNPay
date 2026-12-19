@@ -1043,7 +1043,6 @@ export function NewExpenseScreen() {
             value={expenseType}
             placeholder="Tap to choose expense type…"
             required
-            multiSelect
             onSelect={setExpenseType}
           />
         ) : null}
@@ -1055,7 +1054,6 @@ export function NewExpenseScreen() {
             value={location}
             placeholder="Tap to choose location…"
             required
-            multiSelect
             onSelect={setLocation}
           />
         ) : null}
@@ -1067,7 +1065,6 @@ export function NewExpenseScreen() {
             value={cciName}
             placeholder="Tap to search 40+ CCI / Home names…"
             required={Boolean(boot.data?.branding.requireCciForTravel)}
-            multiSelect
             onSelect={setCciName}
           />
         ) : null}

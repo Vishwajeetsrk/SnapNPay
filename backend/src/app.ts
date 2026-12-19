@@ -496,6 +496,15 @@ export function createAppServer(
         }
       }
 
+      const adminReviewMatch = path.match(/^\/api\/admin\/records\/([^/]+)\/review$/);
+      if (adminReviewMatch && method === 'POST') {
+        const body = await readJsonBody(req);
+        const record = await recordsSvc.reviewRecord(user, decodeURIComponent(adminReviewMatch[1]), body);
+        void notifyRecordUpdate(record.userId, record.reimbursementId, record.status);
+        respond(200, { ok: true, record });
+        return;
+      }
+
       const recJustifyMatch = path.match(/^\/api\/records\/([^/]+)\/justify$/);
       if (recJustifyMatch && method === 'POST') {
         const body = await readJsonBody(req);

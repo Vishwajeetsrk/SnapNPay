@@ -1196,6 +1196,55 @@ export function AdminConsole({
                               Retry Sync
                             </button>
                           ) : null}
+                          {r.amountCheck !== 'MATCH' ? (
+                            <button
+                              type="button"
+                              className="btn btn-primary"
+                              style={{ minHeight: 38, padding: '4px 10px', fontSize: 12, background: '#16A34A', borderColor: '#16A34A' }}
+                              disabled={busyAction === `approve-${r.reimbursementId}`}
+                              onClick={async () => {
+                                setBusyAction(`approve-${r.reimbursementId}`);
+                                setErr('');
+                                try {
+                                  await webApi.adminReviewRecord(r.reimbursementId, { decision: 'APPROVE' });
+                                  setMsg(`Approved ${r.reimbursementId} as Matched.`);
+                                  await refreshTab('ENTRIES');
+                                } catch (e) {
+                                  setErr(e instanceof Error ? e.message : 'Approve failed.');
+                                } finally {
+                                  setBusyAction('');
+                                }
+                              }}
+                            >
+                              {busyAction === `approve-${r.reimbursementId}` ? 'Approving…' : 'Approve (Match)'}
+                            </button>
+                          ) : null}
+                          <button
+                            type="button"
+                            className="btn btn-secondary"
+                            style={{ minHeight: 38, padding: '4px 10px', fontSize: 12, color: '#991B1B', borderColor: '#FECACA' }}
+                            disabled={busyAction === `mismatch-${r.reimbursementId}`}
+                            onClick={async () => {
+                              const issue = window.prompt(
+                                `Describe the issue for ${r.reimbursementId} (sent to ${r.email} so they can edit & resubmit):`,
+                                r.errorMessage || 'Receipt amount or bill attachment mismatch'
+                              );
+                              if (!issue || !issue.trim()) return;
+                              setBusyAction(`mismatch-${r.reimbursementId}`);
+                              setErr('');
+                              try {
+                                await webApi.adminReviewRecord(r.reimbursementId, { decision: 'MISMATCH', issueNote: issue.trim() });
+                                setMsg(`Flagged ${r.reimbursementId} as Mismatch & notified ${r.email}.`);
+                                await refreshTab('ENTRIES');
+                              } catch (e) {
+                                setErr(e instanceof Error ? e.message : 'Mismatch flag failed.');
+                              } finally {
+                                setBusyAction('');
+                              }
+                            }}
+                          >
+                            Flag Issue
+                          </button>
                           <button
                             className="btn btn-secondary"
                             disabled={aiCheckingId === r.reimbursementId || aiBatchRunning}
