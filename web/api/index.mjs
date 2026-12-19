@@ -2796,11 +2796,11 @@ var PROVIDER_MODEL_CATALOG = {
     { id: "claude-3-5-haiku-latest", label: "Claude 3.5 Haiku (Fast)", tier: "FAST", supportsVision: false }
   ],
   GEMINI: [
-    { id: "gemini-2.5-flash", label: "Gemini 2.5 Flash (Fast + Vision OCR)", tier: "FAST", supportsVision: true },
-    { id: "gemini-2.5-pro", label: "Gemini 2.5 Pro (Complex Analysis + Vision)", tier: "PREMIUM", supportsVision: true },
+    { id: "gemini-3.5-flash-lite", label: "Gemini 3.5 Flash-Lite (Recommended + Vision)", tier: "FAST", supportsVision: true },
     { id: "gemini-2.5-flash-lite", label: "Gemini 2.5 Flash-Lite (Ultra Fast)", tier: "FAST", supportsVision: true },
-    { id: "gemini-2.0-flash", label: "Gemini 2.0 Flash (Vision + OCR)", tier: "FAST", supportsVision: true },
-    { id: "gemini-1.5-pro", label: "Gemini 1.5 Pro", tier: "BALANCED", supportsVision: true }
+    { id: "gemini-2.5-pro", label: "Gemini 2.5 Pro (Complex Analysis + Vision)", tier: "PREMIUM", supportsVision: true },
+    { id: "gemini-2.5-flash", label: "Gemini 2.5 Flash (Legacy)", tier: "FAST", supportsVision: true },
+    { id: "gemini-2.0-flash", label: "Gemini 2.0 Flash (Vision + OCR)", tier: "FAST", supportsVision: true }
   ],
   OPENAI: [
     { id: "gpt-4o-mini", label: "GPT-4o Mini (Fast + Vision)", tier: "FAST", supportsVision: true },
@@ -2848,7 +2848,7 @@ var DEFAULT_AI_BUDGET = {
 };
 var DEFAULT_MODELS = {
   CLAUDE: "claude-sonnet-4-20250514",
-  GEMINI: "gemini-2.5-flash",
+  GEMINI: "gemini-3.5-flash-lite",
   OPENAI: "gpt-4o-mini",
   OPENROUTER: "openai/gpt-4o-mini"
 };
@@ -5124,30 +5124,40 @@ async function callSingleProviderHttps(params) {
       };
     }
     if (provider === "GEMINI") {
-      const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
-      const res2 = await fetch(url, {
-        method: "POST",
-        signal: combinedSignal,
-        headers: {
-          "Content-Type": "application/json",
-          "x-goog-api-key": apiKey
-        },
-        body: JSON.stringify({
-          systemInstruction: { parts: [{ text: systemPrompt }] },
-          contents: [{ role: "user", parts: [{ text: userPrompt }] }],
-          generationConfig: { maxOutputTokens, temperature: 0.2 }
-        })
-      });
-      const { data: data2, rawText: rawText2 } = await readJsonSafe(res2);
-      if (!res2.ok) {
-        throw new Error(formatProviderHttpError(provider, res2.status, data2?.error?.message, rawText2));
+      const candidateModels = Array.from(/* @__PURE__ */ new Set([model, "gemini-3.5-flash-lite", "gemini-2.5-flash-lite"]));
+      let lastErrMsg = "";
+      for (const candidateModel of candidateModels) {
+        const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(candidateModel)}:generateContent`;
+        const res2 = await fetch(url, {
+          method: "POST",
+          signal: combinedSignal,
+          headers: {
+            "Content-Type": "application/json",
+            "x-goog-api-key": apiKey
+          },
+          body: JSON.stringify({
+            systemInstruction: { parts: [{ text: systemPrompt }] },
+            contents: [{ role: "user", parts: [{ text: userPrompt }] }],
+            generationConfig: { maxOutputTokens, temperature: 0.2 }
+          })
+        });
+        const { data: data2, rawText: rawText2 } = await readJsonSafe(res2);
+        if (res2.ok) {
+          const text = (data2?.candidates?.[0]?.content?.parts || []).map((p) => p.text || "").join("\n").trim();
+          return {
+            text,
+            inputTokens: Number(data2?.usageMetadata?.promptTokenCount || 0),
+            outputTokens: Number(data2?.usageMetadata?.candidatesTokenCount || 0)
+          };
+        }
+        const errMsg = formatProviderHttpError(provider, res2.status, data2?.error?.message, rawText2);
+        lastErrMsg = errMsg;
+        const isModelDeprecatedOrMissing = res2.status === 404 || /no longer available|not found|not supported for generateContent/i.test(errMsg);
+        if (!isModelDeprecatedOrMissing) {
+          throw new Error(errMsg);
+        }
       }
-      const text = (data2?.candidates?.[0]?.content?.parts || []).map((p) => p.text || "").join("\n").trim();
-      return {
-        text,
-        inputTokens: Number(data2?.usageMetadata?.promptTokenCount || 0),
-        outputTokens: Number(data2?.usageMetadata?.candidatesTokenCount || 0)
-      };
+      throw new Error(lastErrMsg || "Gemini model unavailable.");
     }
     const endpoint = provider === "OPENROUTER" ? "https://openrouter.ai/api/v1/chat/completions" : "https://api.openai.com/v1/chat/completions";
     const res = await fetch(endpoint, {
@@ -5465,23 +5475,37 @@ var AiProviderRouter = class {
             })),
             { text: prompt }
           ];
-          const res = await fetch(
-            `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
-            {
-              method: "POST",
-              signal: controller.signal,
-              headers: { "Content-Type": "application/json", "x-goog-api-key": key },
-              body: JSON.stringify({
-                contents: [{ role: "user", parts }],
-                generationConfig: { temperature: 0, maxOutputTokens: 450, responseMimeType: "application/json" }
-              })
+          const candidateModels = Array.from(/* @__PURE__ */ new Set([model, "gemini-3.5-flash-lite", "gemini-2.5-flash-lite"]));
+          let visionOk = false;
+          let lastVisionErr = "";
+          for (const candidateModel of candidateModels) {
+            const res = await fetch(
+              `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(candidateModel)}:generateContent`,
+              {
+                method: "POST",
+                signal: controller.signal,
+                headers: { "Content-Type": "application/json", "x-goog-api-key": key },
+                body: JSON.stringify({
+                  contents: [{ role: "user", parts }],
+                  generationConfig: { temperature: 0, maxOutputTokens: 450, responseMimeType: "application/json" }
+                })
+              }
+            );
+            const json = await res.json().catch(() => ({}));
+            if (res.ok) {
+              rawText = (json.candidates?.[0]?.content?.parts || []).map((part) => part.text || "").join("\n").trim();
+              inTok = Number(json.usageMetadata?.promptTokenCount || 0);
+              outTok = Number(json.usageMetadata?.candidatesTokenCount || 0);
+              visionOk = true;
+              break;
             }
-          );
-          const json = await res.json().catch(() => ({}));
-          if (!res.ok) throw new Error(json.error?.message || `Gemini HTTP ${res.status}`);
-          rawText = (json.candidates?.[0]?.content?.parts || []).map((part) => part.text || "").join("\n").trim();
-          inTok = Number(json.usageMetadata?.promptTokenCount || 0);
-          outTok = Number(json.usageMetadata?.candidatesTokenCount || 0);
+            const errMsg = json.error?.message || `Gemini HTTP ${res.status}`;
+            lastVisionErr = errMsg;
+            if (res.status !== 404 && !/no longer available|not found|not supported/i.test(errMsg)) {
+              throw new Error(errMsg);
+            }
+          }
+          if (!visionOk) throw new Error(lastVisionErr || "Gemini vision model unavailable.");
         } else if (p === "CLAUDE") {
           const blocks = [];
           for (const f of params.files) {

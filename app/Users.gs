@@ -158,7 +158,9 @@ function upsertUserRecord_(actorEmail, input, ss) {
       });
       if (typeof cacheRemove_ === 'function') cacheRemove_(CACHE_KEYS_.USERS);
       if (typeof appendAudit_ === 'function') {
-        appendAudit_('SYSTEM-USER', actorEmail, 'USER_UPDATED', existing.active ? 'ACTIVE' : 'INACTIVE', active ? 'ACTIVE' : 'INACTIVE', email + ' -> ' + sheetName + ' (' + role + ')', spreadsheet);
+        try {
+          appendAudit_('SYSTEM-USER', actorEmail, 'USER_UPDATED', existing.active ? 'ACTIVE' : 'INACTIVE', active ? 'ACTIVE' : 'INACTIVE', email + ' -> ' + sheetName + ' (' + role + ')', spreadsheet);
+        } catch (auditErr) {}
       }
       return { ok: true, action: 'UPDATED', email: email, rowNumber: existing.rowNumber };
     }
@@ -171,7 +173,9 @@ function upsertUserRecord_(actorEmail, input, ss) {
     sh.appendRow(row);
     if (typeof cacheRemove_ === 'function') cacheRemove_(CACHE_KEYS_.USERS);
     if (typeof appendAudit_ === 'function') {
-      appendAudit_('SYSTEM-USER', actorEmail, 'USER_CREATED', '', active ? 'ACTIVE' : 'INACTIVE', email + ' -> ' + sheetName + ' (' + role + ')', spreadsheet);
+      try {
+        appendAudit_('SYSTEM-USER', actorEmail, 'USER_CREATED', '', active ? 'ACTIVE' : 'INACTIVE', email + ' -> ' + sheetName + ' (' + role + ')', spreadsheet);
+      } catch (auditErr) {}
     }
     return { ok: true, action: 'CREATED', email: email, rowNumber: sh.getLastRow() };
   });

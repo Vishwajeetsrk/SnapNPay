@@ -113,8 +113,8 @@ export function App() {
         const res = await webApi.getConfigVersion();
         if (res.version && configVersion && res.version !== configVersion) {
           void loadBootstrap();
+          window.dispatchEvent(new CustomEvent('snapnpay:realtime-sync'));
         }
-        window.dispatchEvent(new CustomEvent('snapnpay:realtime-sync'));
       } catch {
         // Ignore transient offline intervals
       }
@@ -124,14 +124,14 @@ export function App() {
       if (document.visibilityState === 'visible') {
         void syncNow();
       }
-    }, 20_000);
+    }, 30_000);
 
     const onFocus = () => {
       void syncNow();
     };
     const onOnline = () => {
       void loadBootstrap();
-      void syncNow();
+      window.dispatchEvent(new CustomEvent('snapnpay:realtime-sync'));
     };
     window.addEventListener('focus', onFocus);
     window.addEventListener('online', onOnline);

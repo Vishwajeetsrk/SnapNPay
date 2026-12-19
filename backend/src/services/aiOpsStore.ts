@@ -31,11 +31,11 @@ export const PROVIDER_MODEL_CATALOG: Record<AiProviderId, AiModelOption[]> = {
     { id: 'claude-3-5-haiku-latest', label: 'Claude 3.5 Haiku (Fast)', tier: 'FAST', supportsVision: false },
   ],
   GEMINI: [
-    { id: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash (Fast + Vision OCR)', tier: 'FAST', supportsVision: true },
-    { id: 'gemini-2.5-pro', label: 'Gemini 2.5 Pro (Complex Analysis + Vision)', tier: 'PREMIUM', supportsVision: true },
+    { id: 'gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash-Lite (Recommended + Vision)', tier: 'FAST', supportsVision: true },
     { id: 'gemini-2.5-flash-lite', label: 'Gemini 2.5 Flash-Lite (Ultra Fast)', tier: 'FAST', supportsVision: true },
+    { id: 'gemini-2.5-pro', label: 'Gemini 2.5 Pro (Complex Analysis + Vision)', tier: 'PREMIUM', supportsVision: true },
+    { id: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash (Legacy)', tier: 'FAST', supportsVision: true },
     { id: 'gemini-2.0-flash', label: 'Gemini 2.0 Flash (Vision + OCR)', tier: 'FAST', supportsVision: true },
-    { id: 'gemini-1.5-pro', label: 'Gemini 1.5 Pro', tier: 'BALANCED', supportsVision: true },
   ],
   OPENAI: [
     { id: 'gpt-4o-mini', label: 'GPT-4o Mini (Fast + Vision)', tier: 'FAST', supportsVision: true },
@@ -99,7 +99,7 @@ export const DEFAULT_AI_BUDGET: AiBudgetSettings = {
 
 const DEFAULT_MODELS: Record<AiProviderId, string> = {
   CLAUDE: 'claude-sonnet-4-20250514',
-  GEMINI: 'gemini-2.5-flash',
+  GEMINI: 'gemini-3.5-flash-lite',
   OPENAI: 'gpt-4o-mini',
   OPENROUTER: 'openai/gpt-4o-mini',
 };

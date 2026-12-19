@@ -1152,7 +1152,7 @@ export function AiOperationsView() {
                       onOpenProviders={() => setSubTab("PROVIDERS")}
                       models={mascotModels}
                       selectedModelId={selectedModel || overview?.providers[activeProvider]?.model || mascotModels[0]?.id}
-                      defaultModelId={overview?.providers[activeProvider]?.model || "gemini-2.5-flash"}
+                      defaultModelId={overview?.providers[activeProvider]?.model || "gemini-3.5-flash-lite"}
                       onModelSelect={(chosen) => {
                         if (chosen.providerKey && chosen.providerKey !== "SYSTEM") {
                           setSelectedProvider(chosen.providerKey as AiProviderId);
@@ -1217,26 +1217,56 @@ export function AiOperationsView() {
                       </span>
                     </div>
                     <div className="rounded-xl border border-[#E8E6E3] bg-[#faf9f7] px-3 py-2 space-y-1.5">
-                      <div className="text-[#64748b]">Active Model</div>
-                      <ModelPicker
-                        className="w-full"
-                        selectedModelId={selectedModel || overview?.providers[activeProvider]?.model || mascotModels[0]?.id || ""}
-                        onManageProviders={() => setSubTab("PROVIDERS")}
-                        onSelect={(picked) => {
-                          setSelectedProvider(picked.provider as AiProviderId);
-                          setSelectedModel(picked.id);
-                        }}
-                        models={mascotModels
-                          .filter((m) => m.providerKey && m.providerKey !== "SYSTEM")
-                          .map((m) => ({
-                            id: m.id,
-                            label: m.name,
-                            provider: m.providerKey as ModelPickerProvider,
-                            providerLabel: m.provider,
-                            connected: m.available !== false,
-                            supportsVision: m.supportsVision,
-                          }))}
-                      />
+                      <div className="flex items-center justify-between">
+                        <span className="text-[#64748b]">Active Model</span>
+                        <button
+                          type="button"
+                          onClick={() => setSubTab("PROVIDERS")}
+                          className="text-[11px] font-semibold text-[#0052CC] hover:underline bg-transparent border-0 cursor-pointer p-0"
+                        >
+                          Configure Keys
+                        </button>
+                      </div>
+                      {(() => {
+                        const providerMeta: Array<{ id: string; key: AiProviderId; name: string }> = [
+                          { id: "google", key: "GEMINI", name: "Gemini" },
+                          { id: "anthropic", key: "CLAUDE", name: "Claude" },
+                          { id: "openai", key: "OPENAI", name: "OpenAI" },
+                          { id: "openrouter", key: "OPENROUTER", name: "OpenRouter" },
+                        ];
+                        const pickerProviders: ModelPickerProvider[] = providerMeta.map((pm) => {
+                          const prov = overview?.providers[pm.key];
+                          const isConn = Boolean(prov?.configured && prov?.enabled);
+                          const cat = overview?.modelCatalog?.[pm.key] || [];
+                          return {
+                            id: pm.id,
+                            name: isConn ? pm.name : `${pm.name} (Not connected)`,
+                            models: cat.map((m) => ({
+                              id: m.id,
+                              name: m.label,
+                              description: isConn ? m.tier : "Add API key in Providers",
+                              available: isConn,
+                              capabilities: m.supportsVision ? (["reasoning", "image"] as const) : (["reasoning"] as const),
+                              thinking: ["low", "medium", "high"] as const,
+                              defaultThinking: "medium" as const,
+                            })),
+                          };
+                        });
+                        return (
+                          <ModelPicker
+                            className="w-full justify-between"
+                            side="left"
+                            align="start"
+                            providers={pickerProviders}
+                            value={selectedModel || overview?.providers[activeProvider]?.model || ""}
+                            onValueChange={(modelId, providerId) => {
+                              const match = providerMeta.find((p) => p.id === providerId);
+                              if (match) setSelectedProvider(match.key);
+                              setSelectedModel(modelId);
+                            }}
+                          />
+                        );
+                      })()}
                     </div>
                     <div className="flex items-center justify-between rounded-xl border border-[#E8E6E3] bg-[#faf9f7] px-3 py-2">
                       <span className="text-[#64748b]">Open Errors</span>

@@ -183,34 +183,46 @@ async function callSingleProviderHttps(params: {
     }
 
     if (provider === 'GEMINI') {
-      const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
-      const res = await fetch(url, {
-        method: 'POST',
-        signal: combinedSignal,
-        headers: {
-          'Content-Type': 'application/json',
-          'x-goog-api-key': apiKey,
-        },
-        body: JSON.stringify({
-          systemInstruction: { parts: [{ text: systemPrompt }] },
-          contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
-          generationConfig: { maxOutputTokens, temperature: 0.2 },
-        }),
-      });
-      const { data, rawText } = await readJsonSafe<{
-        candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-        usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number };
-        error?: { message?: string };
-      }>(res);
-      if (!res.ok) {
-        throw new Error(formatProviderHttpError(provider, res.status, data?.error?.message, rawText));
+      const candidateModels = Array.from(new Set([model, 'gemini-3.5-flash-lite', 'gemini-2.5-flash-lite']));
+      let lastErrMsg = '';
+      for (const candidateModel of candidateModels) {
+        const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(candidateModel)}:generateContent`;
+        const res = await fetch(url, {
+          method: 'POST',
+          signal: combinedSignal,
+          headers: {
+            'Content-Type': 'application/json',
+            'x-goog-api-key': apiKey,
+          },
+          body: JSON.stringify({
+            systemInstruction: { parts: [{ text: systemPrompt }] },
+            contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
+            generationConfig: { maxOutputTokens, temperature: 0.2 },
+          }),
+        });
+        const { data, rawText } = await readJsonSafe<{
+          candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+          usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number };
+          error?: { message?: string };
+        }>(res);
+        if (res.ok) {
+          const text = (data?.candidates?.[0]?.content?.parts || []).map((p) => p.text || '').join('\n').trim();
+          return {
+            text,
+            inputTokens: Number(data?.usageMetadata?.promptTokenCount || 0),
+            outputTokens: Number(data?.usageMetadata?.candidatesTokenCount || 0),
+          };
+        }
+        const errMsg = formatProviderHttpError(provider, res.status, data?.error?.message, rawText);
+        lastErrMsg = errMsg;
+        const isModelDeprecatedOrMissing =
+          res.status === 404 ||
+          /no longer available|not found|not supported for generateContent/i.test(errMsg);
+        if (!isModelDeprecatedOrMissing) {
+          throw new Error(errMsg);
+        }
       }
-      const text = (data?.candidates?.[0]?.content?.parts || []).map((p) => p.text || '').join('\n').trim();
-      return {
-        text,
-        inputTokens: Number(data?.usageMetadata?.promptTokenCount || 0),
-        outputTokens: Number(data?.usageMetadata?.candidatesTokenCount || 0),
-      };
+      throw new Error(lastErrMsg || 'Gemini model unavailable.');
     }
 
     const endpoint =
@@ -597,27 +609,41 @@ export class AiProviderRouter {
             })),
             { text: prompt },
           ];
-          const res = await fetch(
-            `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
-            {
-              method: 'POST',
-              signal: controller.signal,
-              headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
-              body: JSON.stringify({
-                contents: [{ role: 'user', parts }],
-                generationConfig: { temperature: 0, maxOutputTokens: 450, responseMimeType: 'application/json' },
-              }),
+          const candidateModels = Array.from(new Set([model, 'gemini-3.5-flash-lite', 'gemini-2.5-flash-lite']));
+          let visionOk = false;
+          let lastVisionErr = '';
+          for (const candidateModel of candidateModels) {
+            const res = await fetch(
+              `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(candidateModel)}:generateContent`,
+              {
+                method: 'POST',
+                signal: controller.signal,
+                headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
+                body: JSON.stringify({
+                  contents: [{ role: 'user', parts }],
+                  generationConfig: { temperature: 0, maxOutputTokens: 450, responseMimeType: 'application/json' },
+                }),
+              }
+            );
+            const json = (await res.json().catch(() => ({}))) as {
+              candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+              usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number };
+              error?: { message?: string };
+            };
+            if (res.ok) {
+              rawText = (json.candidates?.[0]?.content?.parts || []).map((part) => part.text || '').join('\n').trim();
+              inTok = Number(json.usageMetadata?.promptTokenCount || 0);
+              outTok = Number(json.usageMetadata?.candidatesTokenCount || 0);
+              visionOk = true;
+              break;
             }
-          );
-          const json = (await res.json().catch(() => ({}))) as {
-            candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-            usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number };
-            error?: { message?: string };
-          };
-          if (!res.ok) throw new Error(json.error?.message || `Gemini HTTP ${res.status}`);
-          rawText = (json.candidates?.[0]?.content?.parts || []).map((part) => part.text || '').join('\n').trim();
-          inTok = Number(json.usageMetadata?.promptTokenCount || 0);
-          outTok = Number(json.usageMetadata?.candidatesTokenCount || 0);
+            const errMsg = json.error?.message || `Gemini HTTP ${res.status}`;
+            lastVisionErr = errMsg;
+            if (res.status !== 404 && !/no longer available|not found|not supported/i.test(errMsg)) {
+              throw new Error(errMsg);
+            }
+          }
+          if (!visionOk) throw new Error(lastVisionErr || 'Gemini vision model unavailable.');
         } else if (p === 'CLAUDE') {
           const blocks: Array<Record<string, unknown>> = [];
           for (const f of params.files) {

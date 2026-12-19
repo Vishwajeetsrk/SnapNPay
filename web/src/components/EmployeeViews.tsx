@@ -176,6 +176,23 @@ export function EmployeeDashboard({
   const [loading, setLoading] = useState(!cachedSummary);
   const [syncingNote, setSyncingNote] = useState(false);
   const [dashboardError, setDashboardError] = useState('');
+  const [selectedRecent, setSelectedRecent] = useState<WebExpenseRecordFull | null>(null);
+  const [detailLoading, setDetailLoading] = useState(false);
+
+  async function openRecentDetail(rec: WebExpenseRecordFull) {
+    setSelectedRecent(rec);
+    setDetailLoading(true);
+    try {
+      const full = await webApi.getRecord(rec.reimbursementId);
+      if (full?.record) {
+        setSelectedRecent(full.record as WebExpenseRecordFull);
+      }
+    } catch {
+      // Keep summary record snapshot if live fetch fails
+    } finally {
+      setDetailLoading(false);
+    }
+  }
 
   async function load() {
     if (!summary) setLoading(true);
@@ -325,30 +342,129 @@ export function EmployeeDashboard({
                 <div style={{ fontSize: 13.5, color: 'var(--muted)' }}>No expenses submitted yet.</div>
               ) : (
                 (summary?.recentRecords || []).map((r) => (
-                  <div
+                  <button
                     key={r.reimbursementId}
+                    type="button"
+                    onClick={() => void openRecentDetail(r as WebExpenseRecordFull)}
                     style={{
+                      width: '100%',
+                      textAlign: 'left',
+                      background: 'transparent',
+                      border: 0,
                       display: 'flex',
                       justifyContent: 'space-between',
                       alignItems: 'center',
-                      padding: '8px 0',
+                      padding: '10px 6px',
                       borderBottom: '1px solid var(--border)',
                       gap: 10,
+                      cursor: 'pointer',
+                      borderRadius: 10,
                     }}
                   >
                     <div>
-                      <div style={{ fontWeight: 700, fontSize: 14 }}>{r.reimbursementId}</div>
+                      <div style={{ fontWeight: 700, fontSize: 14, color: 'var(--deep-green)' }}>{r.reimbursementId}</div>
                       <div style={{ fontSize: 12.5, color: 'var(--muted)' }}>
                         {r.expenseDate} • {r.expenseType} • {sym}
                         {r.enteredAmount.toFixed(2)}
                       </div>
                     </div>
-                    <StatusPill status={r.status} />
-                  </div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                      <StatusPill status={r.status} />
+                      <span style={{ fontSize: 12, color: 'var(--muted)', fontWeight: 700 }}>View →</span>
+                    </div>
+                  </button>
                 ))
               )}
             </div>
           </div>
+
+          {selectedRecent ? (
+            <div
+              role="dialog"
+              aria-modal="true"
+              style={{
+                position: 'fixed',
+                inset: 0,
+                background: 'rgba(15, 23, 42, 0.45)',
+                backdropFilter: 'blur(6px)',
+                zIndex: 60,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                padding: 16,
+              }}
+              onClick={() => setSelectedRecent(null)}
+            >
+              <div
+                className="card"
+                style={{ maxWidth: 540, width: '100%', maxHeight: '88vh', overflowY: 'auto', margin: 0, background: '#fff' }}
+                onClick={(e) => e.stopPropagation()}
+              >
+                <div className="toolbar-row" style={{ marginBottom: 10 }}>
+                  <div>
+                    <h3 className="card-title" style={{ marginBottom: 2 }}>{selectedRecent.reimbursementId}</h3>
+                    <div style={{ fontSize: 12.5, color: 'var(--muted)' }}>
+                      {selectedRecent.expenseDate} • {selectedRecent.expenseType} • {selectedRecent.location}
+                    </div>
+                  </div>
+                  <button type="button" className="btn btn-secondary" onClick={() => setSelectedRecent(null)}>
+                    Close
+                  </button>
+                </div>
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 10 }}>
+                  <StatusPill status={selectedRecent.status} />
+                  <span className="badge badge-muted">Check: {selectedRecent.amountCheck || 'PENDING'}</span>
+                  {detailLoading ? <span className="badge badge-muted">Syncing details…</span> : null}
+                </div>
+                <div style={{ fontSize: 13.5, lineHeight: 1.7, display: 'grid', gap: 4 }}>
+                  <div><strong>Amount:</strong> {sym}{Number(selectedRecent.enteredAmount || 0).toFixed(2)}</div>
+                  {selectedRecent.cciName ? <div><strong>CCI Name:</strong> {selectedRecent.cciName}</div> : null}
+                  {selectedRecent.modeOfTransport ? <div><strong>Transport:</strong> {selectedRecent.modeOfTransport}</div> : null}
+                  {selectedRecent.projectAdmin ? <div><strong>Project/Admin:</strong> {selectedRecent.projectAdmin}</div> : null}
+                  <div><strong>Details:</strong> {selectedRecent.expenseDetails || '—'}</div>
+                  {stripCommentPhotoTag(selectedRecent.comments) ? (
+                    <div><strong>Comments:</strong> {stripCommentPhotoTag(selectedRecent.comments)}</div>
+                  ) : null}
+                  {selectedRecent.targetRow ? (
+                    <div><strong>Sheet Row:</strong> {selectedRecent.sheetName || 'Employee Tab'} (Row {selectedRecent.targetRow})</div>
+                  ) : null}
+                </div>
+                <div style={{ marginTop: 10 }}>
+                  <DriveAttachmentStrip
+                    driveUrl={selectedRecent.driveUrl}
+                    gpayUrl={selectedRecent.gpayUrl}
+                    commentUrl={selectedRecent.commentUrl}
+                    comments={selectedRecent.comments}
+                  />
+                </div>
+                {selectedRecent.errorMessage ? (
+                  <div className="badge badge-err" style={{ marginTop: 10 }}>{selectedRecent.errorMessage}</div>
+                ) : null}
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 14 }}>
+                  {selectedRecent.sheetUrl ? (
+                    <a className="btn btn-secondary" href={selectedRecent.sheetUrl} target="_blank" rel="noreferrer">
+                      <Sheet size={15} /> Open Sheet Row
+                    </a>
+                  ) : null}
+                  {selectedRecent.driveUrl ? (
+                    <a className="btn btn-secondary" href={selectedRecent.driveUrl.split('\n')[0]} target="_blank" rel="noreferrer">
+                      <ExternalLink size={15} /> View Receipt
+                    </a>
+                  ) : null}
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    onClick={() => {
+                      setSelectedRecent(null);
+                      onNavigate('SUBMISSIONS');
+                    }}
+                  >
+                    Open in Submissions
+                  </button>
+                </div>
+              </div>
+            </div>
+          ) : null}
         </>
       )}
     </div>
@@ -1789,9 +1905,9 @@ export function SubmissionsView() {
   }
 
   useEffect(() => {
-    void load();
+    void load(false);
     const onRealtime = () => {
-      void load(true);
+      void load(false);
     };
     window.addEventListener('snapnpay:realtime-sync', onRealtime);
     return () => window.removeEventListener('snapnpay:realtime-sync', onRealtime);

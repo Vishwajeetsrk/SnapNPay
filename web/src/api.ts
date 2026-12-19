@@ -213,6 +213,8 @@ export const webApi = {
       method: 'POST',
       body: JSON.stringify(payload),
     }, 50_000),
+  getRecord: (id: string) =>
+    request<{ record: WebExpenseRecord }>(`/api/records/${encodeURIComponent(id)}`),
   updateRecord: (id: string, patch: Record<string, unknown>) =>
     request<{ record: WebExpenseRecord }>(`/api/records/${encodeURIComponent(id)}`, {
       method: 'PATCH',
