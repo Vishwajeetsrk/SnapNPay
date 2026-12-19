@@ -215,6 +215,18 @@ export async function pickReceiptDocumentFile(
 }
 
 export async function readLocalFileAsBase64(localUri: string): Promise<string> {
+  if (!localUri) throw new Error('Local receipt file URI is missing.');
   const clean = localUri.replace(/^file:\/\//, '');
-  return RNFS.readFile(clean, 'base64');
+  try {
+    const exists = await RNFS.exists(clean);
+    if (exists) {
+      return await RNFS.readFile(clean, 'base64');
+    }
+  } catch (err) {
+    console.warn('[Storage] File exists check failed:', err);
+  }
+  if (localUri.startsWith('content://')) {
+    return await RNFS.readFile(localUri, 'base64');
+  }
+  throw new Error('Receipt photo file is no longer on device storage. Please re-attach receipt image.');
 }

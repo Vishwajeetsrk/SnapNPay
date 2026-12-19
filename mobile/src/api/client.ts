@@ -241,7 +241,7 @@ export const mobileApi = {
         method: 'POST',
         body: JSON.stringify(payload),
       },
-      50000
+      90000
     ),
   listDocuments: () => apiRequest<{ items: MobileDocument[] }>('/api/documents'),
   registerPushToken: (payload: { fcmToken?: string; expoPushToken?: string }) =>

@@ -43,6 +43,7 @@ import {
   updateQueuedSubmissionState,
   type LocalAttachmentDraft,
 } from '../../services/offlineQueue';
+import { readLocalFileSafe } from './syncHelpers';
 import {
   buildFailureOutcome,
   buildOfflineOutcome,
@@ -694,11 +695,22 @@ export function NewExpenseScreen() {
   ) {
     updateFileStage(target, file.id, 'UPLOADING', 5);
     try {
+      let b64 = file.base64Content || '';
+      if (!b64 && file.localUri) {
+        try {
+          b64 = await readLocalFileSafe(file.localUri);
+        } catch (fsErr) {
+          console.warn('[Upload] Failed reading base64 from disk:', fsErr);
+        }
+      }
+      if (!b64) {
+        throw new Error('Receipt file content is unreadable or empty. Please re-attach bill photo.');
+      }
       const res = await mobileExtendedApi.uploadDocument(
         {
           filename: file.filename,
           mimeType: file.mimeType,
-          base64Content: file.base64Content,
+          base64Content: b64,
           kind: target === 'COMMENT' ? 'COMMENT' : target,
           recordId,
           billNumber: target === 'COMMENT' ? undefined : billNumber,
@@ -721,6 +733,7 @@ export function NewExpenseScreen() {
             ...f,
             stage: 'COMPLETE' as UploadStage,
             progress: 100,
+            base64Content: b64,
             driveFileId: res.document.driveFileId,
             driveUrl: res.document.driveUrl,
           }

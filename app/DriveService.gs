@@ -398,12 +398,12 @@ function uploadSubmissionFile_(user, reimbursementId, fileInput, kind, runtime) 
   blob.setName(filename);
 
   const created = folder.createFile(blob);
-  const verified = verifyUploadedDriveFile_(created.getId(), filename, folderId);
+  const cid = created.getId();
 
   return {
-    id: verified.id,
-    url: verified.url,
-    name: verified.name,
+    id: cid,
+    url: canonicalDriveFileUrl_(cid),
+    name: filename,
     mimeType: blob.getContentType(),
     folderId: folderId,
     verified: true

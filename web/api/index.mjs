@@ -1057,7 +1057,7 @@ var AppsScriptBridgeRepository = class extends MemoryRepository {
     }
     return new BridgeError(502, cleanCode || "SNP-BRIDGE-ERR", message);
   }
-  async callBridge(action, payload, actorEmail = "") {
+  async callBridge(action, payload, actorEmail = "", overrideTimeoutMs = 6e4) {
     if (!this.bridgeUrl) {
       throw new BridgeError(503, "SNP-BRIDGE-CONFIG", "APPS_SCRIPT_BRIDGE_URL is not configured.");
     }
@@ -1069,8 +1069,8 @@ var AppsScriptBridgeRepository = class extends MemoryRepository {
     const sig = hmacSignature(canonical, this.sharedSecret);
     const controller = new AbortController();
     const timer = setTimeout(
-      () => controller.abort(new Error("Google Workspace sync timed out after 45s. Please retry safely.")),
-      45e3
+      () => controller.abort(new Error(`Google Workspace sync timed out after ${Math.round(overrideTimeoutMs / 1e3)}s. Please retry safely.`)),
+      overrideTimeoutMs
     );
     try {
       const res = await fetch(this.bridgeUrl, {
@@ -1474,14 +1474,29 @@ var AppsScriptBridgeRepository = class extends MemoryRepository {
       const owner = file.userId.includes("@") ? await this.findUserByEmail(file.userId) : await this.findUserById(file.userId);
       actor = owner?.email || this.getServiceActor();
     }
-    const cleanB64 = String(file.base64Content || "").replace(/^data:[^;]+;base64,/i, "");
-    const remote = await this.callBridge(
-      "storeDocument",
-      { file: { ...file, base64Content: cleanB64 } },
-      actor
-    );
-    if (!remote.driveFileId || !remote.driveUrl || String(remote.driveFileId).startsWith("DRV_")) {
-      throw new BridgeError(502, "SNP-DRIVE-VERIFY-001", "Apps Script bridge did not return a verified Drive file ID and URL.");
+    const cleanB64 = String(file.base64Content || "").replace(/^data:[^;]+;base64,/i, "").replace(/[\r\n]/g, "");
+    let remote = null;
+    let lastError = null;
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      try {
+        remote = await this.callBridge(
+          "storeDocument",
+          { file: { ...file, base64Content: cleanB64 } },
+          actor,
+          75e3
+        );
+        if (remote && remote.driveFileId && remote.driveUrl && !String(remote.driveFileId).startsWith("DRV_")) {
+          break;
+        }
+      } catch (err) {
+        lastError = err instanceof Error ? err : new Error(String(err));
+        if (attempt < 3) {
+          await new Promise((r) => setTimeout(r, 800 * attempt));
+        }
+      }
+    }
+    if (!remote || !remote.driveFileId || !remote.driveUrl || String(remote.driveFileId).startsWith("DRV_")) {
+      throw lastError || new BridgeError(502, "SNP-DRIVE-VERIFY-001", "Apps Script bridge did not return a verified Drive file ID and URL.");
     }
     const now = (/* @__PURE__ */ new Date()).toISOString();
     return {

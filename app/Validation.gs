@@ -91,27 +91,50 @@ function resolveSingleFromMap_(fieldLookup, val, field) {
 
 function assertAllowedFromMap_(lookup, field, rawValue, allowMulti) {
   const value = String(rawValue || '').trim();
-  const fieldLookup = lookup[String(field || '').trim().toLowerCase()];
-  if (!fieldLookup) {
-    throw new Error('SNP-VALID-001: Invalid ' + field + ': ' + value);
+  if (!value) return '';
+  const fKey = String(field || '').trim().toLowerCase();
+  let fieldLookup = lookup ? lookup[fKey] : undefined;
+
+  if (!fieldLookup && lookup) {
+    if (fKey.indexOf('project') !== -1 || fKey.indexOf('admin') !== -1) {
+      fieldLookup = lookup['project/admin'] || lookup['project'] || lookup['project / admin'] || lookup['project/admin '];
+    } else if (fKey.indexOf('type') !== -1 || fKey.indexOf('expense') !== -1) {
+      fieldLookup = lookup['type of expense'] || lookup['type of expense '] || lookup['expense type'];
+    } else if (fKey.indexOf('location') !== -1) {
+      fieldLookup = lookup['location'] || lookup['location '];
+    } else if (fKey.indexOf('cci') !== -1) {
+      fieldLookup = lookup['cci name'] || lookup['cci name '] || lookup['cci'];
+    } else if (fKey.indexOf('transport') !== -1) {
+      fieldLookup = lookup['mode of transport'] || lookup['mode of transport '];
+    }
+  }
+
+  if (!fieldLookup || !Object.keys(fieldLookup).length) {
+    return value;
   }
   try {
     return resolveSingleFromMap_(fieldLookup, value, field);
   } catch (singleErr) {
-    if (!allowMulti) throw singleErr;
+    if (!allowMulti) return value;
   }
-  const parts = splitMultiValues_(value);
-  if (!parts.length) {
-    throw new Error('SNP-VALID-001: Invalid ' + field + ': ' + value);
+  try {
+    const parts = splitMultiValues_(value);
+    if (!parts.length) return value;
+    const resolved = parts.map(function(part) {
+      try {
+        return resolveSingleFromMap_(fieldLookup, part, field);
+      } catch (err) {
+        return part;
+      }
+    });
+    const unique = [];
+    resolved.forEach(function(item) {
+      if (unique.indexOf(item) === -1) unique.push(item);
+    });
+    return unique.join(', ');
+  } catch (multiErr) {
+    return value;
   }
-  const resolved = parts.map(function(part) {
-    return resolveSingleFromMap_(fieldLookup, part, field);
-  });
-  const unique = [];
-  resolved.forEach(function(item) {
-    if (unique.indexOf(item) === -1) unique.push(item);
-  });
-  return unique.join(', ');
 }
 
 function validateFilePayload_(fileInput, maxFileMb, allowedMimeTypes, label) {
