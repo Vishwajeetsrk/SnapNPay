@@ -69,6 +69,11 @@ function resolveKnownDriveFolder_(folderId) {
 }
 
 function resolveNotesDriveFolderId_(user, rt) {
+  const storedNotesId = extractDriveId_(user && user.notesFolderId ? user.notesFolderId : '', false);
+  if (storedNotesId) {
+    const knownStored = resolveKnownDriveFolder_(storedNotesId);
+    if (knownStored && knownStored.id) return knownStored.id;
+  }
   const gpayRootId = rt.integrations && rt.integrations.gpay_root_folder_id
     ? extractDriveId_(rt.integrations.gpay_root_folder_id)
     : '';
@@ -548,13 +553,14 @@ function provisionWorkspaceStructure_(actorEmail, opts, runtime, ss) {
         ? ensureChildFolderSafe_(notesParent, label, dryRun)
         : { name: label, status: gpayNotesRes.status === 'AMBIGUOUS' ? 'AMBIGUOUS' : 'MISSING', id: '', url: '', count: 0 });
 
-    if (!dryRun && userBillsRes.id && !u.driveFolderId && typeof upsertUserRecord_ === 'function') {
+    if (!dryRun && ((userBillsRes.id && !u.driveFolderId) || (userNotesRes.id && !u.notesFolderId)) && typeof upsertUserRecord_ === 'function') {
       try {
         upsertUserRecord_(actorEmail || u.email, {
           email: u.email,
           name: u.name || label,
           sheetName: tabName,
-          driveFolderId: userBillsRes.id,
+          driveFolderId: u.driveFolderId || userBillsRes.id || '',
+          notesFolderId: u.notesFolderId || userNotesRes.id || '',
           role: u.role || 'EMPLOYEE',
           active: true,
           defaultProject: u.defaultProject || ''

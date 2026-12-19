@@ -70,6 +70,7 @@ export class AdminService {
       active,
       sheetName: String(payload.sheetName ?? existing?.sheetName ?? name).trim(),
       driveFolderId: String(payload.driveFolderId ?? existing?.driveFolderId ?? '').trim(),
+      notesFolderId: String(payload.notesFolderId ?? existing?.notesFolderId ?? '').trim(),
       defaultProject: String(payload.defaultProject ?? existing?.defaultProject ?? '').trim(),
       avatarUrl: existing?.avatarUrl,
       expoPushToken: existing?.expoPushToken,

@@ -8,10 +8,12 @@ export interface WebUser {
   active: boolean;
   sheetName: string;
   driveFolderId: string;
+  notesFolderId?: string;
   defaultProject: string;
   avatarUrl?: string;
   sheetUrl?: string;
   driveFolderUrl?: string;
+  notesFolderUrl?: string;
 }
 
 export interface WebBranding {

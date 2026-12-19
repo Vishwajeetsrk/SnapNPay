@@ -13,7 +13,8 @@ const USER_HEADERS = [
   'Role',
   'Active',
   'DefaultProject',
-  'AvatarUrl'
+  'AvatarUrl',
+  'NotesFolderId'
 ];
 
 function getUsersSheet_(ss) {
@@ -37,7 +38,8 @@ function mapUserRow_(row, hMap) {
     role: String(col('Role', 4) || 'EMPLOYEE').trim().toUpperCase(),
     active: toBool_(col('Active', 5)),
     defaultProject: String(col('DefaultProject', 6) || '').trim(),
-    avatarUrl: String(col('AvatarUrl', 7) || '').trim()
+    avatarUrl: String(col('AvatarUrl', 7) || '').trim(),
+    notesFolderId: extractDriveId_(col('NotesFolderId', 8) || '')
   };
 }
 
@@ -116,6 +118,14 @@ function upsertUserRecord_(actorEmail, input, ss) {
   } catch (driveErr) {
     throw new Error('SNP-VALID-USER: ' + (driveErr && driveErr.message ? driveErr.message : driveErr));
   }
+  let notesFolderId = '';
+  if (input.notesFolderId !== undefined) {
+    try {
+      notesFolderId = extractDriveId_(input.notesFolderId || '', true);
+    } catch (notesDriveErr) {
+      throw new Error('SNP-VALID-USER: ' + (notesDriveErr && notesDriveErr.message ? notesDriveErr.message : notesDriveErr));
+    }
+  }
   const role = String(input.role || 'EMPLOYEE').trim().toUpperCase();
   const validRoles = ['EMPLOYEE', 'VIEWER', 'MANAGER', 'ADMIN', 'FINANCE', 'SUPER_ADMIN'];
   if (validRoles.indexOf(role) === -1) {
@@ -148,6 +158,14 @@ function upsertUserRecord_(actorEmail, input, ss) {
         const nextCol = Math.max(lastCol, sh.getLastColumn()) + 1;
         sh.getRange(1, nextCol).setValue('AvatarUrl');
         hMap.avatarurl = nextCol - 1;
+      }
+    }
+    if (input.notesFolderId !== undefined) {
+      recordByHeader.notesfolderid = notesFolderId;
+      if (hMap.notesfolderid === undefined) {
+        const nextCol = Math.max(lastCol, sh.getLastColumn()) + 1;
+        sh.getRange(1, nextCol).setValue('NotesFolderId');
+        hMap.notesfolderid = nextCol - 1;
       }
     }
 

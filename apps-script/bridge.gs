@@ -907,6 +907,9 @@ function doPost(e) {
             : '',
           driveFolderUrl: u.driveFolderId && typeof buildDriveFolderUrl_ === 'function'
             ? buildDriveFolderUrl_(u.driveFolderId)
+            : '',
+          notesFolderUrl: u.notesFolderId && typeof buildDriveFolderUrl_ === 'function'
+            ? buildDriveFolderUrl_(u.notesFolderId)
             : ''
         });
       });

@@ -19,12 +19,14 @@ export interface UserRecord {
   active: boolean;
   sheetName: string;
   driveFolderId: string;
+  notesFolderId?: string;
   defaultProject: string;
   avatarUrl?: string;
   expoPushToken?: string;
   fcmToken?: string;
   sheetUrl?: string;
   driveFolderUrl?: string;
+  notesFolderUrl?: string;
   createdAt: string;
   updatedAt: string;
 }

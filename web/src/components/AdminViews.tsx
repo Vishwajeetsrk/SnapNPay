@@ -150,6 +150,7 @@ export function AdminConsole({
   const [uRole, setURole] = useState('EMPLOYEE');
   const [uSheet, setUSheet] = useState('');
   const [uFolder, setUFolder] = useState('');
+  const [uNotesFolder, setUNotesFolder] = useState('');
   const [uProject, setUProject] = useState('');
   const [uActive, setUActive] = useState(true);
   const [provReport, setProvReport] = useState<Awaited<ReturnType<typeof webApi.adminProvisionWorkspace>>['result'] | null>(null);
@@ -498,7 +499,8 @@ export function AdminConsole({
               </select>
             </div>
             <div className="field"><label>Sheet Tab Name</label><input className="input" value={uSheet} onChange={(e) => setUSheet(e.target.value)} placeholder="e.g. Vishwajeet" /></div>
-            <div className="field"><label>Google Drive Folder ID (or URL)</label><input className="input" value={uFolder} onChange={(e) => setUFolder(e.target.value)} placeholder="Paste folder ID or link" /></div>
+            <div className="field"><label>Bills Drive Folder ID (or URL)</label><input className="input" value={uFolder} onChange={(e) => setUFolder(e.target.value)} placeholder="Paste Bills folder ID or link" /></div>
+            <div className="field"><label>GPay / Notes Folder ID (or URL)</label><input className="input" value={uNotesFolder} onChange={(e) => setUNotesFolder(e.target.value)} placeholder="Paste Notes folder ID or link" /></div>
             <div className="field"><label>Default Project (Autofill)</label><input className="input" value={uProject} onChange={(e) => setUProject(e.target.value)} placeholder="Optional project default" /></div>
             <div className="toggle-row">
               <span>Account Active (can sign in &amp; sync)</span>
@@ -526,6 +528,7 @@ export function AdminConsole({
                     role: uRole,
                     sheetName: uSheet,
                     driveFolderId: uFolder,
+                    notesFolderId: uNotesFolder,
                     defaultProject: uProject,
                     active: uActive,
                   });
@@ -533,6 +536,7 @@ export function AdminConsole({
                   setUName('');
                   setUSheet('');
                   setUFolder('');
+                  setUNotesFolder('');
                   setUProject('');
                   setUActive(true);
                   setMsg('User saved & synced across Web, Android, and iOS.');
@@ -658,9 +662,14 @@ export function AdminConsole({
                           ) : <span style={{ fontSize: 12, color: 'var(--muted)' }}>No Sheet</span>}
                           {u.driveFolderUrl ? (
                             <a href={u.driveFolderUrl} target="_blank" rel="noreferrer" style={{ fontSize: 12, fontWeight: 700 }}>
-                              Drive Folder ↗
+                              Bills Folder ↗
                             </a>
-                          ) : <span style={{ fontSize: 12, color: 'var(--muted)' }}>No Drive</span>}
+                          ) : <span style={{ fontSize: 12, color: 'var(--muted)' }}>No Bills</span>}
+                          {u.notesFolderUrl ? (
+                            <a href={u.notesFolderUrl} target="_blank" rel="noreferrer" style={{ fontSize: 12, fontWeight: 700 }}>
+                              Notes Folder ↗
+                            </a>
+                          ) : null}
                         </div>
                       </td>
                       <td><span className={`badge ${u.active ? 'badge-ok' : 'badge-err'}`}>{u.active ? 'ACTIVE' : 'DISABLED'}</span></td>
@@ -674,6 +683,7 @@ export function AdminConsole({
                             setURole(u.role);
                             setUSheet(u.sheetName || '');
                             setUFolder(u.driveFolderId || '');
+                            setUNotesFolder(u.notesFolderId || '');
                             setUProject(u.defaultProject || '');
                             setUActive(Boolean(u.active));
                           }}
