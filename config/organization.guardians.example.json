@@ -5,16 +5,16 @@
     "organization_short_name": "GoD",
     "organization_tagline": "Internal Expense & Reimbursement Portal",
     "organization_logo": "",
-    "support_email": "finance@your-company-domain.org",
-    "website_url": "https://godreams.org",
+    "support_email": "finance@godreams.org",
+    "website_url": "https://godreams.org/",
     "timezone": "Asia/Kolkata",
     "country": "IN",
     "currency": "INR",
     "currency_symbol": "₹",
-    "brand_primary_color": "#fdbf08",
-    "brand_primary_dark": "#314d7c",
-    "brand_primary_deep": "#151e2d",
-    "brand_accent_color": "#5a7ca5",
-    "brand_surface_color": "#f4f7fa"
+    "brand_primary_color": "#142847",
+    "brand_primary_dark": "#1C3150",
+    "brand_primary_deep": "#142847",
+    "brand_accent_color": "#FDBF08",
+    "brand_surface_color": "#FFFCF8"
   }
 }
