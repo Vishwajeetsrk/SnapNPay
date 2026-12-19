@@ -18,6 +18,10 @@ export interface BackendEnv {
   googleSpreadsheetId: string;
   googleRootDriveFolderId: string;
   databaseUrl: string;
+  supabaseUrl: string;
+  supabasePublishableKey: string;
+  supabaseSecretKey: string;
+  supabaseJwksUrl: string;
   maxFileMb: number;
   maxFilesPerSubmission: number;
 }
@@ -105,6 +109,10 @@ export function loadEnv(): BackendEnv {
     googleSpreadsheetId: process.env.GOOGLE_SPREADSHEET_ID || '',
     googleRootDriveFolderId: process.env.GOOGLE_ROOT_DRIVE_FOLDER_ID || '',
     databaseUrl: process.env.DATABASE_URL || '',
+    supabaseUrl: (process.env.SUPABASE_URL || 'https://mtlmhjcpdujhyaheejaz.supabase.co').trim(),
+    supabasePublishableKey: (process.env.SUPABASE_PUBLISHABLE_KEY || 'sb_publishable_SQeWZWzKZ_VBIrcFPLWGGA_O0_Rqw-d').trim(),
+    supabaseSecretKey: (process.env.SUPABASE_SECRET_KEY || '').trim(),
+    supabaseJwksUrl: (process.env.SUPABASE_JWKS_URL || 'https://mtlmhjcpdujhyaheejaz.supabase.co/auth/v1/.well-known/jwks.json').trim(),
     maxFileMb: parsePositiveInt(process.env.MAX_FILE_MB, 8),
     maxFilesPerSubmission: parsePositiveInt(process.env.MAX_FILES_PER_SUBMISSION, 5),
   };
