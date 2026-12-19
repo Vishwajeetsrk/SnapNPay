@@ -49,7 +49,8 @@ export class AdminService {
     }
     const name = String(payload.name ?? '').trim();
     if (!name) throw new ValidationError('Full name is required.');
-    const roleRaw = String(payload.role || 'EMPLOYEE').trim().toUpperCase();
+    const rawRoleInput = String(payload.role || 'EMPLOYEE').trim().toUpperCase();
+    const roleRaw = rawRoleInput === 'SUPER_ADMIN' ? 'ADMIN' : rawRoleInput;
     const validRoles: UserRole[] = ['ADMIN', 'FINANCE', 'MANAGER', 'EMPLOYEE', 'VIEWER'];
     if (!validRoles.includes(roleRaw as UserRole)) {
       throw new ValidationError(`Invalid role "${roleRaw}".`);

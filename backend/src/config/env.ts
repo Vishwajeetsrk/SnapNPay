@@ -88,8 +88,8 @@ export function loadEnv(): BackendEnv {
   const env: BackendEnv = {
     port: parsePositiveInt(process.env.PORT, 4000),
     environment,
-    jwtSecret: process.env.JWT_SECRET || DEV_JWT_FALLBACK,
-    bridgeSharedSecret: process.env.BRIDGE_SHARED_SECRET || DEV_BRIDGE_FALLBACK,
+    jwtSecret: (process.env.JWT_SECRET || DEV_JWT_FALLBACK).trim(),
+    bridgeSharedSecret: (process.env.BRIDGE_SHARED_SECRET || DEV_BRIDGE_FALLBACK).trim(),
     allowedDomains: (process.env.ALLOWED_DOMAINS || 'example.org')
       .split(',')
       .map((d) => d.trim().toLowerCase())

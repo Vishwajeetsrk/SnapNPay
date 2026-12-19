@@ -381,7 +381,7 @@ export function AdminConsole({
             <tr><td style="border-bottom:1px solid #CDD8E9;color:#575757;">Amount</td><td style="border-bottom:1px solid #CDD8E9;font-weight:700;">${escapeHtml(currencySymbol)}450.00</td></tr>
             <tr><td style="color:#575757;">Sheet &amp; Drive</td><td style="font-weight:700;">Vishwajeet (Row 5) • Receipt + Comment Photo Linked</td></tr>
           </table>
-          ${isFail ? `<div style="margin-top:12px;padding:10px 12px;background:#FFFCF8;border-left:4px solid ${escapeHtml(emailAccent)};font-size:12.5px;"><strong>How to Fix:</strong> Both Employee &amp; Admin receive this alert automatically. Tap Retry Sync from SnapNPay — no duplicate row is created.</div>` : ''}
+          ${isFail ? `<div style="margin-top:12px;padding:10px 12px;background:#FFFCF8;border-left:4px solid ${escapeHtml(emailAccent)};font-size:12.5px;"><strong>Why it happened / Issue:</strong> Google Workspace took longer than expected or had a temporary sync error. Your bills and expense are safe — tap Retry Sync in SnapNPay without creating duplicate rows.</div>` : ''}
           ${emailShowQuickLinks ? `<div style="margin-top:14px;display:flex;gap:8px;flex-wrap:wrap;">
             <a href="#" style="display:inline-block;background:${escapeHtml(emailButtonColor)};color:${btnTextColor};text-decoration:none;padding:9px 14px;border-radius:8px;font-weight:700;font-size:12.5px;">Open SnapNPay Portal</a>
             <a href="#" style="display:inline-block;background:#fff;color:${escapeHtml(emailHeaderColor)};border:1px solid #CDD8E9;text-decoration:none;padding:8px 12px;border-radius:8px;font-weight:700;font-size:12.5px;">Open Google Sheet</a>
@@ -546,7 +546,7 @@ export function AdminConsole({
             <div className="field">
               <label>Role</label>
               <select className="select" value={uRole} onChange={(e) => setURole(e.target.value)}>
-                {['EMPLOYEE', 'VIEWER', 'MANAGER', 'FINANCE', 'ADMIN'].map((r) => (
+                {['EMPLOYEE', 'VIEWER', 'MANAGER', 'FINANCE', 'ADMIN', 'SUPER_ADMIN'].map((r) => (
                   <option key={r} value={r}>{r}</option>
                 ))}
               </select>

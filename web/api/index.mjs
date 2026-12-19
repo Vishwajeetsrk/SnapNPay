@@ -41,8 +41,8 @@ function loadEnv() {
   const env = {
     port: parsePositiveInt(process.env.PORT, 4e3),
     environment,
-    jwtSecret: process.env.JWT_SECRET || DEV_JWT_FALLBACK,
-    bridgeSharedSecret: process.env.BRIDGE_SHARED_SECRET || DEV_BRIDGE_FALLBACK,
+    jwtSecret: (process.env.JWT_SECRET || DEV_JWT_FALLBACK).trim(),
+    bridgeSharedSecret: (process.env.BRIDGE_SHARED_SECRET || DEV_BRIDGE_FALLBACK).trim(),
     allowedDomains: (process.env.ALLOWED_DOMAINS || "example.org").split(",").map((d) => d.trim().toLowerCase()).filter(Boolean),
     googleClientId: process.env.GOOGLE_CLIENT_ID || "",
     dbDriver,
@@ -1833,7 +1833,8 @@ var AdminService = class {
     }
     const name = String(payload.name ?? "").trim();
     if (!name) throw new ValidationError("Full name is required.");
-    const roleRaw = String(payload.role || "EMPLOYEE").trim().toUpperCase();
+    const rawRoleInput = String(payload.role || "EMPLOYEE").trim().toUpperCase();
+    const roleRaw = rawRoleInput === "SUPER_ADMIN" ? "ADMIN" : rawRoleInput;
     const validRoles = ["ADMIN", "FINANCE", "MANAGER", "EMPLOYEE", "VIEWER"];
     if (!validRoles.includes(roleRaw)) {
       throw new ValidationError(`Invalid role "${roleRaw}".`);
