@@ -506,7 +506,25 @@ export class AppsScriptBridgeRepository extends MemoryRepository {
   }
 
   override async createRecord(record: ExpenseRecord): Promise<ExpenseRecord & { duplicate?: boolean }> {
-    const raw = await this.callBridge<Record<string, unknown>>('createRecord', { record }, record.email);
+    let raw: Record<string, unknown> | null = null;
+    let lastError: Error | null = null;
+
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      try {
+        raw = await this.callBridge<Record<string, unknown>>('createRecord', { record }, record.email, 75_000);
+        if (raw) break;
+      } catch (err) {
+        lastError = err instanceof Error ? err : new Error(String(err));
+        if (attempt < 2) {
+          await new Promise((r) => setTimeout(r, 800));
+        }
+      }
+    }
+
+    if (!raw) {
+      throw lastError || new BridgeError(504, 'SNP-BRIDGE-TIMEOUT', 'Google Workspace sync took longer than expected. Please retry safely.');
+    }
+
     this.invalidateRecordCaches();
     const mapped = this.mapBridgeRecord({ ...record, ...raw }) as ExpenseRecord & { duplicate?: boolean };
     if (typeof raw.duplicate === 'boolean') {
