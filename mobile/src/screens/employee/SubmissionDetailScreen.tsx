@@ -146,6 +146,41 @@ export function SubmissionDetailScreen({ route, navigation }: Props) {
     });
   }
 
+  async function handleAdminDelete() {
+    if (busyAction) return;
+    Alert.alert(
+      'Delete Expense Claim',
+      `Permanently remove claim ${id} from its Google Sheet row and trash only its linked bills, payment proof, and comment photo? The audit log is retained.`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Delete',
+          style: 'destructive',
+          onPress: async () => {
+            setBusyAction('delete');
+            try {
+              await mobileExtendedApi.deleteRecord(id);
+              Alert.alert('Expense Deleted', `Claim ${id} and its linked Drive uploads were deleted. The audit log was retained.`, [
+                {
+                  text: 'OK',
+                  onPress: () => {
+                    qc.invalidateQueries({ queryKey: ['records'] });
+                    qc.invalidateQueries({ queryKey: ['dashboard'] });
+                    navigation.goBack();
+                  },
+                },
+              ]);
+            } catch (err) {
+              Alert.alert('Delete Error', err instanceof Error ? err.message : String(err));
+            } finally {
+              setBusyAction(null);
+            }
+          },
+        },
+      ]
+    );
+  }
+
   async function handleSaveEdit() {
     if (!r) return;
     const amt = Number(editAmount);
@@ -366,6 +401,14 @@ export function SubmissionDetailScreen({ route, navigation }: Props) {
                   iconName="alert-circle-outline"
                   onPress={() => void handleAdminReview('MISMATCH')}
                   loading={busyAction === 'review-MISMATCH'}
+                  disabled={Boolean(busyAction)}
+                />
+                <PrimaryButton
+                  label="Delete Claim (Sheet & Drive)"
+                  variant="danger"
+                  iconName="trash-outline"
+                  onPress={() => void handleAdminDelete()}
+                  loading={busyAction === 'delete'}
                   disabled={Boolean(busyAction)}
                 />
               </View>

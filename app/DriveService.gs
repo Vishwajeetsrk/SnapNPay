@@ -410,6 +410,26 @@ function uploadSubmissionFile_(user, reimbursementId, fileInput, kind, runtime) 
   };
 }
 
+function trashDriveFileById_(fileIdOrUrl) {
+  const cleanId = extractDriveId_(fileIdOrUrl, false);
+  if (!cleanId) return { ok: false, fileId: '', reason: 'EMPTY_ID' };
+  try {
+    const file = DriveApp.getFileById(cleanId);
+    if (typeof file.setTrashed === 'function') {
+      if (typeof file.isTrashed === 'function' && file.isTrashed()) {
+        return { ok: true, fileId: cleanId, trashed: true, alreadyTrashed: true };
+      }
+      file.setTrashed(true);
+      return { ok: true, fileId: cleanId, trashed: true };
+    }
+  } catch (err) {
+    const msg = err && err.message ? err.message : String(err);
+    console.warn('[DriveService] Trashing file failed:', cleanId, msg);
+    return { ok: false, fileId: cleanId, error: msg };
+  }
+  return { ok: false, fileId: cleanId, reason: 'NOT_TRASHED' };
+}
+
 var DEFAULT_BRAND_FOLDER_ID_ = '1_Y0qhy-vDJQUWsABHbUTjm7vdQ3Ct5iv';
 
 function findChildFoldersByName_(parentFolder, targetName) {

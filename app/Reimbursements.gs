@@ -454,6 +454,8 @@ function runUploadStage_(payload, user, runtime, ss) {
     projectAdmin: valid.projectAdmin,
     enteredAmount: valid.amount,
     comments: valid.comments,
+    commentFileId: String(payload.commentFileId || ''),
+    commentUrl: String(payload.commentUrl || ''),
     status: 'PROCESSING',
     createdAt: createdAt,
     updatedAt: createdAt,
@@ -1066,7 +1068,7 @@ function listUserSubmissionsPaginated_(email, page, pageSize, filters, runtime, 
   const statusFilter = String(f.status || '').trim().toUpperCase();
 
   const allUserRecs = listRegistryRecords_(function(rec) {
-    return rec.email === email;
+    return rec.email === email && String(rec.status || '').toUpperCase() !== 'DELETED_BY_ADMIN';
   }, 0, ss);
 
   const slotIdsMap = {};
@@ -1145,6 +1147,7 @@ function getAdminDashboardData() {
   const listRows = readListRowsWithMeta_(ss, true);
 
   const submissions = listRegistryRecords_(null, 100, ss).map(function(rec) {
+    if (String(rec.status || '').toUpperCase() === 'DELETED_BY_ADMIN') return null;
     return {
       reimbursementId: rec.reimbursementId,
       email: rec.email,
@@ -2317,6 +2320,300 @@ function adminReorderListItem_(actorEmail, rowNumber, direction, ss) {
 function adminDeleteListItem(rowNumber) {
   const auth = requireAdmin_();
   return adminDeleteListItem_(auth.user.email, rowNumber, auth.spreadsheet);
+}
+
+function adminDeleteReimbursement(reimbursementId) {
+  const auth = requireAdmin_();
+  return adminDeleteReimbursement_(auth.user.email, reimbursementId, auth.spreadsheet);
+}
+
+function adminDeleteReimbursement_(actorEmail, reimbursementId, ss) {
+  const spreadsheet = ss || getMainSpreadsheet_();
+  const runtime = getRuntimeSettings_(spreadsheet);
+  const user = getUserRecordByEmail_(actorEmail, spreadsheet);
+  if (!user || !isAdmin_(user, runtime)) {
+    throw new Error('SNP-AUTH-005: Only Admin or Finance can delete reimbursement claims.');
+  }
+
+  const targetId = String(reimbursementId || '').trim();
+  if (!targetId) throw new Error('Reimbursement ID is required.');
+
+  const prepared = withScriptLock_(function() {
+    ensureSheetWithHeaders_(spreadsheet, SHEETS.REGISTRY, REGISTRY_HEADERS);
+    const regRecord = findRegistryById_(targetId, spreadsheet);
+    if (!regRecord) throw new Error('Claim not found in registry: ' + targetId);
+    if (String(regRecord.status || '').toUpperCase() === 'DELETED_BY_ADMIN') {
+      return { alreadyDeleted: true, record: regRecord };
+    }
+    updateRegistryById_(targetId, {
+      Status: 'DELETE_PENDING',
+      ErrorCode: '',
+      ErrorMessage: 'Admin deletion in progress.',
+      UpdatedAt: new Date().toISOString()
+    }, spreadsheet);
+    return { alreadyDeleted: false, record: regRecord };
+  });
+
+  if (prepared.alreadyDeleted) {
+    return {
+      ok: true,
+      duplicate: true,
+      reimbursementId: targetId,
+      status: 'DELETED_BY_ADMIN',
+      message: 'This claim was already deleted.'
+    };
+  }
+
+  const regRecord = prepared.record;
+  const fileIds = collectClaimDriveFileIds_(regRecord);
+  const trashedFiles = [];
+  const fileFailures = [];
+  fileIds.forEach(function(fileId) {
+    const result = trashClaimDriveFileById_(fileId, regRecord);
+    if (result.ok) {
+      trashedFiles.push(result.fileId);
+    } else {
+      fileFailures.push({ fileId: fileId, reason: result.reason || result.error || 'Drive rejected the request.' });
+    }
+  });
+
+  if (fileFailures.length) {
+    const message = 'Drive cleanup failed for ' + fileFailures.length + ' attached file(s): ' +
+      fileFailures.map(function(item) { return item.fileId + ' (' + item.reason + ')'; }).join('; ');
+    markAdminDeletionFailed_(targetId, actorEmail, message, spreadsheet);
+    throw new Error('SNP-DELETE-DRIVE-001: ' + message + ' The Sheet row was not deleted; retry after resolving the Drive issue.');
+  }
+
+  let deletedRowNumber = 0;
+  const sheetName = String(regRecord.sheetName || '').trim();
+  try {
+    const result = withScriptLock_(function() {
+      const current = findRegistryById_(targetId, spreadsheet);
+      if (!current) throw new Error('Claim disappeared from registry during deletion: ' + targetId);
+      if (String(current.status || '').toUpperCase() === 'DELETED_BY_ADMIN') {
+        return { alreadyDeleted: true, deletedRowNumber: 0 };
+      }
+
+      let rowMap = {};
+      let employeeSheet = null;
+      if (sheetName) {
+        employeeSheet = findSheetByNameCompat_(spreadsheet, sheetName);
+        if (!employeeSheet) throw new Error('Mapped employee sheet was not found: ' + sheetName);
+        rowMap = getEmployeeSheetReimbursementRows_(employeeSheet, runtime);
+        validateEmployeeSheetRegistryRows_(spreadsheet, sheetName, rowMap, targetId);
+        const matches = rowMap[targetId.toUpperCase()] || [];
+        if (matches.length > 1) {
+          throw new Error('Multiple rows contain the claim marker for ' + targetId + '; no row was deleted.');
+        }
+        if (matches.length === 1) {
+          deletedRowNumber = matches[0];
+          employeeSheet.deleteRow(deletedRowNumber);
+          rowMap = getEmployeeSheetReimbursementRows_(employeeSheet, runtime);
+        } else if (Number(current.targetRow || 0) > 0) {
+          const expectedRow = Number(current.targetRow);
+          if (expectedRow <= employeeSheet.getLastRow()) {
+            const expectedValues = employeeSheet.getRange(expectedRow, 1, 1, Math.max(1, employeeSheet.getLastColumn())).getValues()[0];
+            const marker = extractSnapNPayIdFromRowValues_(expectedValues).toUpperCase();
+            if (!marker && expectedValues.some(function(value) { return String(value || '').trim() !== ''; })) {
+              throw new Error('Could not verify the mapped Sheet row belongs to ' + targetId + '; no row was deleted.');
+            }
+          }
+        }
+        updateRegistryTargetRowsAfterSheetDelete_(spreadsheet, sheetName, targetId, rowMap);
+      } else if (Number(current.targetRow || 0) > 0) {
+        throw new Error('The claim has a Sheet row but no mapped employee sheet; no row was deleted.');
+      }
+
+      updateRegistryById_(targetId, {
+        Email: '',
+        Name: '',
+        SheetName: '',
+        DriveFileId: '',
+        DriveURL: '',
+        GPayFileId: '',
+        GPayURL: '',
+        CommentFileId: '',
+        CommentURL: '',
+        ExpenseDate: '',
+        ExpenseType: '',
+        Location: '',
+        CCIName: '',
+        ModeOfTransport: '',
+        ExpenseDetails: '',
+        ProjectAdmin: '',
+        EnteredAmount: '',
+        OCRAmount: '',
+        Difference: '',
+        AmountCheck: '',
+        OCRProvider: '',
+        OCRConfidence: '',
+        Comments: '',
+        TargetRow: '',
+        Status: 'DELETED_BY_ADMIN',
+        ErrorCode: 'DELETED_BY_ADMIN',
+        ErrorMessage: 'Claim data and linked uploads were deleted by an administrator.',
+        UpdatedAt: new Date().toISOString()
+      }, spreadsheet);
+      appendAudit_(
+        'SYSTEM-REIMBURSEMENT',
+        actorEmail,
+        'EXPENSE_DELETED_BY_ADMIN',
+        targetId,
+        'DELETED_BY_ADMIN',
+        'Removed row ' + deletedRowNumber + ' from "' + sheetName + '"; trashed ' + trashedFiles.length + ' claim-linked file(s).',
+        spreadsheet
+      );
+      if (typeof invalidateAllSnapNPayCaches_ === 'function') invalidateAllSnapNPayCaches_();
+      return { alreadyDeleted: false, deletedRowNumber: deletedRowNumber };
+    });
+
+    return {
+      ok: true,
+      reimbursementId: targetId,
+      status: 'DELETED_BY_ADMIN',
+      sheetName: sheetName,
+      deletedRowNumber: result.deletedRowNumber,
+      trashedFileIds: trashedFiles,
+      message: 'Claim ' + targetId + ' was removed from its Sheet row and ' + trashedFiles.length + ' linked Drive file(s) were trashed.'
+    };
+  } catch (err) {
+    markAdminDeletionFailed_(targetId, actorEmail, err && err.message ? err.message : String(err), spreadsheet);
+    throw err;
+  }
+}
+
+function collectClaimDriveFileIds_(record) {
+  const rawValues = [
+    record.driveFileId,
+    record.driveUrl,
+    record.gpayFileId,
+    record.gpayUrl,
+    record.commentFileId,
+    record.commentUrl
+  ];
+  const comments = String(record.comments || '');
+  const photoPattern = /\[Photo:\s*([^\]]+)\]/ig;
+  let photoMatch;
+  while ((photoMatch = photoPattern.exec(comments)) !== null) rawValues.push(photoMatch[1]);
+
+  const seen = {};
+  const ids = [];
+  rawValues.forEach(function(value) {
+    String(value || '').split(/[\s,]+/).forEach(function(token) {
+      const id = extractDriveId_(token, false);
+      if (/^[A-Za-z0-9_-]{6,}$/.test(id) && !seen[id]) {
+        seen[id] = true;
+        ids.push(id);
+      }
+    });
+  });
+  return ids;
+}
+
+function trashClaimDriveFileById_(fileId, record) {
+  const cleanId = extractDriveId_(fileId, false);
+  if (!cleanId) return { ok: false, fileId: '', reason: 'Invalid Drive file ID.' };
+  try {
+    const file = DriveApp.getFileById(cleanId);
+    const name = String(file.getName ? file.getName() : '');
+    const prefixes = [String(record.reimbursementId || ''), String(record.clientRequestId || '')]
+      .filter(Boolean)
+      .map(function(value) { return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); });
+    const ownedName = prefixes.some(function(prefix) {
+      return new RegExp('^' + prefix + '[-_]', 'i').test(name);
+    });
+    if (!ownedName) return { ok: false, fileId: cleanId, reason: 'File name does not match this claim or its submission request.' };
+    return trashDriveFileById_(cleanId);
+  } catch (err) {
+    return { ok: false, fileId: cleanId, error: err && err.message ? err.message : String(err) };
+  }
+}
+
+function getEmployeeSheetReimbursementRows_(sheet, runtime) {
+  const minRow = Math.max(4, Number(runtime && runtime.app && runtime.app.minEmployeeDataRow || 4));
+  const lastRow = sheet.getLastRow();
+  const rows = {};
+  if (lastRow < minRow) return rows;
+  const range = sheet.getRange(minRow, 1, lastRow - minRow + 1, Math.max(1, sheet.getLastColumn()));
+  const values = range.getValues();
+  const notes = range.getNotes();
+  values.forEach(function(row, index) {
+    const id = (extractSnapNPayIdFromRowValues_(row) || extractSnapNPayIdFromRowValues_(notes[index])).toUpperCase();
+    if (!id) return;
+    if (!rows[id]) rows[id] = [];
+    rows[id].push(minRow + index);
+  });
+  return rows;
+}
+
+function validateEmployeeSheetRegistryRows_(ss, sheetName, rowMap, targetId) {
+  const records = listRegistryRecords_(function(record) {
+    return String(record.sheetName || '').trim().toLowerCase() === sheetName.toLowerCase() &&
+      String(record.reimbursementId || '').toUpperCase() !== targetId.toUpperCase() &&
+      Number(record.targetRow || 0) > 0 &&
+      String(record.status || '').toUpperCase() !== 'DELETED_BY_ADMIN' &&
+      String(record.status || '').toUpperCase() !== 'DUPLICATE_REMOVED' &&
+      String(record.status || '').toUpperCase() !== 'DELETED_IN_SHEET';
+  }, 0, ss);
+  records.forEach(function(record) {
+    const id = String(record.reimbursementId || '').toUpperCase();
+    const matches = rowMap[id] || [];
+    if (matches.length !== 1) {
+      throw new Error('Cannot safely reconcile Sheet row mapping for ' + (id || targetId) + '; expected exactly one matching claim marker.');
+    }
+  });
+}
+
+function updateRegistryTargetRowsAfterSheetDelete_(ss, sheetName, deletedId, rowMap) {
+  const reg = getRegistrySheetAndHeaders_(ss);
+  const targetCol = reg.hMap[normalizeHeader_('TargetRow')];
+  const sheetCol = reg.hMap[normalizeHeader_('SheetName')];
+  const idCol = reg.hMap[normalizeHeader_('ReimbursementId')];
+  const statusCol = reg.hMap[normalizeHeader_('Status')];
+  if (targetCol === undefined || sheetCol === undefined || idCol === undefined || statusCol === undefined || reg.sheet.getLastRow() < 2) return;
+  const rowCount = reg.sheet.getLastRow() - 1;
+  const values = reg.sheet.getRange(2, 1, rowCount, reg.lastCol).getValues();
+  const targets = values.map(function(row) { return [row[targetCol]]; });
+  values.forEach(function(row, index) {
+    if (String(row[sheetCol] || '').trim().toLowerCase() !== sheetName.toLowerCase()) return;
+    const id = String(row[idCol] || '').toUpperCase();
+    if (id === deletedId.toUpperCase()) {
+      targets[index][0] = '';
+      return;
+    }
+    const status = String(row[statusCol] || '').toUpperCase();
+    if (status === 'DELETED_BY_ADMIN' || status === 'DUPLICATE_REMOVED' || status === 'DELETED_IN_SHEET') return;
+    const matches = rowMap[id] || [];
+    if (matches.length !== 1) throw new Error('Cannot update the Sheet row mapping for ' + id + ' after deletion.');
+    targets[index][0] = matches[0];
+  });
+  reg.sheet.getRange(2, targetCol + 1, rowCount, 1).setValues(targets);
+}
+
+function markAdminDeletionFailed_(reimbursementId, actorEmail, message, ss) {
+  try {
+    withScriptLock_(function() {
+      const current = findRegistryById_(reimbursementId, ss);
+      if (!current || String(current.status || '').toUpperCase() === 'DELETED_BY_ADMIN') return;
+      updateRegistryById_(reimbursementId, {
+        Status: 'DELETE_FAILED',
+        ErrorCode: 'SNP-DELETE-FAILED',
+        ErrorMessage: String(message || 'Deletion did not complete.'),
+        UpdatedAt: new Date().toISOString()
+      }, ss);
+      appendAudit_(
+        'SYSTEM-REIMBURSEMENT',
+        actorEmail,
+        'EXPENSE_DELETE_FAILED',
+        reimbursementId,
+        'DELETE_FAILED',
+        String(message || 'Deletion did not complete.'),
+        ss
+      );
+    });
+  } catch (auditErr) {
+    console.error('[Reimbursements] Could not record failed deletion:', auditErr);
+  }
 }
 
 function adminDeleteListItem_(actorEmail, rowNumber, ss) {

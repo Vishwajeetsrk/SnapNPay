@@ -801,9 +801,15 @@ export function NewExpenseScreen() {
     ];
   }
 
-  function resetDraftForm() {
+  async function resetDraftForm() {
     activeClientRequestIdRef.current = null;
     setStep(1);
+    setExpenseDate(new Date().toISOString().slice(0, 10));
+    setExpenseType('');
+    setLocation('');
+    setCciName('');
+    setModeOfTransport('');
+    setProjectAdmin('');
     setEnteredAmount('');
     setExpenseDetails('');
     setComments('');
@@ -812,6 +818,7 @@ export function NewExpenseScreen() {
     setCommentFile(null);
     setOutcome(null);
     setSubmitPhase(isOnline ? 'READY' : 'OFFLINE');
+    await clearFormDraft();
   }
 
   async function handleSubmit(isRetry = false) {
@@ -955,7 +962,7 @@ export function NewExpenseScreen() {
 
       // Remove durable queue item ONLY after Drive + Sheet server verification succeeded
       await removeQueuedSubmission(reqId);
-      await clearFormDraft();
+      await resetDraftForm();
 
       const prev = recentChoices.recentValues || {};
       const pushRecent = (key: string, val: string) =>
@@ -1010,7 +1017,7 @@ export function NewExpenseScreen() {
           );
           if (matched) {
             await removeQueuedSubmission(reqId);
-            await clearFormDraft();
+            await resetDraftForm();
             qc.invalidateQueries({ queryKey: ['dashboard'] });
             qc.invalidateQueries({ queryKey: ['records'] });
             setSubmitPhase('SUCCESS');

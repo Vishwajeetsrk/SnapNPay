@@ -17,6 +17,8 @@ const REGISTRY_HEADERS = [
   'DriveURL',
   'GPayFileId',
   'GPayURL',
+  'CommentFileId',
+  'CommentURL',
   'ExpenseDate',
   'ExpenseType',
   'Location',

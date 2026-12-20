@@ -258,6 +258,7 @@ export class MemoryRepository implements IDataRepository {
     const idx = this.records.findIndex((r) => r.reimbursementId === reimbursementId);
     if (idx < 0) return false;
     this.records.splice(idx, 1);
+    this.documents = this.documents.filter((doc) => doc.recordId !== reimbursementId);
     return true;
   }
 

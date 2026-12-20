@@ -50,6 +50,7 @@ const BRIDGE_ALLOWED_ACTIONS_ = {
   getRecord: true,
   createRecord: true,
   updateRecord: true,
+  deleteRecord: true,
   justifyRecord: true,
   retryRecord: true,
   runAiCheck: true,
@@ -116,6 +117,7 @@ function normalizeBridgeRecord_(rec, ss, runtime) {
     expenseDate: formatBridgeIsoDate_(rec.expenseDate, tz),
     enteredAmount: Number(rec.enteredAmount || 0),
     retryCount: Number(rec.retryCount || 0),
+    commentFileId: String(rec.commentFileId || ''),
     commentUrl: commentUrl,
     createdAt: toIsoStr(rec.createdAt),
     updatedAt: toIsoStr(rec.updatedAt)
@@ -393,6 +395,7 @@ function bridgeListRegistryRecords_(filters, page, pageSize, ss) {
   for (let i = 0; i < all.length; i++) {
     let rec = all[i];
     const recStatus = String(rec.status || '').toUpperCase();
+    if (recStatus === 'DELETED_BY_ADMIN') continue;
     const isArchived = recStatus === 'DUPLICATE_REMOVED' || recStatus === 'DELETED_IN_SHEET';
 
     if (!isArchived && (recStatus === 'SYNCED' || recStatus === 'SYNCED_NOTIFICATION_FAILED' || recStatus === 'NEEDS_JUSTIFICATION')) {
@@ -621,6 +624,11 @@ function doPost(e) {
     if (action === 'deleteDropdown') {
       requireBridgeAdmin_(actor, runtime);
       return bridgeJsonResponse_({ ok: true, data: adminDeleteListItem_(actor.email, Number(payload.rowNumber), ss) });
+    }
+
+    if (action === 'deleteRecord') {
+      requireBridgeAdmin_(actor, runtime);
+      return bridgeJsonResponse_({ ok: true, data: adminDeleteReimbursement_(actor.email, String(payload.reimbursementId || payload.id || ''), ss) });
     }
 
     if (action === 'updateBranding') {
@@ -1216,6 +1224,8 @@ function bridgeCreateRecordForUser_(user, raw, runtime, ss) {
       driveUrl: String(raw.driveUrl || ''),
       gpayFileId: String(raw.gpayFileId || ''),
       gpayUrl: String(raw.gpayUrl || ''),
+      commentFileId: String(raw.commentFileId || ''),
+      commentUrl: commentUrl,
       expenseDate: valid.date,
       expenseType: valid.expenseType,
       location: valid.location,

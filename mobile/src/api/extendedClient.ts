@@ -105,4 +105,8 @@ export const mobileExtendedApi = {
       xhr.send(JSON.stringify(payload));
     });
   },
+
+  deleteRecord(reimbursementId: string) {
+    return mobileExtendedRequest<{ ok: boolean; deleted: boolean }>(`/api/records/${encodeURIComponent(reimbursementId)}`, 'DELETE');
+  },
 };

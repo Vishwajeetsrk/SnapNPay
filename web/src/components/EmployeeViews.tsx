@@ -1045,16 +1045,24 @@ export function NewExpenseView({
     }
   }
 
-  function resetWebForm() {
+  function resetWebForm(preserveOutcome = false) {
     setActiveClientReqId(null);
+    setExpenseDate(new Date().toISOString().slice(0, 10));
+    setExpenseType('');
+    setLocation('');
+    setCciName('');
+    setModeOfTransport('');
+    setProjectAdmin('');
     setBills([]);
     setCommentPhoto(null);
     setExpenseDetails('');
     setEnteredAmount('');
     setComments('');
     setStep(1);
-    setOutcome(null);
+    if (!preserveOutcome) setOutcome(null);
+    setInfoMsg('');
     setErr('');
+    window.localStorage.removeItem(WEB_DRAFT_KEY);
     setSubmitPhase(typeof navigator !== 'undefined' && !navigator.onLine ? 'OFFLINE' : 'READY');
   }
 
@@ -1204,6 +1212,7 @@ export function NewExpenseView({
         },
       });
 
+      resetWebForm(true);
       setSubmitPhase('READY');
       setOutcome({
         kind: 'ONLINE_SUCCESS',
@@ -1230,6 +1239,7 @@ export function NewExpenseView({
           if (matched) {
             removeWebQueueItem(reqId);
             window.localStorage.removeItem(WEB_DRAFT_KEY);
+            resetWebForm(true);
             setSubmitPhase('READY');
             setOutcome({
               kind: 'ONLINE_SUCCESS',

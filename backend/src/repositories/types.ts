@@ -56,7 +56,7 @@ export interface IDataRepository {
   listRecords(filter: RecordFilter, actorEmail?: string): Promise<PaginatedResult<ExpenseRecord>>;
   createRecord(record: ExpenseRecord): Promise<ExpenseRecord>;
   updateRecord(reimbursementId: string, patch: Partial<ExpenseRecord>, actorEmail?: string): Promise<ExpenseRecord | null>;
-  deleteRecord(reimbursementId: string): Promise<boolean>;
+  deleteRecord(reimbursementId: string, actorEmail?: string): Promise<boolean>;
 
   // Documents (Google Drive + Metadata)
   storeDocument(file: UploadedFilePayload): Promise<DocumentRecord>;

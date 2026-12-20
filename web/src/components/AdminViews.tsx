@@ -15,6 +15,7 @@ import {
   Settings,
   Sheet,
   Sparkles,
+  Trash2,
   Upload,
   Users,
   Wrench,
@@ -193,6 +194,7 @@ export function AdminConsole({
     sheetUrl?: string;
     driveUrl?: string;
   } | null>(null);
+  const canDeleteEntries = userRole === 'ADMIN' || userRole === 'FINANCE' || userRole === 'SUPER_ADMIN';
 
   // Org & Policy rules state
   const [appName, setAppName] = useState(branding.appName || 'SnapNPay');
@@ -335,10 +337,32 @@ export function AdminConsole({
         setHealth(r.health);
         writeWebCache('admin_health', r.health);
       }
+
     } catch (e) {
       setErr(e instanceof Error ? e.message : `Unable to load ${target} data.`);
     } finally {
       setTabLoading(false);
+    }
+  }
+
+  async function deleteEntry(record: WebExpenseRecordFull) {
+    if (!canDeleteEntries || busyAction) return;
+    const confirmed = window.confirm(
+      `Permanently delete ${record.reimbursementId} from ${record.sheetName || 'its employee sheet'} and trash only its linked bills, payment proof, and comment photo? The audit log is retained.`
+    );
+    if (!confirmed) return;
+    setBusyAction(`delete-${record.reimbursementId}`);
+    setErr('');
+    setMsg('');
+    try {
+      const result = await webApi.deleteRecord(record.reimbursementId);
+      if (!result.deleted) throw new Error('The server did not confirm deletion.');
+      setMsg(`Deleted ${record.reimbursementId} from its Sheet row and trashed its linked Drive files.`);
+      await refreshTab('ENTRIES');
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : 'Delete failed.');
+    } finally {
+      setBusyAction('');
     }
   }
 
@@ -1508,6 +1532,17 @@ export function AdminConsole({
                           >
                             <Sparkles size={13} /> {aiCheckingId === r.reimbursementId ? 'Checking…' : 'AI Check'}
                           </button>
+                          {canDeleteEntries ? (
+                            <button
+                              type="button"
+                              className="btn btn-secondary"
+                              style={{ minHeight: 38, padding: '4px 10px', fontSize: 12, color: '#991B1B', borderColor: '#FECACA' }}
+                              disabled={Boolean(busyAction)}
+                              onClick={() => void deleteEntry(r)}
+                            >
+                              <Trash2 size={13} /> {busyAction === `delete-${r.reimbursementId}` ? 'Deleting…' : 'Delete'}
+                            </button>
+                          ) : null}
                         </td>
                       </tr>
                     ))}
@@ -1598,6 +1633,16 @@ export function AdminConsole({
                         <a className="btn btn-secondary min-h-[44px] px-3 text-xs" href={r.driveUrl.split('\n')[0]} target="_blank" rel="noreferrer">
                           <ExternalLink size={14} /> Bill
                         </a>
+                      ) : null}
+                      {canDeleteEntries ? (
+                        <button
+                          type="button"
+                          className="btn btn-secondary min-h-[44px] px-3 text-xs text-rose-800"
+                          disabled={Boolean(busyAction)}
+                          onClick={() => void deleteEntry(r)}
+                        >
+                          <Trash2 size={14} /> {busyAction === `delete-${r.reimbursementId}` ? 'Deleting…' : 'Delete'}
+                        </button>
                       ) : null}
                     </div>
                   </div>

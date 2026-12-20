@@ -222,6 +222,8 @@ export const webApi = {
       method: 'PATCH',
       body: JSON.stringify(patch),
     }),
+  deleteRecord: (id: string) =>
+    request<{ deleted: boolean }>(`/api/records/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   adminReviewRecord: (id: string, payload: { decision: 'APPROVE' | 'MISMATCH'; issueNote?: string }) =>
     request<{ record: WebExpenseRecord }>(`/api/admin/records/${encodeURIComponent(id)}/review`, {
       method: 'POST',

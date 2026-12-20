@@ -1,6 +1,7 @@
 import NetInfo from '@react-native-community/netinfo';
 import { getLocalDb, sqliteGetCache, sqliteSetCache } from '../db/sqlite';
 import type { SubmissionLocalState, SubmissionServerState } from './submissionState';
+import { hasConfirmedServerSubmission } from './submissionReconciliation';
 
 export type OfflineSyncState =
   | 'DRAFT'
@@ -189,33 +190,10 @@ export async function reconcileOfflineQueueWithRecords(
   try {
     const cur = await loadOfflineQueue();
     if (!cur.length) return 0;
-    const syncedServer = records.filter((r) => {
-      const st = String(r.status || '').toUpperCase();
-      return st !== 'FAILED_RETRYABLE' && st !== 'DUPLICATE_REMOVED';
-    });
     let pruned = 0;
     const db = await getLocalDb();
     for (const qItem of cur) {
-      const existsOnServerByReqId =
-        Boolean(qItem.clientRequestId) &&
-        records.some((srv) => srv.clientRequestId === qItem.clientRequestId);
-      const p = qItem.payload || {};
-      const pDate = String(p.expenseDate || '').trim();
-      const pType = String(p.expenseType || '').trim().toLowerCase();
-      const pLoc = String(p.location || '').trim().toLowerCase();
-      const pAmt = Math.round(Number(p.enteredAmount || 0) * 100);
-      const matched =
-        existsOnServerByReqId ||
-        syncedServer.some((srv) => {
-          if (qItem.clientRequestId && srv.clientRequestId === qItem.clientRequestId) return true;
-          return (
-            String(srv.expenseDate || '').trim() === pDate &&
-            Math.round(Number(srv.enteredAmount || 0) * 100) === pAmt &&
-            String(srv.expenseType || '').trim().toLowerCase() === pType &&
-            String(srv.location || '').trim().toLowerCase() === pLoc
-          );
-        });
-      if (matched) {
+      if (hasConfirmedServerSubmission(qItem.clientRequestId, records)) {
         await db.executeSql(`DELETE FROM submission_queue WHERE client_request_id = ?;`, [qItem.clientRequestId]);
         pruned += 1;
       }

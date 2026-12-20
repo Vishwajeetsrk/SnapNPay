@@ -473,3 +473,37 @@ test('Backend Security: CORS allowlist rejects untrusted origins and sets harden
   assert.equal(okRes.status, 200);
   assert.equal(okRes.headers.get('access-control-allow-origin'), 'https://websnapnpay.vercel.app');
 });
+
+test('Backend Security: only privileged users can delete records', async (t) => {
+  const { server, baseUrl } = await startTestServer();
+  t.after(() => new Promise<void>((resolve) => server.close(() => resolve())));
+
+  const aliceLogin = await apiJson(baseUrl, '/api/auth/login', 'POST', { email: 'alice@example.org' });
+  const adminLogin = await apiJson(baseUrl, '/api/auth/login', 'POST', { email: 'admin@example.org' });
+  const aliceToken = aliceLogin.json.token as string;
+  const adminToken = adminLogin.json.token as string;
+  const created = await apiJson(
+    baseUrl,
+    '/api/records',
+    'POST',
+    {
+      clientRequestId: 'REQ-DELETE-RBAC-1',
+      expenseDate: '2026-12-03',
+      expenseType: 'Intracity',
+      location: 'BLR',
+      expenseDetails: 'Bus travel for field visit',
+      enteredAmount: 120,
+    },
+    aliceToken
+  );
+  assert.equal(created.status, 201);
+  const id = created.json.record.reimbursementId as string;
+
+  const denied = await apiJson(baseUrl, `/api/records/${encodeURIComponent(id)}`, 'DELETE', undefined, aliceToken);
+  assert.equal(denied.status, 403);
+  assert.equal(denied.json.errorCode, 'SNP-AUTH-005');
+
+  const deleted = await apiJson(baseUrl, `/api/records/${encodeURIComponent(id)}`, 'DELETE', undefined, adminToken);
+  assert.equal(deleted.status, 200);
+  assert.equal(deleted.json.deleted, true);
+});

@@ -321,12 +321,12 @@ export class RecordService {
 
   async deleteForUser(user: UserRecord, reimbursementId: string): Promise<boolean> {
     this.assertCanWrite(user);
-    const cur = await this.getById(user, reimbursementId);
-    if (!isPrivilegedRole(user.role) && !this.isRecordOwner(cur, user)) {
-      throw new AuthError(403, 'SNP-AUTH-005', 'Unauthorized delete.');
+    if (!isPrivilegedRole(user.role)) {
+      throw new AuthError(403, 'SNP-AUTH-005', 'Only Admin or Finance can delete expense claims.');
     }
-    const ok = await this.repo.deleteRecord(reimbursementId);
-    if (ok) {
+    const cur = await this.getById(user, reimbursementId);
+    const ok = await this.repo.deleteRecord(reimbursementId, user.email);
+    if (ok && this.repo.driverName !== 'apps_script') {
       try {
         await this.repo.appendAudit({
           logId: newUuid(),
@@ -429,7 +429,7 @@ export class RecordService {
     ]);
     const items = list.items.filter((r) => {
       const st = String(r.status || '').toUpperCase();
-      return st !== 'DUPLICATE_REMOVED' && st !== 'DELETED_IN_SHEET';
+      return st !== 'DUPLICATE_REMOVED' && st !== 'DELETED_IN_SHEET' && st !== 'DELETED_BY_ADMIN';
     });
     const byCategory: Record<string, { count: number; amount: number }> = {};
     for (const r of items) {

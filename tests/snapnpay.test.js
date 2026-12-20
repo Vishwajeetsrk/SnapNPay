@@ -124,6 +124,9 @@ test('1 & 2. Auth: authorized user succeeds, unauthorized domain/inactive/unknow
   h.setActiveUser('unlisted@example.org');
   assert.throws(() => h.api.getFormOptions(), /not authorized/i);
 
+  h.setActiveUser('malice@example.org');
+  assert.throws(() => h.api.getFormOptions(), /not authorized/i);
+
   h.setActiveUser('');
   assert.throws(() => h.api.getFormOptions(), /identity is unavailable/i);
 });
@@ -2168,4 +2171,110 @@ test('Test 61: Excel row deletion sync removes deleted claims, heals shifted row
   }, 'bob@example.org')).getContent());
   assert.equal(deniedPreview.ok, false);
   assert.match(deniedPreview.error, /SNP-AUTH-006/);
+});
+
+test('Test 62: admin deletion removes the exact claim, all linked files, and heals shifted row mappings', () => {
+  const crypto = require('node:crypto');
+  const h = setupStandardEnvironment();
+  h.api.setConfigProperty_('BRIDGE_SHARED_SECRET', 'bridge-test-secret-62');
+  h.setActiveUser('');
+
+  const signCall = (action, payload, actorEmail) => {
+    const ts = Date.now();
+    const nonce = 'admin-del-' + Math.random().toString(36).slice(2);
+    const canonical = `${ts}:${nonce}:${action}:${JSON.stringify(payload || {})}:${String(actorEmail || '').toLowerCase()}`;
+    const sig = crypto.createHmac('sha256', 'bridge-test-secret-62').update(canonical, 'utf8').digest('hex');
+    return { postData: { contents: JSON.stringify({ action, payload, actorEmail, ts, nonce, sig }) } };
+  };
+
+  h.setActiveUser('alice@example.org');
+  const first = h.api.submitReimbursement(validPayload({
+    clientRequestId: 'CLI-ADMIN-DELETE-1',
+    files: [
+      { name: 'first.jpg', mimeType: 'image/jpeg', dataUrl: VALID_JPEG_DATAURL },
+      { name: 'second.jpg', mimeType: 'image/jpeg', dataUrl: VALID_JPEG_DATAURL }
+    ]
+  }));
+  const second = h.api.submitReimbursement(validPayload({
+    clientRequestId: 'CLI-ADMIN-DELETE-2',
+    files: [{ name: 'keep.jpg', mimeType: 'image/jpeg', dataUrl: VALID_JPEG_DATAURL }]
+  }));
+  assert.equal(first.ok, true, first.error);
+  assert.equal(second.ok, true, second.error);
+
+  const ss = h.mainSs;
+  const firstRecord = h.api.findRegistryById_(first.reimbursementId, ss);
+  const secondRecord = h.api.findRegistryById_(second.reimbursementId, ss);
+  const alice = h.api.getUserRecordByEmail_('alice@example.org', ss);
+  const runtime = h.api.getRuntimeSettings_(ss);
+  const gpay = h.api.uploadSubmissionFile_(alice, first.reimbursementId, {
+    name: 'payment.jpg', mimeType: 'image/jpeg', dataUrl: VALID_JPEG_DATAURL
+  }, 'GPAY', runtime);
+  const comment = h.api.uploadSubmissionFile_(alice, first.reimbursementId, {
+    name: 'note.jpg', mimeType: 'image/jpeg', dataUrl: VALID_JPEG_DATAURL
+  }, 'COMMENT', runtime);
+  const unrelated = h.api.uploadSubmissionFile_(alice, 'UNRELATED-REQUEST', {
+    name: 'other.jpg', mimeType: 'image/jpeg', dataUrl: VALID_JPEG_DATAURL
+  }, 'BILL', runtime);
+  h.api.updateRegistryById_(first.reimbursementId, {
+    GPayFileId: gpay.id,
+    GPayURL: gpay.url,
+    CommentFileId: comment.id,
+    CommentURL: comment.url,
+    Comments: '[Photo: ' + comment.url + ']'
+  }, ss);
+
+  const denied = JSON.parse(h.api.doPost(signCall('deleteRecord', {
+    reimbursementId: first.reimbursementId
+  }, 'alice@example.org')).getContent());
+  assert.equal(denied.ok, false);
+  assert.match(denied.error, /Admin|SNP-AUTH-005/i);
+
+  const deleted = JSON.parse(h.api.doPost(signCall('deleteRecord', {
+    reimbursementId: first.reimbursementId
+  }, 'admin@example.org')).getContent());
+  assert.equal(deleted.ok, true, deleted.error);
+  assert.equal(deleted.data.ok, true);
+
+  const firstIds = [
+    ...String(firstRecord.driveFileId).split(/[\s,]+/).filter(Boolean),
+    gpay.id,
+    comment.id
+  ];
+  firstIds.forEach((fileId) => {
+    assert.equal(h.uploadedFiles.find((file) => file.id === fileId).isTrashed(), true, fileId);
+  });
+  assert.equal(h.uploadedFiles.find((file) => file.id === unrelated.id).isTrashed(), false);
+  assert.equal(h.api.findRegistryById_(first.reimbursementId, ss).status, 'DELETED_BY_ADMIN');
+  assert.equal(h.api.findRegistryById_(first.reimbursementId, ss).email, '');
+  assert.equal(h.api.findRegistryById_(first.reimbursementId, ss).commentFileId, '');
+  assert.equal(h.api.findRegistryById_(second.reimbursementId, ss).targetRow, firstRecord.targetRow);
+  assert.equal(h.api.findSheetByNameCompat_(ss, 'Alice').getLastRow(), firstRecord.targetRow);
+});
+
+test('Test 63: failed Drive cleanup is reported and deletion can be retried safely', () => {
+  const h = setupStandardEnvironment();
+  h.setActiveUser('alice@example.org');
+  const submitted = h.api.submitReimbursement(validPayload({
+    clientRequestId: 'CLI-ADMIN-DELETE-RETRY'
+  }));
+  assert.equal(submitted.ok, true, submitted.error);
+
+  const record = h.api.findRegistryById_(submitted.reimbursementId, h.mainSs);
+  const fileId = String(record.driveFileId).split(/[\s,]+/)[0];
+  const file = h.uploadedFiles.find((item) => item.id === fileId);
+  file.throwOnTrash = true;
+  assert.throws(
+    () => h.api.adminDeleteReimbursement_('admin@example.org', submitted.reimbursementId, h.mainSs),
+    /SNP-DELETE-DRIVE-001/
+  );
+  assert.equal(h.api.findRegistryById_(submitted.reimbursementId, h.mainSs).status, 'DELETE_FAILED');
+  assert.equal(h.api.findSheetByNameCompat_(h.mainSs, 'Alice').getLastRow() >= record.targetRow, true);
+  assert.equal(file.isTrashed(), false);
+
+  file.throwOnTrash = false;
+  const retried = h.api.adminDeleteReimbursement_('admin@example.org', submitted.reimbursementId, h.mainSs);
+  assert.equal(retried.ok, true);
+  assert.equal(file.isTrashed(), true);
+  assert.equal(h.api.findRegistryById_(submitted.reimbursementId, h.mainSs).status, 'DELETED_BY_ADMIN');
 });

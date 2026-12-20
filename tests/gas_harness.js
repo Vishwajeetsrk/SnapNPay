@@ -302,6 +302,7 @@ class MockSheet {
     this.formulas = shiftDown(this.formulas);
     this.richText = shiftDown(this.richText);
     this.validations = shiftDown(this.validations);
+    this.notes = shiftDown(this.notes);
     return this;
   }
 }
@@ -374,10 +375,15 @@ function createGasHarness(options = {}) {
           bytes: blob.getBytes(),
           folderId: id,
           trashed: false,
+          throwOnTrash: false,
           getId() { return this.id; },
           getUrl() { return this.url; },
           getName() { return this.name; },
           isTrashed() { return Boolean(this.trashed); },
+          setTrashed(value) {
+            if (this.throwOnTrash) throw new Error('Simulated Drive trash failure');
+            this.trashed = Boolean(value);
+          },
           getSize() { return Array.isArray(this.bytes) ? this.bytes.length : String(this.bytes || '').length; },
           getBlob() { return blob; },
           getParents() {

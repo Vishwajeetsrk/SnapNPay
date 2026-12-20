@@ -85,14 +85,6 @@ function getUserRecordByEmail_(email, ss) {
       return users[i];
     }
   }
-  const prefix = target.split('@')[0];
-  for (let j = 0; j < users.length; j++) {
-    const nameClean = String(users[j].name || '').toLowerCase();
-    const prefixClean = prefix.toLowerCase();
-    if (nameClean && prefixClean && (prefixClean.indexOf(nameClean) !== -1 || nameClean.indexOf(prefixClean) !== -1)) {
-      return users[j];
-    }
-  }
   return null;
 }
 

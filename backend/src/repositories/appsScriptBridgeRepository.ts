@@ -543,6 +543,16 @@ export class AppsScriptBridgeRepository extends MemoryRepository {
     return raw ? this.mapBridgeRecord(raw) : null;
   }
 
+  override async deleteRecord(reimbursementId: string, actorEmail?: string): Promise<boolean> {
+    const res = await this.callBridge<{ ok: boolean }>(
+      'deleteRecord',
+      { reimbursementId },
+      actorEmail || this.getServiceActor()
+    );
+    this.invalidateRecordCaches();
+    return Boolean(res && res.ok);
+  }
+
   async justifyBridgeRecord(
     actorEmail: string,
     reimbursementId: string,

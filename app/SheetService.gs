@@ -705,6 +705,8 @@ function rowToRegistryRecord_(row, hMap, rowNumber) {
     driveUrl: String(get('DriveURL') || ''),
     gpayFileId: String(get('GPayFileId') || ''),
     gpayUrl: String(get('GPayURL') || ''),
+    commentFileId: String(get('CommentFileId') || ''),
+    commentUrl: String(get('CommentURL') || ''),
     expenseDate: get('ExpenseDate'),
     expenseType: String(get('ExpenseType') || ''),
     location: String(get('Location') || ''),
@@ -743,6 +745,8 @@ function buildRegistryRowArray_(record, lastCol, hMap) {
     DriveURL: record.driveUrl || '',
     GPayFileId: record.gpayFileId || '',
     GPayURL: record.gpayUrl || '',
+    CommentFileId: record.commentFileId || '',
+    CommentURL: record.commentUrl || '',
     ExpenseDate: record.expenseDate || '',
     ExpenseType: record.expenseType || '',
     Location: record.location || '',
@@ -821,6 +825,7 @@ function listRegistryRecords_(filterFn, limit, ss) {
 
 function registerSubmissionIfNew_(record, ss) {
   return withScriptLock_(function() {
+    ensureSheetWithHeaders_(ss || getMainSpreadsheet_(), SHEETS.REGISTRY, REGISTRY_HEADERS);
     const existing = findRegistryByClientRequestId_(record.clientRequestId, ss);
     if (existing) {
       return {
