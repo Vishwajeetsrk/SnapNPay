@@ -1423,13 +1423,13 @@ export function NewExpenseScreen() {
             <View
               style={[
                 styles.outcomeIcon,
-                { backgroundColor: (outcome.billsCount ?? 0) > 0 ? '#FEF9C3' : '#FEF3C7' },
+                { backgroundColor: (outcome.billsCount ?? 0) > 0 ? '#ECFDF5' : '#FEF3C7' },
               ]}
             >
               <Ionicons
                 name={(outcome.billsCount ?? 0) > 0 ? 'checkmark-circle' : 'alert-circle'}
                 size={32}
-                color={(outcome.billsCount ?? 0) > 0 ? T.primary : '#D97706'}
+                color={(outcome.billsCount ?? 0) > 0 ? '#047857' : '#D97706'}
               />
             </View>
             <Text style={styles.outcomeTitle}>
@@ -1462,7 +1462,7 @@ export function NewExpenseScreen() {
                 Status: {outcome.serverStatus === 'SYNCED' ? 'Submitted' : outcome.serverStatus}
               </Text>
               {outcome.emailMessage ? (
-                <Text style={styles.outcomeMetaSub}>{outcome.emailMessage}</Text>
+                <Text style={[styles.outcomeMetaSub, { color: '#047857' }]}>{outcome.emailMessage}</Text>
               ) : null}
             </View>
             <View style={styles.outcomeActions}>

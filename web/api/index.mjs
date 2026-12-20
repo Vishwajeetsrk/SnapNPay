@@ -1390,7 +1390,22 @@ var AppsScriptBridgeRepository = class extends MemoryRepository {
     return mapped;
   }
   async createRecord(record) {
-    const raw = await this.callBridge("createRecord", { record }, record.email);
+    let raw = null;
+    let lastError = null;
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      try {
+        raw = await this.callBridge("createRecord", { record }, record.email, 75e3);
+        if (raw) break;
+      } catch (err) {
+        lastError = err instanceof Error ? err : new Error(String(err));
+        if (attempt < 2) {
+          await new Promise((r) => setTimeout(r, 800));
+        }
+      }
+    }
+    if (!raw) {
+      throw lastError || new BridgeError(504, "SNP-BRIDGE-TIMEOUT", "Google Workspace sync took longer than expected. Please retry safely.");
+    }
     this.invalidateRecordCaches();
     const mapped = this.mapBridgeRecord({ ...record, ...raw });
     if (typeof raw.duplicate === "boolean") {
