@@ -25,10 +25,10 @@ import { DEFAULT_MOBILE_THEME as T } from '../../constants/theme';
 import { sqliteGetCache, sqliteSetCache } from '../../db/sqlite';
 import type { EmployeeTabParamList, MainStackParamList } from '../../navigation/types';
 import {
-  captureOrPickReceiptImage,
+  captureOrPickReceiptImages,
   editReceiptImageCropRotate,
   MAX_BILL_FILES,
-  pickReceiptDocumentFile,
+  pickReceiptDocumentFiles,
   type AttachmentKind,
   type SelectedReceiptFile,
   type UploadStage,
@@ -647,27 +647,28 @@ export function NewExpenseScreen() {
   }
 
   async function addAttachment(mode: 'camera' | 'gallery' | 'doc', target: AttachmentKind) {
-    if (target === 'BILL' && billFiles.length >= maxBills) {
+    const remaining = target === 'BILL' ? Math.max(0, maxBills - billFiles.length) : 1;
+    if (target === 'BILL' && remaining <= 0) {
       Alert.alert('Limit Reached', `Maximum ${maxBills} receipt files per submission.`);
       return;
     }
     try {
-      const picked =
+      const pickedList =
         mode === 'doc'
-          ? await pickReceiptDocumentFile(target, maxFileMb)
-          : await captureOrPickReceiptImage(mode, target);
-      if (!picked) return;
+          ? await pickReceiptDocumentFiles(target, maxFileMb, remaining)
+          : await captureOrPickReceiptImages(mode, target, remaining);
+      if (!pickedList.length) return;
 
-      const readyPicked: SelectedReceiptFile = {
+      const readyList: SelectedReceiptFile[] = pickedList.map((picked) => ({
         ...picked,
         stage: 'PREPARING',
         progress: 100,
         errorMessage: 'Ready to upload on Submit.',
-      };
+      }));
 
-      if (target === 'GPAY') setGpayFile(readyPicked);
-      else if (target === 'COMMENT') setCommentFile(readyPicked);
-      else setBillFiles((prev) => [...prev, readyPicked]);
+      if (target === 'GPAY') setGpayFile(readyList[0]);
+      else if (target === 'COMMENT') setCommentFile(readyList[0]);
+      else setBillFiles((prev) => [...prev, ...readyList].slice(0, maxBills));
     } catch (err) {
       Alert.alert('Attachment Error', err instanceof Error ? err.message : String(err));
     }

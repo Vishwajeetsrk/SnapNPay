@@ -50,46 +50,79 @@ function mapCropResult(
 }
 
 /**
- * Launches native camera or gallery with built-in crop, rotate, preview, and JPEG compression.
+ * Launches native camera or gallery; supports multi-select from gallery (up to maxSelect)
+ * and single-shot crop/rotate for camera or single attachments.
  */
-export async function captureOrPickReceiptImage(
+export async function captureOrPickReceiptImages(
   source: 'camera' | 'gallery',
-  kind: AttachmentKind
-): Promise<SelectedReceiptFile | null> {
-  const options = {
+  kind: AttachmentKind,
+  maxSelect = 1
+): Promise<SelectedReceiptFile[]> {
+  const prefix = kind === 'GPAY' ? 'payment-proof' : kind === 'COMMENT' ? 'comment-photo' : 'receipt';
+  const allowMulti = source === 'gallery' && maxSelect > 1;
+  const baseOptions = {
     mediaType: 'photo' as const,
-    cropping: true,
-    freeStyleCropEnabled: true,
-    showCropGuidelines: true,
-    enableRotationGesture: true,
     includeBase64: true,
     compressImageQuality: 0.72,
     compressImageMaxWidth: 1200,
     compressImageMaxHeight: 1200,
-    cropperStatusBarColor: '#142847',
-    cropperToolbarColor: '#1C3150',
-    cropperToolbarWidgetColor: '#FFFFFF',
-    cropperActiveWidgetColor: '#FDBF08',
-    cropperToolbarTitle: 'Adjust Crop & Rotation',
-    cropperCancelText: 'Cancel',
-    cropperChooseText: 'Done',
-    hideBottomControls: false,
   };
 
   try {
-    const asset = source === 'camera' ? await ImagePicker.openCamera(options) : await ImagePicker.openPicker(options);
-    if (!asset || Array.isArray(asset)) return null;
-    const prefix = kind === 'GPAY' ? 'payment-proof' : kind === 'COMMENT' ? 'comment-photo' : 'receipt';
+    if (allowMulti) {
+      const assets = await ImagePicker.openPicker({
+        ...baseOptions,
+        multiple: true,
+        maxFiles: maxSelect,
+        cropping: false,
+      });
+      const list = Array.isArray(assets) ? assets : assets ? [assets] : [];
+      const mappedList: SelectedReceiptFile[] = [];
+      for (const asset of list.slice(0, maxSelect)) {
+        const mapped = mapCropResult(asset, kind, prefix);
+        if (!mapped.base64Content && mapped.localUri) {
+          mapped.base64Content = await RNFS.readFile(mapped.localUri.replace(/^file:\/\//, ''), 'base64');
+        }
+        mappedList.push(mapped);
+      }
+      return mappedList;
+    }
+
+    const singleOptions = {
+      ...baseOptions,
+      cropping: true,
+      freeStyleCropEnabled: true,
+      showCropGuidelines: true,
+      enableRotationGesture: true,
+      cropperStatusBarColor: '#142847',
+      cropperToolbarColor: '#1C3150',
+      cropperToolbarWidgetColor: '#FFFFFF',
+      cropperActiveWidgetColor: '#FF8A45',
+      cropperToolbarTitle: 'Adjust Crop & Rotation',
+      cropperCancelText: 'Cancel',
+      cropperChooseText: 'Done',
+      hideBottomControls: false,
+    };
+    const asset = source === 'camera' ? await ImagePicker.openCamera(singleOptions) : await ImagePicker.openPicker(singleOptions);
+    if (!asset || Array.isArray(asset)) return [];
     const mapped = mapCropResult(asset, kind, prefix);
     if (!mapped.base64Content && mapped.localUri) {
       mapped.base64Content = await RNFS.readFile(mapped.localUri.replace(/^file:\/\//, ''), 'base64');
     }
-    return mapped;
+    return [mapped];
   } catch (err) {
     const code = (err as { code?: string })?.code;
-    if (code === 'E_PICKER_CANCELLED') return null;
+    if (code === 'E_PICKER_CANCELLED') return [];
     throw err;
   }
+}
+
+export async function captureOrPickReceiptImage(
+  source: 'camera' | 'gallery',
+  kind: AttachmentKind
+): Promise<SelectedReceiptFile | null> {
+  const res = await captureOrPickReceiptImages(source, kind, 1);
+  return res[0] || null;
 }
 
 /**
@@ -126,92 +159,111 @@ export async function editReceiptImageCropRotate(file: SelectedReceiptFile): Pro
 }
 
 /**
- * Opens native Android/iOS document picker (PDF, JPEG, PNG, WebP) and reads base64 for verified upload.
+ * Opens native Android/iOS document picker (PDF, JPEG, PNG, WebP) with multi-select support
+ * and reads base64 for verified upload.
  */
+export async function pickReceiptDocumentFiles(
+  kind: AttachmentKind,
+  maxFileMb = 10,
+  maxSelect = 1
+): Promise<SelectedReceiptFile[]> {
+  try {
+    const results = await pick({
+      type: [docTypes.pdf, docTypes.images],
+      allowMultiSelection: maxSelect > 1,
+    });
+    if (!results || results.length === 0) return [];
+
+    const out: SelectedReceiptFile[] = [];
+    const slice = results.slice(0, Math.max(1, maxSelect));
+
+    for (const picked of slice) {
+      if (!picked) continue;
+      const mimeType = (picked.type || 'application/pdf').toLowerCase();
+      if (!ALLOWED_MIME_SET.has(mimeType)) {
+        throw new Error(`Unsupported file type "${mimeType}". Allowed: JPEG, PNG, WebP, or PDF.`);
+      }
+
+      const sizeBytes = Number(picked.size || 0);
+      const effectiveMaxMb = mimeType === 'application/pdf' ? Math.max(15, maxFileMb) : Math.max(10, maxFileMb);
+      if (sizeBytes > effectiveMaxMb * 1024 * 1024) {
+        throw new Error('File is too large. Maximum allowed size is 10 MB for images and 15 MB for PDFs.');
+      }
+
+      const fallbackName = picked.name || (mimeType === 'application/pdf' ? 'receipt.pdf' : 'receipt.jpg');
+      const [copied] = await keepLocalCopy({
+        files: [{ uri: picked.uri, fileName: fallbackName }],
+        destination: 'cachesDirectory',
+      });
+      const localUri = copied.status === 'success' ? copied.localUri : picked.uri;
+
+      // For single image selection, open the cropper; for multi-select, keep fast direct upload (user can still Crop / Rotate each).
+      if (slice.length === 1 && mimeType.startsWith('image/')) {
+        try {
+          const compressed = await ImagePicker.openCropper({
+            path: localUri,
+            mediaType: 'photo',
+            cropping: true,
+            freeStyleCropEnabled: true,
+            showCropGuidelines: true,
+            enableRotationGesture: true,
+            includeBase64: true,
+            compressImageQuality: 0.72,
+            compressImageMaxWidth: 1200,
+            compressImageMaxHeight: 1200,
+            cropperStatusBarColor: '#142847',
+            cropperToolbarColor: '#1C3150',
+            cropperToolbarWidgetColor: '#FFFFFF',
+            cropperActiveWidgetColor: '#FF8A45',
+            cropperToolbarTitle: 'Adjust Crop & Rotation',
+            cropperCancelText: 'Cancel',
+            cropperChooseText: 'Done',
+            hideBottomControls: false,
+          });
+          if (compressed) {
+            const prefix = kind === 'GPAY' ? 'payment-proof' : kind === 'COMMENT' ? 'comment-photo' : 'receipt';
+            const mapped = mapCropResult(compressed, kind, prefix);
+            if (!mapped.base64Content && mapped.localUri) {
+              mapped.base64Content = await RNFS.readFile(mapped.localUri.replace(/^file:\/\//, ''), 'base64');
+            }
+            out.push(mapped);
+            continue;
+          }
+        } catch (cropErr) {
+          const code = (cropErr as { code?: string })?.code;
+          if (code === 'E_PICKER_CANCELLED') continue;
+        }
+      }
+
+      const cleanPath = localUri.replace(/^file:\/\//, '');
+      const base64Content = await RNFS.readFile(cleanPath, 'base64');
+      out.push({
+        id: makeFileId(),
+        kind,
+        filename: fallbackName,
+        mimeType: mimeType === 'image/jpg' ? 'image/jpeg' : mimeType,
+        fileSize: sizeBytes || Math.round((base64Content.length * 3) / 4),
+        localUri,
+        base64Content,
+        stage: 'PREPARING',
+        progress: 0,
+      });
+    }
+    return out;
+  } catch (err) {
+    if (isErrorWithCode(err) && err.code === errorCodes.OPERATION_CANCELED) {
+      return [];
+    }
+    throw err;
+  }
+}
+
 export async function pickReceiptDocumentFile(
   kind: AttachmentKind,
   maxFileMb = 10
 ): Promise<SelectedReceiptFile | null> {
-  try {
-    const results = await pick({
-      type: [docTypes.pdf, docTypes.images],
-      allowMultiSelection: false,
-    });
-    const picked = results[0];
-    if (!picked) return null;
-
-    const mimeType = (picked.type || 'application/pdf').toLowerCase();
-    if (!ALLOWED_MIME_SET.has(mimeType)) {
-      throw new Error(`Unsupported file type "${mimeType}". Allowed: JPEG, PNG, WebP, or PDF.`);
-    }
-
-    const sizeBytes = Number(picked.size || 0);
-    const effectiveMaxMb = mimeType === 'application/pdf' ? Math.max(15, maxFileMb) : Math.max(10, maxFileMb);
-    if (sizeBytes > effectiveMaxMb * 1024 * 1024) {
-      throw new Error('File is too large. Maximum allowed size is 10 MB for images and 15 MB for PDFs.');
-    }
-
-    const fallbackName = picked.name || (mimeType === 'application/pdf' ? 'receipt.pdf' : 'receipt.jpg');
-    const [copied] = await keepLocalCopy({
-      files: [{ uri: picked.uri, fileName: fallbackName }],
-      destination: 'cachesDirectory',
-    });
-    const localUri = copied.status === 'success' ? copied.localUri : picked.uri;
-
-    if (mimeType.startsWith('image/')) {
-      try {
-        const compressed = await ImagePicker.openCropper({
-          path: localUri,
-          mediaType: 'photo',
-          cropping: true,
-          freeStyleCropEnabled: true,
-          showCropGuidelines: true,
-          enableRotationGesture: true,
-          includeBase64: true,
-          compressImageQuality: 0.72,
-          compressImageMaxWidth: 1200,
-          compressImageMaxHeight: 1200,
-          cropperStatusBarColor: '#142847',
-          cropperToolbarColor: '#1C3150',
-          cropperToolbarWidgetColor: '#FFFFFF',
-          cropperActiveWidgetColor: '#FDBF08',
-          cropperToolbarTitle: 'Adjust Crop & Rotation',
-          cropperCancelText: 'Cancel',
-          cropperChooseText: 'Done',
-          hideBottomControls: false,
-        });
-        if (compressed) {
-          const prefix = kind === 'GPAY' ? 'payment-proof' : kind === 'COMMENT' ? 'comment-photo' : 'receipt';
-          const mapped = mapCropResult(compressed, kind, prefix);
-          if (!mapped.base64Content && mapped.localUri) {
-            mapped.base64Content = await RNFS.readFile(mapped.localUri.replace(/^file:\/\//, ''), 'base64');
-          }
-          return mapped;
-        }
-      } catch (cropErr) {
-        const code = (cropErr as { code?: string })?.code;
-        if (code === 'E_PICKER_CANCELLED') return null;
-      }
-    }
-
-    const cleanPath = localUri.replace(/^file:\/\//, '');
-    const base64Content = await RNFS.readFile(cleanPath, 'base64');
-
-    return {
-      id: makeFileId(),
-      kind,
-      filename: fallbackName,
-      mimeType: mimeType === 'image/jpg' ? 'image/jpeg' : mimeType,
-      fileSize: sizeBytes || Math.floor((base64Content.length * 3) / 4),
-      localUri,
-      base64Content,
-      stage: 'PREPARING',
-      progress: 0,
-    };
-  } catch (err) {
-    if (isErrorWithCode(err) && err.code === errorCodes.OPERATION_CANCELED) return null;
-    throw err;
-  }
+  const res = await pickReceiptDocumentFiles(kind, maxFileMb, 1);
+  return res[0] || null;
 }
 
 export async function readLocalFileAsBase64(localUri: string): Promise<string> {

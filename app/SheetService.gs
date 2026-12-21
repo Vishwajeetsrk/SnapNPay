@@ -308,12 +308,38 @@ function extractRichTextLinkUrls_(cell) {
   return urls;
 }
 
+function isSheetRowBlank_(sheet, rowNum, colCount) {
+  if (!sheet || rowNum < 1) return false;
+  const cols = Math.max(1, colCount || 15);
+  const rng = sheet.getRange(rowNum, 1, 1, cols);
+  const vals = rng.getValues()[0] || [];
+  const fmls = typeof rng.getFormulas === 'function' ? (rng.getFormulas()[0] || []) : [];
+  const notes = typeof rng.getNotes === 'function' ? (rng.getNotes()[0] || []) : [];
+  for (let i = 0; i < cols; i++) {
+    const v = vals[i];
+    const f = fmls[i];
+    const n = notes[i];
+    if (f && String(f).trim() !== '') return false;
+    if (n && String(n).trim() !== '') return false;
+    if (v !== '' && v !== null && v !== undefined && String(v).trim() !== '') return false;
+  }
+  return true;
+}
+
 function findWritableTransactionRow_SAFE_(sheet, primaryEnd, minDataRow, rt, occupiedMap) {
   const plan = findWritableTransactionRow(sheet, primaryEnd, minDataRow, rt);
   if (!plan.ok || plan.mode === 'BLOCKED') return plan;
-  if ((plan.mode === 'USE_BLANK' || plan.mode === 'APPEND') && occupiedMap && occupiedMap[plan.row]) {
-    let candidate = plan.row + 1;
-    while (occupiedMap[candidate] && candidate < plan.row + 500) candidate++;
+  if (plan.mode === 'USE_BLANK' || plan.mode === 'APPEND') {
+    const checkCols = Math.max(primaryEnd || 15, typeof sheet.getLastColumn === 'function' ? sheet.getLastColumn() : 15);
+    let candidate = plan.row;
+    let guard = 0;
+    while (guard < 500) {
+      const regOccupied = Boolean(occupiedMap && occupiedMap[candidate]);
+      const rowFilled = !isSheetRowBlank_(sheet, candidate, checkCols);
+      if (!regOccupied && !rowFilled) break;
+      candidate++;
+      guard++;
+    }
     if (plan.summaryRow && candidate >= plan.summaryRow) {
       return Object.assign({}, plan, {
         mode: 'INSERT_BEFORE',
