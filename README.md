@@ -33,6 +33,15 @@
 
 ---
 
+## Recent Highlights (v3.4.1)
+
+- **Minimal Branded Loading Experience (Web, Android, iOS):** Warm `#FFFCF8` cream viewport with the official `GuardiansUmbrellaSvg` mark, subtle entrance/float motion, `#F9B602` stage-driven progress bar (`1%–100%`), slow-backend guidance, and `Try Again` / `Sign Out` error recovery.
+- **Admin AI Operations Upgrade:** `PromptTray` composer with multi-provider model switcher (`Gemini`, `Claude`, `OpenAI`, `OpenRouter`), `RunCard` live background step progress & Stop control, and Claude-style copyable response cards.
+- **Animated Success Popup & Full Expense Controls:** Animated green checkmark toast on saves, uploads, approvals, edits, and deletions; full 9-field **Edit & Resubmit**; **Approve Pending OCR** batch & individual controls; and **Delete (Sheet & Drive)** for Admin/Finance.
+- **Green Status Badges & Sheet-First User Sync:** Green `#DCFCE7` / `#166534` status badges (`SYNCED`, `CONNECTED`, `ACTIVE`, `PASS`, `Live Sync`), automatic `SnapNPay_Users` lookup by Email or pre-mapped `User Name` / `Sheet Tab Name` before creating rows, clickable `Sheet Tab` / `Bills Folder` / `Notes Folder` links, and automatic Admin email alerts for all submitted expenses and errors.
+
+---
+
 ## Architecture
 
 SnapNPay separates presentation, API security, offline persistence, and Google Workspace writes into independent layers with zero runtime dependency on Expo or Metro in release binaries:

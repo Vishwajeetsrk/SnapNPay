@@ -13,6 +13,7 @@ import { LoadingScreen } from './components/LoadingScreen';
 import { STAGE_PROGRESS_MAP, type LoadingStage } from './utils/loadingProgress';
 import { CorbelNavShell, type NavTabId } from './components/CorbelNavShell';
 import { LoginView } from './components/LoginView';
+import { SuccessPopupHost } from './components/ui/SuccessPopup';
 import {
   EmployeeDashboard,
   NewExpenseView,
@@ -196,7 +197,9 @@ function sanitizeBrandColor(color?: string, fallback = '#142847'): string {
   const isPrivileged = user.role === 'ADMIN' || user.role === 'FINANCE' || user.role === 'MANAGER';
 
   return (
-    <CorbelNavShell
+    <>
+      <SuccessPopupHost />
+      <CorbelNavShell
       user={user}
       branding={branding}
       tab={tab}
@@ -215,7 +218,7 @@ function sanitizeBrandColor(color?: string, fallback = '#142847'): string {
           onSubmitted={() => setTab('SUBMISSIONS')}
         />
       ) : null}
-      {tab === 'SUBMISSIONS' ? <SubmissionsView user={user} /> : null}
+      {tab === 'SUBMISSIONS' ? <SubmissionsView user={user} lists={lists} /> : null}
       {tab === 'NOTIFICATIONS' ? <NotificationsView /> : null}
       {tab === 'PROFILE' ? (
         <ProfileView
@@ -236,6 +239,7 @@ function sanitizeBrandColor(color?: string, fallback = '#142847'): string {
           <AdminConsole branding={branding} userRole={user.role} onConfigMutated={() => void loadBootstrap()} />
         </Suspense>
       ) : null}
-    </CorbelNavShell>
+      </CorbelNavShell>
+    </>
   );
 }

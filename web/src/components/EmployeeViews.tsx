@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { showSuccessPopup } from './ui/SuccessPopup';
 import {
   AlertCircle,
   Bell,
@@ -1214,6 +1215,12 @@ export function NewExpenseView({
 
       resetWebForm(true);
       setSubmitPhase('READY');
+      showSuccessPopup({
+        title: 'Expense Submitted & Synced',
+        message: `${res.record.reimbursementId} recorded in ${user.sheetName || user.name}${res.record.targetRow ? ` (Row ${res.record.targetRow})` : ''}.`,
+        linkUrl: res.record.sheetUrl || undefined,
+        linkLabel: 'Open Sheet Row',
+      });
       setOutcome({
         kind: 'ONLINE_SUCCESS',
         reimbursementId: res.record.reimbursementId,
@@ -1851,7 +1858,7 @@ export function NewExpenseView({
   );
 }
 
-export function SubmissionsView({ user }: { user?: WebUserFull } = {}) {
+export function SubmissionsView({ user, lists = [] }: { user?: WebUserFull; lists?: WebDropdownOption[] } = {}) {
   const cached = readWebCache<WebExpenseRecordFull[]>('my_submissions');
   const [query, setQuery] = useState('');
   const [status, setStatus] = useState('');
@@ -1866,6 +1873,12 @@ export function SubmissionsView({ user }: { user?: WebUserFull } = {}) {
   const [retryingId, setRetryingId] = useState<string | null>(null);
   const [justifyingId, setJustifyingId] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [editDate, setEditDate] = useState('');
+  const [editType, setEditType] = useState('');
+  const [editLocation, setEditLocation] = useState('');
+  const [editCci, setEditCci] = useState('');
+  const [editTransport, setEditTransport] = useState('');
+  const [editProject, setEditProject] = useState('');
   const [editAmount, setEditAmount] = useState('');
   const [editDetails, setEditDetails] = useState('');
   const [editComments, setEditComments] = useState('');
@@ -1880,6 +1893,22 @@ export function SubmissionsView({ user }: { user?: WebUserFull } = {}) {
   const roleUpper = String(user?.role || '').toUpperCase();
   const canAdminReview = roleUpper === 'ADMIN' || roleUpper === 'FINANCE' || roleUpper === 'MANAGER';
   const canAdminDelete = roleUpper === 'ADMIN' || roleUpper === 'FINANCE';
+  const editLists = useMemo(() => {
+    const map: Record<string, WebDropdownOption[]> = {};
+    (lists || [])
+      .filter((x) => x.active)
+      .forEach((o) => {
+        if (!map[o.field]) map[o.field] = [];
+        map[o.field].push(o);
+      });
+    return {
+      expenseTypes: getOptionsForFieldWeb(map, 'Type of expense').map((o) => o.value),
+      locations: getOptionsForFieldWeb(map, 'Location').map((o) => o.value),
+      cciNames: getOptionsForFieldWeb(map, 'CCI Name').map((o) => o.value),
+      transportModes: getOptionsForFieldWeb(map, 'Mode of transport').map((o) => o.value),
+      projects: getOptionsForFieldWeb(map, 'Project/Admin').map((o) => o.value),
+    };
+  }, [lists]);
 
   function reloadLocalQueue() {
     try {
@@ -2169,7 +2198,7 @@ export function SubmissionsView({ user }: { user?: WebUserFull } = {}) {
                   Explain Amount Difference
                 </button>
               ) : null}
-              {r.status === 'NEEDS_JUSTIFICATION' || r.amountCheck === 'MISMATCH' || r.amountCheck === 'PENDING' ? (
+              {canAdminReview || r.status === 'NEEDS_JUSTIFICATION' || r.amountCheck === 'MISMATCH' || r.amountCheck === 'PENDING' || r.status === 'FAILED_RETRYABLE' ? (
                 <button
                   type="button"
                   className="btn btn-secondary"
@@ -2178,6 +2207,12 @@ export function SubmissionsView({ user }: { user?: WebUserFull } = {}) {
                       setEditingId(null);
                     } else {
                       setEditingId(r.reimbursementId);
+                      setEditDate((r.expenseDate || '').slice(0, 10));
+                      setEditType(r.expenseType || '');
+                      setEditLocation(r.location || '');
+                      setEditCci(r.cciName || '');
+                      setEditTransport(r.modeOfTransport || '');
+                      setEditProject(r.projectAdmin || '');
                       setEditAmount(String(r.enteredAmount ?? ''));
                       setEditDetails(r.expenseDetails || '');
                       setEditComments(stripCommentPhotoTag(r.comments));
@@ -2211,6 +2246,12 @@ export function SubmissionsView({ user }: { user?: WebUserFull } = {}) {
                     try {
                       await webApi.adminReviewRecord(r.reimbursementId, { decision: 'APPROVE' });
                       setActionMsg(`Approved ${r.reimbursementId} as Matched.`);
+                      showSuccessPopup({
+                        title: 'Expense Approved (Matched)',
+                        message: `${r.reimbursementId} has been marked Matched.`,
+                        linkUrl: r.sheetUrl || undefined,
+                        linkLabel: 'Open Sheet Row',
+                      });
                       await load(true);
                     } catch (e) {
                       setErr(e instanceof Error ? e.message : 'Approve failed.');
@@ -2269,6 +2310,10 @@ export function SubmissionsView({ user }: { user?: WebUserFull } = {}) {
                       const res = await webApi.deleteRecord(r.reimbursementId);
                       if (!res.deleted) throw new Error('The server did not confirm deletion.');
                       setActionMsg(`Deleted ${r.reimbursementId} from Google Sheet and trashed linked Drive files.`);
+                      showSuccessPopup({
+                        title: 'Expense Deleted',
+                        message: `${r.reimbursementId} was removed from Google Sheet and Drive.`,
+                      });
                       await load(true);
                     } catch (e) {
                       setErr(e instanceof Error ? e.message : 'Delete failed.');
@@ -2282,31 +2327,119 @@ export function SubmissionsView({ user }: { user?: WebUserFull } = {}) {
               ) : null}
             </div>
             {editingId === r.reimbursementId ? (
-              <div style={{ marginTop: 12, paddingTop: 12, borderTop: '1px solid var(--border)', display: 'grid', gap: 8 }}>
-                <div style={{ fontWeight: 700, fontSize: 13 }}>Edit &amp; Resubmit Expense</div>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 8 }}>
-                  <input
-                    type="number"
-                    className="input"
-                    placeholder="Amount"
-                    value={editAmount}
-                    onChange={(e) => setEditAmount(e.target.value)}
-                  />
+              <div style={{ marginTop: 12, paddingTop: 12, borderTop: '1px solid var(--border)', display: 'grid', gap: 10 }}>
+                <div style={{ fontWeight: 700, fontSize: 13 }}>Edit &amp; Resubmit Expense (Full Details)</div>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 8 }}>
+                  <label style={{ display: 'grid', gap: 4, fontSize: 11.5, fontWeight: 600 }}>
+                    Date
+                    <input
+                      type="date"
+                      className="input"
+                      value={editDate}
+                      onChange={(e) => setEditDate(e.target.value)}
+                    />
+                  </label>
+                  <label style={{ display: 'grid', gap: 4, fontSize: 11.5, fontWeight: 600 }}>
+                    Type of Expense
+                    {editLists.expenseTypes.length ? (
+                      <select className="select" value={editType} onChange={(e) => setEditType(e.target.value)}>
+                        <option value="">Select type…</option>
+                        {editLists.expenseTypes.map((opt) => (
+                          <option key={opt} value={opt}>{opt}</option>
+                        ))}
+                        {editType && !editLists.expenseTypes.includes(editType) ? <option value={editType}>{editType}</option> : null}
+                      </select>
+                    ) : (
+                      <input type="text" className="input" value={editType} onChange={(e) => setEditType(e.target.value)} />
+                    )}
+                  </label>
+                  <label style={{ display: 'grid', gap: 4, fontSize: 11.5, fontWeight: 600 }}>
+                    Location
+                    {editLists.locations.length ? (
+                      <select className="select" value={editLocation} onChange={(e) => setEditLocation(e.target.value)}>
+                        <option value="">Select location…</option>
+                        {editLists.locations.map((opt) => (
+                          <option key={opt} value={opt}>{opt}</option>
+                        ))}
+                        {editLocation && !editLists.locations.includes(editLocation) ? <option value={editLocation}>{editLocation}</option> : null}
+                      </select>
+                    ) : (
+                      <input type="text" className="input" value={editLocation} onChange={(e) => setEditLocation(e.target.value)} />
+                    )}
+                  </label>
+                  <label style={{ display: 'grid', gap: 4, fontSize: 11.5, fontWeight: 600 }}>
+                    CCI Name
+                    {editLists.cciNames.length ? (
+                      <select className="select" value={editCci} onChange={(e) => setEditCci(e.target.value)}>
+                        <option value="">Select CCI…</option>
+                        {editLists.cciNames.map((opt) => (
+                          <option key={opt} value={opt}>{opt}</option>
+                        ))}
+                        {editCci && !editLists.cciNames.includes(editCci) ? <option value={editCci}>{editCci}</option> : null}
+                      </select>
+                    ) : (
+                      <input type="text" className="input" value={editCci} onChange={(e) => setEditCci(e.target.value)} />
+                    )}
+                  </label>
+                  <label style={{ display: 'grid', gap: 4, fontSize: 11.5, fontWeight: 600 }}>
+                    Mode of Transport
+                    {editLists.transportModes.length ? (
+                      <select className="select" value={editTransport} onChange={(e) => setEditTransport(e.target.value)}>
+                        <option value="">Select transport…</option>
+                        {editLists.transportModes.map((opt) => (
+                          <option key={opt} value={opt}>{opt}</option>
+                        ))}
+                        {editTransport && !editLists.transportModes.includes(editTransport) ? <option value={editTransport}>{editTransport}</option> : null}
+                      </select>
+                    ) : (
+                      <input type="text" className="input" value={editTransport} onChange={(e) => setEditTransport(e.target.value)} />
+                    )}
+                  </label>
+                  <label style={{ display: 'grid', gap: 4, fontSize: 11.5, fontWeight: 600 }}>
+                    Project / Admin
+                    {editLists.projects.length ? (
+                      <select className="select" value={editProject} onChange={(e) => setEditProject(e.target.value)}>
+                        <option value="">Select project…</option>
+                        {editLists.projects.map((opt) => (
+                          <option key={opt} value={opt}>{opt}</option>
+                        ))}
+                        {editProject && !editLists.projects.includes(editProject) ? <option value={editProject}>{editProject}</option> : null}
+                      </select>
+                    ) : (
+                      <input type="text" className="input" value={editProject} onChange={(e) => setEditProject(e.target.value)} />
+                    )}
+                  </label>
+                  <label style={{ display: 'grid', gap: 4, fontSize: 11.5, fontWeight: 600 }}>
+                    Amount (₹)
+                    <input
+                      type="number"
+                      className="input"
+                      placeholder="Amount"
+                      value={editAmount}
+                      onChange={(e) => setEditAmount(e.target.value)}
+                    />
+                  </label>
+                  <label style={{ display: 'grid', gap: 4, fontSize: 11.5, fontWeight: 600 }}>
+                    Expense Details
+                    <input
+                      type="text"
+                      className="input"
+                      placeholder="Expense details"
+                      value={editDetails}
+                      onChange={(e) => setEditDetails(e.target.value)}
+                    />
+                  </label>
+                </div>
+                <label style={{ display: 'grid', gap: 4, fontSize: 11.5, fontWeight: 600 }}>
+                  Comments / Note for Finance
                   <input
                     type="text"
                     className="input"
-                    placeholder="Expense details"
-                    value={editDetails}
-                    onChange={(e) => setEditDetails(e.target.value)}
+                    placeholder="Comments / note for Finance"
+                    value={editComments}
+                    onChange={(e) => setEditComments(e.target.value)}
                   />
-                </div>
-                <input
-                  type="text"
-                  className="input"
-                  placeholder="Comments / note for Finance"
-                  value={editComments}
-                  onChange={(e) => setEditComments(e.target.value)}
-                />
+                </label>
                 <div style={{ display: 'flex', gap: 8 }}>
                   <button
                     type="button"
@@ -2317,11 +2450,24 @@ export function SubmissionsView({ user }: { user?: WebUserFull } = {}) {
                       setErr('');
                       try {
                         await webApi.updateRecord(r.reimbursementId, {
+                          expenseDate: editDate || undefined,
+                          expenseType: editType || undefined,
+                          location: editLocation || undefined,
+                          cciName: editCci,
+                          modeOfTransport: editTransport,
+                          projectAdmin: editProject,
                           enteredAmount: Number(editAmount),
                           expenseDetails: editDetails,
                           comments: editComments,
                         });
                         setEditingId(null);
+                        setActionMsg(`Updated ${r.reimbursementId} and synced to Google Sheet.`);
+                        showSuccessPopup({
+                          title: 'Expense Updated & Synced',
+                          message: `${r.reimbursementId} changes were saved to Google Sheet.`,
+                          linkUrl: r.sheetUrl || undefined,
+                          linkLabel: 'Open Sheet Row',
+                        });
                         await load(true);
                       } catch (e) {
                         setErr(e instanceof Error ? e.message : 'Unable to save edits.');

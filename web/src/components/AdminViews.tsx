@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { showSuccessPopup } from './ui/SuccessPopup';
 import {
   Activity,
   AlertTriangle,
@@ -369,6 +370,11 @@ export function AdminConsole({
   useEffect(() => {
     void refreshTab(subTab);
   }, [subTab, auditQuery, entrySearch, entryStatus]);
+
+  useEffect(() => {
+    if (!msg) return;
+    showSuccessPopup({ title: 'Saved & Synced', message: msg });
+  }, [msg]);
 
   const liveEmailHtml = useMemo(() => {
     const safeOrg = escapeHtml(orgName || 'Guardians of Dreams');

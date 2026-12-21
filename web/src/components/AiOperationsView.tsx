@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { showSuccessPopup } from "./ui/SuccessPopup";
 import {
   AssistantRuntimeProvider,
   MessagePrimitive,
@@ -572,6 +573,11 @@ export function AiOperationsView() {
   useEffect(() => {
     void reloadOverview();
   }, []);
+
+  useEffect(() => {
+    if (!notice) return;
+    showSuccessPopup({ title: "Done", message: notice });
+  }, [notice]);
 
   async function handleRunQuery(
     customPrompt: string,
