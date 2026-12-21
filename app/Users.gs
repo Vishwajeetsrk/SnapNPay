@@ -22,28 +22,63 @@ function getUsersSheet_(ss) {
   return spreadsheet.getSheetByName(SHEETS.USERS);
 }
 
+function pickValidDriveIdFromCols_(row, hMap, names, fallbackIdx) {
+  const list = Array.isArray(names) ? names : [names];
+  for (let i = 0; i < list.length; i++) {
+    const idx = hMap[normalizeHeader_(list[i])];
+    if (idx !== undefined) {
+      const candidate = extractDriveId_(row[idx] || '', false);
+      if (candidate && /^[a-zA-Z0-9_-]{12,}$/.test(candidate)) {
+        return candidate;
+      }
+    }
+  }
+  if (fallbackIdx !== undefined && row[fallbackIdx] !== undefined) {
+    const fb = extractDriveId_(row[fallbackIdx] || '', false);
+    if (fb && /^[a-zA-Z0-9_-]{12,}$/.test(fb)) return fb;
+  }
+  return '';
+}
+
 function mapUserRow_(row, hMap) {
   const col = function(names, fallbackIdx) {
     const list = Array.isArray(names) ? names : [names];
     for (let i = 0; i < list.length; i++) {
       const idx = hMap[normalizeHeader_(list[i])];
-      if (idx !== undefined) return row[idx];
+      if (idx !== undefined) {
+        const v = row[idx];
+        if (v !== '' && v !== null && v !== undefined) return v;
+      }
     }
     return row[fallbackIdx];
   };
   const email = normalizeEmail_(col(['Email', 'Work Email'], 0));
   if (!email) return null;
 
+  const name = String(col(['Name', 'User Name', 'Full Name'], 1) || '').trim();
+  const userKey = name.toLowerCase();
+  const sheetName = String(col(['SheetName', 'Sheet Tab Name'], 2) || '').trim();
+  let driveFolderId = pickValidDriveIdFromCols_(row, hMap, ['DriveFolderId', 'Bills Folder URL', 'User Drive Folder URL'], 3);
+  if (!driveFolderId && typeof CANONICAL_BILLS_FOLDERS_ !== 'undefined' && CANONICAL_BILLS_FOLDERS_[userKey]) {
+    driveFolderId = CANONICAL_BILLS_FOLDERS_[userKey];
+  }
+  let notesFolderId = pickValidDriveIdFromCols_(row, hMap, ['NotesFolderId', 'Notes Folder URL'], 8);
+  if (!notesFolderId && typeof CANONICAL_NOTES_FOLDERS_ !== 'undefined' && CANONICAL_NOTES_FOLDERS_[userKey]) {
+    notesFolderId = CANONICAL_NOTES_FOLDERS_[userKey];
+  }
+
   return {
     email: email,
-    name: String(col(['Name', 'User Name', 'Full Name'], 1) || '').trim(),
-    sheetName: String(col(['SheetName', 'Sheet Tab Name'], 2) || '').trim(),
-    driveFolderId: extractDriveId_(col(['DriveFolderId', 'Bills Folder URL', 'User Drive Folder URL'], 3) || ''),
+    name: name,
+    sheetName: sheetName,
+    driveFolderId: driveFolderId,
+    driveFolderUrl: driveFolderId ? ('https://drive.google.com/drive/folders/' + encodeURIComponent(driveFolderId)) : '',
     role: String(col(['Role'], 4) || 'EMPLOYEE').trim().toUpperCase(),
     active: toBool_(col(['Active'], 5)),
     defaultProject: String(col(['DefaultProject', 'Default Project'], 6) || '').trim(),
     avatarUrl: String(col(['AvatarUrl', 'Avatar URL'], 7) || '').trim(),
-    notesFolderId: extractDriveId_(col(['NotesFolderId', 'Notes Folder URL'], 8) || '')
+    notesFolderId: notesFolderId,
+    notesFolderUrl: notesFolderId ? ('https://drive.google.com/drive/folders/' + encodeURIComponent(notesFolderId)) : ''
   };
 }
 
@@ -54,19 +89,26 @@ function getAllUsers_(ss, forceRefresh) {
     if (Array.isArray(cached)) return cached;
   }
 
-  const sh = getUsersSheet_(ss);
+  const spreadsheet = ss || getMainSpreadsheet_();
+  const sh = getUsersSheet_(spreadsheet);
   if (!sh || sh.getLastRow() < 2) return [];
 
   const lastCol = Math.max(USER_HEADERS.length, sh.getLastColumn());
   const headers = sh.getRange(1, 1, 1, lastCol).getValues()[0];
   const hMap = buildHeaderIndexMap_(headers);
   const rows = sh.getRange(2, 1, sh.getLastRow() - 1, lastCol).getValues();
+  const sheetIdMap = typeof buildSheetTabIdMap_ === 'function' ? buildSheetTabIdMap_(spreadsheet) : {};
 
   const users = [];
   rows.forEach(function(row, idx) {
     const mapped = mapUserRow_(row, hMap);
     if (mapped) {
       mapped.rowNumber = idx + 2;
+      if (mapped.sheetName && typeof buildEmployeeSheetRowUrl_ === 'function') {
+        mapped.sheetUrl = buildEmployeeSheetRowUrl_(spreadsheet, mapped.sheetName, 0, sheetIdMap);
+      } else {
+        mapped.sheetUrl = '';
+      }
       users.push(mapped);
     }
   });
@@ -151,7 +193,40 @@ function upsertUserRecord_(actorEmail, input, ss) {
     const headers = sh.getRange(1, 1, 1, lastCol).getValues()[0];
     const hMap = buildHeaderIndexMap_(headers);
     const targetLookupEmail = normalizeEmail_(input && input.oldEmail) || email;
-    const existing = getUserRecordByEmail_(targetLookupEmail, spreadsheet) || getUserRecordByEmail_(email, spreadsheet);
+    let existing = getUserRecordByEmail_(targetLookupEmail, spreadsheet) || getUserRecordByEmail_(email, spreadsheet);
+
+    // Check first in SnapNPay_Users if a pre-mapped row with empty Email already exists for this User Name / Sheet Tab Name
+    if (!existing && sh.getLastRow() >= 2) {
+      const allRows = sh.getRange(2, 1, sh.getLastRow() - 1, lastCol).getValues();
+      const targetNameKey = name.toLowerCase();
+      const targetSheetKey = sheetName.toLowerCase();
+      const readColVal = function(row, names, fallbackIdx) {
+        for (let i = 0; i < names.length; i++) {
+          const idx = hMap[normalizeHeader_(names[i])];
+          if (idx !== undefined && row[idx] !== '' && row[idx] !== null && row[idx] !== undefined) {
+            return String(row[idx]).trim();
+          }
+        }
+        return fallbackIdx !== undefined && row[fallbackIdx] !== undefined ? String(row[fallbackIdx]).trim() : '';
+      };
+      for (let rIdx = 0; rIdx < allRows.length; rIdx++) {
+        const r = allRows[rIdx];
+        const rowEmail = normalizeEmail_(readColVal(r, ['Email', 'Work Email'], 0));
+        if (rowEmail) continue;
+        const rowName = readColVal(r, ['User Name', 'Name', 'Full Name'], 1).toLowerCase();
+        const rowSheet = readColVal(r, ['Sheet Tab Name', 'SheetName'], 2).toLowerCase();
+        if ((rowName && rowName === targetNameKey) || (rowSheet && rowSheet === targetSheetKey)) {
+          existing = {
+            rowNumber: rIdx + 2,
+            email: '',
+            name: rowName || name,
+            sheetName: rowSheet || sheetName,
+            active: toBool_(readColVal(r, ['Active'], 5))
+          };
+          break;
+        }
+      }
+    }
 
     const nowIso = new Date().toISOString();
     const driveFolderUrl = driveFolderId ? 'https://drive.google.com/drive/folders/' + driveFolderId : '';

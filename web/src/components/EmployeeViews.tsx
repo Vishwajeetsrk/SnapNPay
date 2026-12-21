@@ -1851,7 +1851,7 @@ export function NewExpenseView({
   );
 }
 
-export function SubmissionsView() {
+export function SubmissionsView({ user }: { user?: WebUserFull } = {}) {
   const cached = readWebCache<WebExpenseRecordFull[]>('my_submissions');
   const [query, setQuery] = useState('');
   const [status, setStatus] = useState('');
@@ -1870,11 +1870,16 @@ export function SubmissionsView() {
   const [editDetails, setEditDetails] = useState('');
   const [editComments, setEditComments] = useState('');
   const [editSaving, setEditSaving] = useState(false);
+  const [busyAdminId, setBusyAdminId] = useState<string | null>(null);
+  const [actionMsg, setActionMsg] = useState('');
   const [note, setNote] = useState('');
   const [loading, setLoading] = useState(!cached);
   const [refreshing, setRefreshing] = useState(false);
   const [lastSyncedLabel, setLastSyncedLabel] = useState<string>('');
   const [err, setErr] = useState('');
+  const roleUpper = String(user?.role || '').toUpperCase();
+  const canAdminReview = roleUpper === 'ADMIN' || roleUpper === 'FINANCE' || roleUpper === 'MANAGER';
+  const canAdminDelete = roleUpper === 'ADMIN' || roleUpper === 'FINANCE';
 
   function reloadLocalQueue() {
     try {
@@ -2044,6 +2049,7 @@ export function SubmissionsView() {
             <RefreshCw size={15} className={refreshing ? 'snp-spin' : ''} /> {refreshing ? 'Refreshing…' : 'Refresh'}
           </button>
         </div>
+        {actionMsg ? <div className="badge badge-ok" style={{ marginTop: 10 }}>{actionMsg}</div> : null}
         {err ? <div className="badge badge-err" style={{ marginTop: 10 }}>{err}</div> : null}
       </div>
 
@@ -2190,6 +2196,88 @@ export function SubmissionsView() {
                   }}
                 >
                   Retry Sync
+                </button>
+              ) : null}
+              {canAdminReview && r.amountCheck !== 'MATCH' ? (
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  style={{ background: '#16A34A', borderColor: '#16A34A' }}
+                  disabled={busyAdminId === `approve-${r.reimbursementId}`}
+                  onClick={async () => {
+                    setBusyAdminId(`approve-${r.reimbursementId}`);
+                    setErr('');
+                    setActionMsg('');
+                    try {
+                      await webApi.adminReviewRecord(r.reimbursementId, { decision: 'APPROVE' });
+                      setActionMsg(`Approved ${r.reimbursementId} as Matched.`);
+                      await load(true);
+                    } catch (e) {
+                      setErr(e instanceof Error ? e.message : 'Approve failed.');
+                    } finally {
+                      setBusyAdminId(null);
+                    }
+                  }}
+                >
+                  {busyAdminId === `approve-${r.reimbursementId}` ? 'Approving…' : 'Approve (Match)'}
+                </button>
+              ) : null}
+              {canAdminReview ? (
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  style={{ color: '#991B1B', borderColor: '#FECACA' }}
+                  disabled={busyAdminId === `mismatch-${r.reimbursementId}`}
+                  onClick={async () => {
+                    const issue = window.prompt(
+                      `Describe the issue for ${r.reimbursementId} (sent to ${r.email} so they can edit & resubmit):`,
+                      r.errorMessage || 'Receipt amount or bill attachment mismatch'
+                    );
+                    if (!issue || !issue.trim()) return;
+                    setBusyAdminId(`mismatch-${r.reimbursementId}`);
+                    setErr('');
+                    setActionMsg('');
+                    try {
+                      await webApi.adminReviewRecord(r.reimbursementId, { decision: 'MISMATCH', issueNote: issue.trim() });
+                      setActionMsg(`Flagged ${r.reimbursementId} as Mismatch & notified ${r.email}.`);
+                      await load(true);
+                    } catch (e) {
+                      setErr(e instanceof Error ? e.message : 'Mismatch flag failed.');
+                    } finally {
+                      setBusyAdminId(null);
+                    }
+                  }}
+                >
+                  Flag Issue
+                </button>
+              ) : null}
+              {canAdminDelete ? (
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  style={{ color: '#991B1B', borderColor: '#FECACA' }}
+                  disabled={busyAdminId === `delete-${r.reimbursementId}`}
+                  onClick={async () => {
+                    const confirmed = window.confirm(
+                      `Permanently delete ${r.reimbursementId} from ${r.sheetName || 'its Google Sheet'} and trash only its linked bills, payment proof, and comment photo in Google Drive? The audit log is retained.`
+                    );
+                    if (!confirmed) return;
+                    setBusyAdminId(`delete-${r.reimbursementId}`);
+                    setErr('');
+                    setActionMsg('');
+                    try {
+                      const res = await webApi.deleteRecord(r.reimbursementId);
+                      if (!res.deleted) throw new Error('The server did not confirm deletion.');
+                      setActionMsg(`Deleted ${r.reimbursementId} from Google Sheet and trashed linked Drive files.`);
+                      await load(true);
+                    } catch (e) {
+                      setErr(e instanceof Error ? e.message : 'Delete failed.');
+                    } finally {
+                      setBusyAdminId(null);
+                    }
+                  }}
+                >
+                  {busyAdminId === `delete-${r.reimbursementId}` ? 'Deleting…' : 'Delete (Sheet & Drive)'}
                 </button>
               ) : null}
             </div>

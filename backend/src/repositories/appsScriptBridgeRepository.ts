@@ -168,8 +168,16 @@ export class AppsScriptBridgeRepository extends MemoryRepository {
       notesFolderId: String(raw.notesFolderId || '').trim() || undefined,
       defaultProject: String(raw.defaultProject || '').trim(),
       sheetUrl: String(raw.sheetUrl || '').trim() || undefined,
-      driveFolderUrl: String(raw.driveFolderUrl || '').trim() || undefined,
-      notesFolderUrl: String(raw.notesFolderUrl || '').trim() || undefined,
+      driveFolderUrl:
+        String(raw.driveFolderUrl || '').trim() ||
+        (String(raw.driveFolderId || '').trim()
+          ? `https://drive.google.com/drive/folders/${encodeURIComponent(String(raw.driveFolderId || '').trim())}`
+          : undefined),
+      notesFolderUrl:
+        String(raw.notesFolderUrl || '').trim() ||
+        (String(raw.notesFolderId || '').trim()
+          ? `https://drive.google.com/drive/folders/${encodeURIComponent(String(raw.notesFolderId || '').trim())}`
+          : undefined),
       avatarUrl: String(raw.avatarUrl || '').trim() || undefined,
       createdAt: String(raw.createdAt || now),
       updatedAt: String(raw.updatedAt || now),

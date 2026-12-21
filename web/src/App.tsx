@@ -215,7 +215,7 @@ function sanitizeBrandColor(color?: string, fallback = '#142847'): string {
           onSubmitted={() => setTab('SUBMISSIONS')}
         />
       ) : null}
-      {tab === 'SUBMISSIONS' ? <SubmissionsView /> : null}
+      {tab === 'SUBMISSIONS' ? <SubmissionsView user={user} /> : null}
       {tab === 'NOTIFICATIONS' ? <NotificationsView /> : null}
       {tab === 'PROFILE' ? (
         <ProfileView

@@ -1350,6 +1350,42 @@ export function AdminConsole({
               >
                 <Sparkles size={14} /> {aiBatchRunning ? 'Checking Receipts…' : 'AI Check Pending'}
               </button>
+              {entries.some((r) => String(r.amountCheck || '').toUpperCase() === 'PENDING') ? (
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  style={{ background: '#16A34A', borderColor: '#16A34A' }}
+                  disabled={busyAction === 'approve-all-pending' || aiBatchRunning}
+                  onClick={async () => {
+                    const pendingList = entries.filter((r) => String(r.amountCheck || '').toUpperCase() === 'PENDING');
+                    if (!pendingList.length) return;
+                    const confirmed = window.confirm(
+                      `Approve all ${pendingList.length} Pending OCR claim(s) as MATCHED?`
+                    );
+                    if (!confirmed) return;
+                    setBusyAction('approve-all-pending');
+                    setErr('');
+                    setMsg('');
+                    let approved = 0;
+                    let failed = 0;
+                    for (const item of pendingList) {
+                      try {
+                        await webApi.adminReviewRecord(item.reimbursementId, { decision: 'APPROVE' });
+                        approved++;
+                      } catch {
+                        failed++;
+                      }
+                    }
+                    setMsg(`Approved ${approved} Pending OCR claim(s) as MATCHED${failed ? ` (${failed} failed)` : ''}.`);
+                    await refreshTab('ENTRIES');
+                    setBusyAction('');
+                  }}
+                >
+                  {busyAction === 'approve-all-pending'
+                    ? 'Approving Pending…'
+                    : `Approve Pending OCR (${entries.filter((r) => String(r.amountCheck || '').toUpperCase() === 'PENDING').length})`}
+                </button>
+              ) : null}
             </div>
           </div>
 
@@ -1606,6 +1642,54 @@ export function AdminConsole({
                         }}
                       >
                         <Sparkles size={13} /> {aiCheckingId === r.reimbursementId ? 'Checking…' : 'AI Check Receipt'}
+                      </button>
+                      {r.amountCheck !== 'MATCH' ? (
+                        <button
+                          type="button"
+                          className="btn btn-primary min-h-[44px] px-3 text-xs"
+                          style={{ background: '#16A34A', borderColor: '#16A34A' }}
+                          disabled={busyAction === `approve-${r.reimbursementId}`}
+                          onClick={async () => {
+                            setBusyAction(`approve-${r.reimbursementId}`);
+                            setErr('');
+                            try {
+                              await webApi.adminReviewRecord(r.reimbursementId, { decision: 'APPROVE' });
+                              setMsg(`Approved ${r.reimbursementId} as Matched.`);
+                              await refreshTab('ENTRIES');
+                            } catch (e) {
+                              setErr(e instanceof Error ? e.message : 'Approve failed.');
+                            } finally {
+                              setBusyAction('');
+                            }
+                          }}
+                        >
+                          {busyAction === `approve-${r.reimbursementId}` ? 'Approving…' : 'Approve (Match)'}
+                        </button>
+                      ) : null}
+                      <button
+                        type="button"
+                        className="btn btn-secondary min-h-[44px] px-3 text-xs text-rose-800"
+                        disabled={busyAction === `mismatch-${r.reimbursementId}`}
+                        onClick={async () => {
+                          const issue = window.prompt(
+                            `Describe the issue for ${r.reimbursementId} (sent to ${r.email} so they can edit & resubmit):`,
+                            r.errorMessage || 'Receipt amount or bill attachment mismatch'
+                          );
+                          if (!issue || !issue.trim()) return;
+                          setBusyAction(`mismatch-${r.reimbursementId}`);
+                          setErr('');
+                          try {
+                            await webApi.adminReviewRecord(r.reimbursementId, { decision: 'MISMATCH', issueNote: issue.trim() });
+                            setMsg(`Flagged ${r.reimbursementId} as Mismatch & notified ${r.email}.`);
+                            await refreshTab('ENTRIES');
+                          } catch (e) {
+                            setErr(e instanceof Error ? e.message : 'Mismatch flag failed.');
+                          } finally {
+                            setBusyAction('');
+                          }
+                        }}
+                      >
+                        Flag Issue
                       </button>
                       {r.status !== 'SYNCED' ? (
                         <button
