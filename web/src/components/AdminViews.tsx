@@ -1111,10 +1111,10 @@ export function AdminConsole({
                 <input type="checkbox" checked={emailShowQuickLinks} onChange={(e) => setEmailShowQuickLinks(e.target.checked)} />
               </div>
               <div className="grid-2" style={{ gap: 10, marginBottom: 12 }}>
-                <div className="color-row"><input type="color" value={emailHeaderColor} onChange={(e) => setEmailHeaderColor(e.target.value)} /> <span>Header Background</span></div>
-                <div className="color-row"><input type="color" value={emailButtonColor} onChange={(e) => setEmailButtonColor(e.target.value)} /> <span>Primary Button</span></div>
-                <div className="color-row"><input type="color" value={emailAccent} onChange={(e) => setEmailAccent(e.target.value)} /> <span>Error / Accent Stripe</span></div>
-                <div className="color-row"><input type="color" value={emailCanvas} onChange={(e) => setEmailCanvas(e.target.value)} /> <span>Background Canvas</span></div>
+                <div className="color-row"><input type="color" value={emailHeaderColor} onChange={(e) => setEmailHeaderColor(e.target.value)} /> <span>Header Background ({emailHeaderColor})</span></div>
+                <div className="color-row"><input type="color" value={emailButtonColor} onChange={(e) => setEmailButtonColor(e.target.value)} /> <span>Primary Button ({emailButtonColor})</span></div>
+                <div className="color-row"><input type="color" value={emailAccent} onChange={(e) => setEmailAccent(e.target.value)} /> <span>Error / Accent Stripe ({emailAccent})</span></div>
+                <div className="color-row"><input type="color" value={emailCanvas} onChange={(e) => setEmailCanvas(e.target.value)} /> <span>Background Canvas ({emailCanvas})</span></div>
               </div>
               <div className="field">
                 <label>Email Custom Logo URL (Blank inherits Org Logo)</label>

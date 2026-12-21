@@ -44,7 +44,7 @@ export function App() {
 
 function sanitizeBrandColor(color?: string, fallback = '#142847'): string {
   const clean = String(color || '').trim();
-  if (!clean || /^#?(347A3D|245F30|174422|2E7D32|166534|2E6A37|1E4624)/i.test(clean)) {
+  if (!/^#[0-9a-fA-F]{6}$/.test(clean)) {
     return fallback;
   }
   return clean;
