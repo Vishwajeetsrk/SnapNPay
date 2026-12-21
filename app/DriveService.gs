@@ -399,13 +399,22 @@ function uploadSubmissionFile_(user, reimbursementId, fileInput, kind, runtime) 
 
   const created = folder.createFile(blob);
   const cid = created.getId();
+  const driveUrl = canonicalDriveFileUrl_(cid);
+  const mimeType = blob.getContentType();
+  const sizeBytes = typeof created.getSize === 'function' ? Number(created.getSize() || 0) : Number(fileInput.sizeBytes || 0);
 
   return {
     id: cid,
-    url: canonicalDriveFileUrl_(cid),
+    url: driveUrl,
     name: filename,
-    mimeType: blob.getContentType(),
+    driveFileId: cid,
+    driveUrl: driveUrl,
     folderId: folderId,
+    filename: filename,
+    mimeType: mimeType,
+    sizeBytes: sizeBytes,
+    kind: String(kind || 'BILL').toUpperCase(),
+    reimbursementId: String(reimbursementId || 'TEMP'),
     verified: true
   };
 }

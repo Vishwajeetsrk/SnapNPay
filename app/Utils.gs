@@ -205,6 +205,28 @@ function toBool_(value) {
   return v === 'true' || v === 'yes' || v === 'y' || v === '1' || v === 'active';
 }
 
+function normalizeBase64Payload_(rawContent, fallbackMimeType) {
+  let working = String(rawContent || '').trim();
+  let detectedMime = '';
+  const prefixRe = /^data:([^;,\s]+)?(?:;[^,]*?)?;base64,/i;
+  while (prefixRe.test(working)) {
+    const m = working.match(prefixRe);
+    if (m && m[1] && !detectedMime) detectedMime = m[1].trim().toLowerCase();
+    working = working.replace(prefixRe, '').trim();
+  }
+  const rawBase64 = working.replace(/\s+/g, '');
+  if (!rawBase64) {
+    throw new Error('SNP-VALID-001: Uploaded file content is empty.');
+  }
+  if (!/^[A-Za-z0-9+/]+={0,2}$/.test(rawBase64) || rawBase64.length % 4 === 1) {
+    throw new Error('SNP-VALID-001: Uploaded file content is not valid Base64.');
+  }
+  return {
+    mimeType: detectedMime || String(fallbackMimeType || 'application/octet-stream').trim().toLowerCase(),
+    rawBase64: rawBase64
+  };
+}
+
 function renderTemplate_(template, vars) {
   return String(template || '').replace(/\{\{\s*([a-zA-Z0-9_]+)\s*\}\}/g, function(_, key) {
     if (vars && Object.prototype.hasOwnProperty.call(vars, key) && vars[key] !== undefined && vars[key] !== null) {

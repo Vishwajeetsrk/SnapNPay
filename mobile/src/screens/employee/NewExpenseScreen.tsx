@@ -344,7 +344,11 @@ function FileUploadRow({
               ]}
             />
           </View>
-          {file.errorMessage ? <Text style={styles.fileErr}>{file.errorMessage}</Text> : null}
+          {file.errorMessage ? (
+            <Text style={[styles.fileErr, file.stage !== 'FAILED' && { color: '#166534' }]}>
+              {file.errorMessage}
+            </Text>
+          ) : null}
         </View>
       </View>
       <View style={styles.fileActions}>
@@ -1781,7 +1785,7 @@ const styles = StyleSheet.create({
     borderColor: T.border,
     padding: 12,
   },
-  revSectionTitle: { fontSize: 12, fontWeight: '800', color: T.secondary, textTransform: 'uppercase', marginBottom: 4 },
+  revSectionTitle: { fontSize: 12, fontWeight: '800', color: T.deepGreen, textTransform: 'uppercase', marginBottom: 4 },
   outcomeCenter: { alignItems: 'center', gap: 10, paddingVertical: 6 },
   outcomeIcon: { width: 56, height: 56, borderRadius: 28, alignItems: 'center', justifyContent: 'center' },
   outcomeTitle: { fontSize: 18, fontWeight: '800', color: T.deepGreen, textAlign: 'center', marginTop: 4 },

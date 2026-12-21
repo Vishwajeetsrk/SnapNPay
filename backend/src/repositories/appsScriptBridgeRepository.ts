@@ -1,6 +1,8 @@
 import crypto from 'node:crypto';
+import { getSecretFingerprint } from '../config/env.ts';
 import { AuthError } from '../middleware/auth.ts';
 import { ValidationError } from '../services/validationService.ts';
+import { normalizeBase64Payload } from '../utils/base64.ts';
 import type {
   AuditLogRecord,
   DocumentRecord,
@@ -630,13 +632,71 @@ export class AppsScriptBridgeRepository extends MemoryRepository {
     }
   }
 
+  async pingBridge(actorEmail?: string): Promise<{
+    reachable: boolean;
+    deploymentActive: boolean;
+    bridgeVersion?: string;
+    scriptVersion?: string;
+    environment?: string;
+    bridgeSecretConfigured: boolean;
+    bridgeSecretFingerprint: string;
+    backendSecretFingerprint: string;
+    hmacFingerprintMatch: boolean;
+    serviceActorValid: boolean;
+    error?: string;
+  }> {
+    const backendFp = getSecretFingerprint(this.sharedSecret);
+    let actorValid = false;
+    try {
+      const actor = this.getServiceActor(actorEmail);
+      actorValid = Boolean(actor && actor.includes('@'));
+    } catch {
+      actorValid = false;
+    }
+    try {
+      const res = await this.callBridge<{
+        ok?: boolean;
+        environment?: string;
+        env?: string;
+        bridgeVersion?: string;
+        scriptVersion?: string;
+        bridgeSecretConfigured?: boolean;
+        configFingerprint?: string;
+      }>('ping', {}, actorEmail || this.serviceActorEmail || 'system@snapnpay.local', 15_000);
+      const bridgeFp = String(res?.configFingerprint || '');
+      return {
+        reachable: true,
+        deploymentActive: Boolean(res?.ok !== false),
+        bridgeVersion: res?.bridgeVersion,
+        scriptVersion: res?.scriptVersion,
+        environment: res?.environment || res?.env,
+        bridgeSecretConfigured: Boolean(res?.bridgeSecretConfigured),
+        bridgeSecretFingerprint: bridgeFp,
+        backendSecretFingerprint: backendFp,
+        hmacFingerprintMatch: Boolean(backendFp && bridgeFp && backendFp === bridgeFp),
+        serviceActorValid: actorValid,
+      };
+    } catch (err) {
+      return {
+        reachable: false,
+        deploymentActive: false,
+        bridgeSecretConfigured: false,
+        bridgeSecretFingerprint: '',
+        backendSecretFingerprint: backendFp,
+        hmacFingerprintMatch: false,
+        serviceActorValid: actorValid,
+        error: err instanceof Error ? err.message : String(err),
+      };
+    }
+  }
+
   override async storeDocument(file: UploadedFilePayload): Promise<DocumentRecord> {
     let actor = file.actorEmail?.trim().toLowerCase() || '';
     if (!actor) {
       const owner = file.userId.includes('@') ? await this.findUserByEmail(file.userId) : await this.findUserById(file.userId);
       actor = owner?.email || this.getServiceActor();
     }
-    const cleanB64 = String(file.base64Content || '').replace(/^data:[^;]+;base64,/i, '').replace(/[\r\n]/g, '');
+    const cleanB64 = normalizeBase64Payload(file.base64Content, file.mimeType).rawBase64;
 
     let remote: Partial<DocumentRecord> | null = null;
     let lastError: Error | null = null;
@@ -815,10 +875,6 @@ export class AppsScriptBridgeRepository extends MemoryRepository {
 
   async sendTestEmail(actorEmail: string): Promise<Record<string, unknown>> {
     return this.callBridge<Record<string, unknown>>('sendTestEmail', {}, this.getServiceActor(actorEmail));
-  }
-
-  async pingBridge(): Promise<{ service?: string; env?: string }> {
-    return this.callBridge<{ service?: string; env?: string }>('ping', {}, '');
   }
 
   async verifyDuplicates(actorEmail: string): Promise<Record<string, unknown>> {

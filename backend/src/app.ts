@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import http from 'node:http';
-import { loadEnv, type BackendEnv } from './config/env.ts';
+import { loadEnv, getSecretFingerprint, isBridgeSecretConfigured, type BackendEnv } from './config/env.ts';
 import { AuthError, authenticateRequest, isPrivilegedRole, requireRole } from './middleware/auth.ts';
 import { RateLimiter } from './middleware/rateLimit.ts';
 import { BridgeError } from './repositories/appsScriptBridgeRepository.ts';
@@ -18,6 +18,7 @@ import { createAiOpsServices, handleAiOpsRoute } from './routes/aiOpsRoutes.ts';
 import { executeAdminAiCheckForRecord } from './services/aiWorkspaceToolsHelpers.ts';
 import { validateEmail, validateUploadedFile, ValidationError } from './services/validationService.ts';
 import type { DocumentRecord } from './types/domain.ts';
+import { normalizeBase64Payload } from './utils/base64.ts';
 import { newUuid } from './utils/crypto.ts';
 
 const recentUploadDedupeCache = new Map<string, { doc: DocumentRecord; expiresAt: number }>();
@@ -323,7 +324,22 @@ export function createAppServer(
       const user = await authenticateRequest(req.headers.authorization, env, repo, firebaseTokenVerifier);
 
       if (method === 'GET' && path === '/admin/health') {
-        respond(200, { ok: true, health: await adminSvc.getHealthReport(user) }, 'no-store');
+        const health = await adminSvc.getHealthReport(user);
+        const pingCapable = repo as unknown as {
+          pingBridge?: (actorEmail?: string) => Promise<Record<string, unknown>>;
+        };
+        const bridgeDiagnostics =
+          typeof pingCapable.pingBridge === 'function'
+            ? await pingCapable.pingBridge(user.email)
+            : {
+                reachable: false,
+                deploymentActive: false,
+                bridgeSecretConfigured: isBridgeSecretConfigured(env),
+                backendSecretFingerprint: getSecretFingerprint(env.bridgeSharedSecret),
+                hmacFingerprintMatch: false,
+                serviceActorValid: Boolean(env.bridgeServiceActorEmail || user.email),
+              };
+        respond(200, { ok: true, health, bridgeDiagnostics }, 'no-store');
         return;
       }
 
@@ -551,6 +567,7 @@ export function createAppServer(
       }
 
       if (method === 'POST' && path === '/api/documents/upload') {
+        const uploadStartedMs = Date.now();
         if (user.role === 'VIEWER') {
           throw new AuthError(403, 'SNP-AUTH-005', 'Viewer accounts have read-only access.');
         }
@@ -558,19 +575,32 @@ export function createAppServer(
         const branding = await repo.getBranding(user.email);
         const filename = String(body.filename || 'receipt.bin');
         const mimeType = String(body.mimeType || 'application/octet-stream');
-        const base64Content = String(body.base64Content || '');
+        const normalizedB64 = normalizeBase64Payload(String(body.base64Content || ''), mimeType);
+        const base64Content = normalizedB64.rawBase64;
         const recordId = String(body.recordId || 'UNLINKED');
         const kindRaw = String(body.kind || 'BILL').toUpperCase();
         const kind = kindRaw === 'GPAY' || kindRaw === 'COMMENT' || kindRaw === 'REPORT' ? kindRaw : 'BILL';
         const billNumRaw = Number(body.billNumber);
         const billNumber = Number.isInteger(billNumRaw) && billNumRaw >= 1 && billNumRaw <= 10 ? billNumRaw : undefined;
 
-        const validated = validateUploadedFile(filename, mimeType, base64Content, branding);
+        const validated = validateUploadedFile(filename, normalizedB64.mimeType, base64Content, branding);
         const fileHash = crypto.createHash('sha256').update(base64Content).digest('hex');
         const dedupeKey = `${user.userId}:${recordId}:${kind}:${fileHash}`;
         const cachedDoc = recentUploadDedupeCache.get(dedupeKey);
         if (cachedDoc && cachedDoc.expiresAt > Date.now()) {
-          respond(200, { ok: true, document: cachedDoc.doc, deduplicated: true });
+          console.info(
+            `[snapnpay-upload] requestId=${requestId} reimbursementId=${recordId} documentId=${cachedDoc.doc.documentId} stage=DEDUPED status=200 latencyMs=${Date.now() - uploadStartedMs}`
+          );
+          respond(200, {
+            ok: true,
+            document: {
+              ...cachedDoc.doc,
+              filename: cachedDoc.doc.originalFilename,
+              sizeBytes: cachedDoc.doc.fileSize,
+              reimbursementId: cachedDoc.doc.recordId,
+            },
+            deduplicated: true,
+          });
           return;
         }
         const doc = await repo.storeDocument({
@@ -585,6 +615,9 @@ export function createAppServer(
           folderId: user.driveFolderId || 'ROOT',
           base64Content,
         });
+        console.info(
+          `[snapnpay-upload] requestId=${requestId} reimbursementId=${recordId} documentId=${doc.documentId} stage=COMPLETE status=200 latencyMs=${Date.now() - uploadStartedMs}`
+        );
         recentUploadDedupeCache.set(dedupeKey, { doc, expiresAt: Date.now() + 15 * 60 * 1000 });
         if (recentUploadDedupeCache.size > 500) {
           const oldest = recentUploadDedupeCache.keys().next().value;

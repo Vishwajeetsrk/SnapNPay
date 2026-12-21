@@ -221,10 +221,10 @@ export function AdminConsole({
   // Email Design, Logo & Notification state
   const ed = branding.emailDesign;
   const [emailLayout, setEmailLayout] = useState<WebEmailDesign['layoutStyle']>(ed?.layoutStyle || 'MODERN_CARD');
-  const [emailHeaderColor, setEmailHeaderColor] = useState(ed?.headerColor || '#212EE4');
-  const [emailButtonColor, setEmailButtonColor] = useState(ed?.buttonColor || '#F9B602');
-  const [emailAccent, setEmailAccent] = useState(ed?.accentColor || '#EF1C1C');
-  const [emailCanvas, setEmailCanvas] = useState(ed?.canvasColor || '#FFFCF8');
+  const [emailHeaderColor, setEmailHeaderColor] = useState(ed?.headerColor || '#142847');
+  const [emailButtonColor, setEmailButtonColor] = useState(ed?.buttonColor || '#142847');
+  const [emailAccent, setEmailAccent] = useState(ed?.accentColor || '#ff8a45');
+  const [emailCanvas, setEmailCanvas] = useState(ed?.canvasColor || '#fffcf8');
   const [emailFooter, setEmailFooter] = useState(
     ed?.footerNote || 'Retrying failed uploads or sheet syncs from SnapNPay never creates duplicate rows or duplicate Reimbursement IDs.'
   );
@@ -273,10 +273,10 @@ export function AdminConsole({
     if (branding.emailDesign) {
       const d = branding.emailDesign;
       setEmailLayout(d.layoutStyle || 'MODERN_CARD');
-      setEmailHeaderColor(d.headerColor || '#151e2d');
-      setEmailButtonColor(d.buttonColor || '#fdbf08');
-      setEmailAccent(d.accentColor || '#5a7ca5');
-      setEmailCanvas(d.canvasColor || '#f4f7fa');
+      setEmailHeaderColor(d.headerColor || '#142847');
+      setEmailButtonColor(d.buttonColor || '#142847');
+      setEmailAccent(d.accentColor || '#ff8a45');
+      setEmailCanvas(d.canvasColor || '#fffcf8');
       if (d.footerNote) setEmailFooter(d.footerNote);
       setEmailLogoUrl(d.logoUrl || '');
       setEmailShowLogo(d.showLogo ?? true);
@@ -1173,11 +1173,11 @@ export function AdminConsole({
                   onClick={() => {
                     setEmailHeaderColor('#142847');
                     setEmailButtonColor('#142847');
-                    setEmailAccent('#FDBF08');
-                    setEmailCanvas('#FFFCF8');
+                    setEmailAccent('#ff8a45');
+                    setEmailCanvas('#fffcf8');
                   }}
                 >
-                  Deep Navy (#142847) &amp; Yellow (#FDBF08)
+                  Reset to SnapNPay Defaults
                 </button>
                 <button
                   type="button"

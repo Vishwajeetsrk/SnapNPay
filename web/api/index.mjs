@@ -1,14 +1,25 @@
 // ../backend/src/app.ts
-import crypto5 from "node:crypto";
+import crypto6 from "node:crypto";
 import http from "node:http";
 
 // ../backend/src/config/env.ts
+import crypto from "node:crypto";
 var DEV_JWT_FALLBACK = "snapnpay-dev-only-jwt-secret-change-me";
 var DEV_BRIDGE_FALLBACK = "snapnpay-dev-bridge-secret";
 function isPlaceholderValue(value) {
   const v = value.trim().toLowerCase();
   if (!v) return true;
   return v.includes("replace-with") || v.startsWith("your-") || v.includes("your_deployment_id") || v === "unconfigured";
+}
+function getSecretFingerprint(secret) {
+  const clean = String(secret || "").trim();
+  if (!clean || isPlaceholderValue(clean) || clean === DEV_BRIDGE_FALLBACK || clean === DEV_JWT_FALLBACK) {
+    return "";
+  }
+  return crypto.createHash("sha256").update(clean).digest("hex").slice(0, 8);
+}
+function isBridgeSecretConfigured(env) {
+  return Boolean(getSecretFingerprint(env.bridgeSharedSecret)) && env.bridgeSharedSecret.length >= 32;
 }
 function validateProductionEnv(env) {
   if (env.environment !== "PRODUCTION") return;
@@ -68,7 +79,7 @@ function loadEnv() {
 }
 
 // ../backend/src/services/firebaseService.ts
-import crypto from "node:crypto";
+import crypto2 from "node:crypto";
 var FIREBASE_CERTS_URL = "https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com";
 var cachedCerts = null;
 var firebaseAppInitialized = false;
@@ -153,7 +164,7 @@ async function verifyFirebaseTokenWithPublicCerts(idToken, projectId) {
   if (!pem) {
     throw new AuthError(401, "SNP-AUTH-FB01", "Unknown Firebase signing key.");
   }
-  const verifier = crypto.createVerify("RSA-SHA256");
+  const verifier = crypto2.createVerify("RSA-SHA256");
   verifier.update(`${headerB64}.${payloadB64}`);
   verifier.end();
   const signature = Buffer.from(sigB64, "base64url");
@@ -278,9 +289,9 @@ async function dispatchFcmNotification(env, tokens, data, notification) {
 }
 
 // ../backend/src/utils/crypto.ts
-import crypto2 from "node:crypto";
+import crypto3 from "node:crypto";
 function newUuid() {
-  return crypto2.randomUUID();
+  return crypto3.randomUUID();
 }
 function newReimbursementId(timeZone = "Asia/Kolkata") {
   const parts = new Intl.DateTimeFormat("en-CA", {
@@ -290,7 +301,7 @@ function newReimbursementId(timeZone = "Asia/Kolkata") {
     day: "2-digit"
   }).format(/* @__PURE__ */ new Date());
   const d = parts.replace(/-/g, "");
-  const rand = crypto2.randomBytes(4).toString("hex").toUpperCase();
+  const rand = crypto3.randomBytes(4).toString("hex").toUpperCase();
   return `RNP-${d}-${rand}`;
 }
 function normalizeAppName(val) {
@@ -314,17 +325,17 @@ function signJwt(payload, secret, ttlSeconds = 86400) {
   };
   const headerB64 = Buffer.from(JSON.stringify({ alg: "HS256", typ: "JWT" })).toString("base64url");
   const bodyB64 = Buffer.from(JSON.stringify(fullPayload)).toString("base64url");
-  const sig = crypto2.createHmac("sha256", secret).update(`${headerB64}.${bodyB64}`).digest("base64url");
+  const sig = crypto3.createHmac("sha256", secret).update(`${headerB64}.${bodyB64}`).digest("base64url");
   return `${headerB64}.${bodyB64}.${sig}`;
 }
 function verifyJwt(token, secret) {
   const parts = String(token || "").split(".");
   if (parts.length !== 3) return null;
   const [headerB64, bodyB64, sig] = parts;
-  const expected = crypto2.createHmac("sha256", secret).update(`${headerB64}.${bodyB64}`).digest("base64url");
+  const expected = crypto3.createHmac("sha256", secret).update(`${headerB64}.${bodyB64}`).digest("base64url");
   const sigBuf = Buffer.from(sig);
   const expBuf = Buffer.from(expected);
-  if (sigBuf.length !== expBuf.length || !crypto2.timingSafeEqual(sigBuf, expBuf)) return null;
+  if (sigBuf.length !== expBuf.length || !crypto3.timingSafeEqual(sigBuf, expBuf)) return null;
   try {
     const decoded = JSON.parse(Buffer.from(bodyB64, "base64url").toString("utf8"));
     if (!decoded.exp || decoded.exp < Math.floor(Date.now() / 1e3)) return null;
@@ -334,7 +345,7 @@ function verifyJwt(token, secret) {
   }
 }
 function hmacSignature(body, secret) {
-  return crypto2.createHmac("sha256", secret).update(body).digest("hex");
+  return crypto3.createHmac("sha256", secret).update(body).digest("hex");
 }
 
 // ../backend/src/middleware/auth.ts
@@ -435,7 +446,7 @@ var RateLimiter = class {
 };
 
 // ../backend/src/repositories/appsScriptBridgeRepository.ts
-import crypto3 from "node:crypto";
+import crypto4 from "node:crypto";
 
 // ../backend/src/schemas/apiSchemas.ts
 import { z } from "zod";
@@ -636,6 +647,29 @@ function validateUploadedFile(filename, mimeType, base64Content, branding) {
     throw new ValidationError("File content does not match Office OpenXML signature.");
   }
   return { buffer, mimeType: cleanMime, fileSize: buffer.length, safeFilename };
+}
+
+// ../backend/src/utils/base64.ts
+var DATA_URL_PREFIX_RE = /^data:([^;,\s]+)?(?:;[^,]*?)?;base64,/i;
+function normalizeBase64Payload(rawContent, fallbackMimeType = "application/octet-stream") {
+  let working = String(rawContent || "").trim();
+  let detectedMime = "";
+  while (DATA_URL_PREFIX_RE.test(working)) {
+    const match = working.match(DATA_URL_PREFIX_RE);
+    if (match && match[1] && !detectedMime) {
+      detectedMime = match[1].trim().toLowerCase();
+    }
+    working = working.replace(DATA_URL_PREFIX_RE, "").trim();
+  }
+  const rawBase64 = working.replace(/\s+/g, "");
+  if (!rawBase64) {
+    throw new ValidationError("Uploaded file content is empty.");
+  }
+  if (!/^[A-Za-z0-9+/]+={0,2}$/.test(rawBase64) || rawBase64.length % 4 === 1) {
+    throw new ValidationError("Uploaded file content is not valid Base64.");
+  }
+  const mimeType = detectedMime || String(fallbackMimeType || "application/octet-stream").trim().toLowerCase();
+  return { mimeType, rawBase64 };
 }
 
 // ../backend/src/repositories/memoryRepository.ts
@@ -861,6 +895,7 @@ var MemoryRepository = class {
     const idx = this.records.findIndex((r) => r.reimbursementId === reimbursementId);
     if (idx < 0) return false;
     this.records.splice(idx, 1);
+    this.documents = this.documents.filter((doc) => doc.recordId !== reimbursementId);
     return true;
   }
   async storeDocument(file) {
@@ -1062,7 +1097,7 @@ var AppsScriptBridgeRepository = class extends MemoryRepository {
       throw new BridgeError(503, "SNP-BRIDGE-CONFIG", "APPS_SCRIPT_BRIDGE_URL is not configured.");
     }
     const ts = Date.now();
-    const nonce = crypto3.randomUUID();
+    const nonce = crypto4.randomUUID();
     const cleanActor = actorEmail.trim().toLowerCase();
     const payloadString = JSON.stringify(payload || {});
     const canonical = `${ts}:${nonce}:${action}:${payloadString}:${cleanActor}`;
@@ -1422,6 +1457,15 @@ var AppsScriptBridgeRepository = class extends MemoryRepository {
     this.invalidateRecordCaches();
     return raw ? this.mapBridgeRecord(raw) : null;
   }
+  async deleteRecord(reimbursementId, actorEmail) {
+    const res = await this.callBridge(
+      "deleteRecord",
+      { reimbursementId },
+      actorEmail || this.getServiceActor()
+    );
+    this.invalidateRecordCaches();
+    return Boolean(res && res.ok);
+  }
   async justifyBridgeRecord(actorEmail, reimbursementId, payload) {
     const res = await this.callBridge(
       "justifyRecord",
@@ -1483,13 +1527,50 @@ var AppsScriptBridgeRepository = class extends MemoryRepository {
       throw err;
     }
   }
+  async pingBridge(actorEmail) {
+    const backendFp = getSecretFingerprint(this.sharedSecret);
+    let actorValid = false;
+    try {
+      const actor = this.getServiceActor(actorEmail);
+      actorValid = Boolean(actor && actor.includes("@"));
+    } catch {
+      actorValid = false;
+    }
+    try {
+      const res = await this.callBridge("ping", {}, actorEmail || this.serviceActorEmail || "system@snapnpay.local", 15e3);
+      const bridgeFp = String(res?.configFingerprint || "");
+      return {
+        reachable: true,
+        deploymentActive: Boolean(res?.ok !== false),
+        bridgeVersion: res?.bridgeVersion,
+        scriptVersion: res?.scriptVersion,
+        environment: res?.environment || res?.env,
+        bridgeSecretConfigured: Boolean(res?.bridgeSecretConfigured),
+        bridgeSecretFingerprint: bridgeFp,
+        backendSecretFingerprint: backendFp,
+        hmacFingerprintMatch: Boolean(backendFp && bridgeFp && backendFp === bridgeFp),
+        serviceActorValid: actorValid
+      };
+    } catch (err) {
+      return {
+        reachable: false,
+        deploymentActive: false,
+        bridgeSecretConfigured: false,
+        bridgeSecretFingerprint: "",
+        backendSecretFingerprint: backendFp,
+        hmacFingerprintMatch: false,
+        serviceActorValid: actorValid,
+        error: err instanceof Error ? err.message : String(err)
+      };
+    }
+  }
   async storeDocument(file) {
     let actor = file.actorEmail?.trim().toLowerCase() || "";
     if (!actor) {
       const owner = file.userId.includes("@") ? await this.findUserByEmail(file.userId) : await this.findUserById(file.userId);
       actor = owner?.email || this.getServiceActor();
     }
-    const cleanB64 = String(file.base64Content || "").replace(/^data:[^;]+;base64,/i, "").replace(/[\r\n]/g, "");
+    const cleanB64 = normalizeBase64Payload(file.base64Content, file.mimeType).rawBase64;
     let remote = null;
     let lastError = null;
     for (let attempt = 1; attempt <= 3; attempt++) {
@@ -1651,9 +1732,6 @@ var AppsScriptBridgeRepository = class extends MemoryRepository {
   }
   async sendTestEmail(actorEmail) {
     return this.callBridge("sendTestEmail", {}, this.getServiceActor(actorEmail));
-  }
-  async pingBridge() {
-    return this.callBridge("ping", {}, "");
   }
   async verifyDuplicates(actorEmail) {
     return this.callBridge("verifyDuplicates", {}, actorEmail);
@@ -1823,6 +1901,9 @@ function createRepository(env) {
     if (env.databaseUrl) {
       return new PostgresRepository(env.databaseUrl);
     }
+  }
+  if (env.environment === "PRODUCTION" && env.dbDriver === "memory") {
+    throw new Error("DB_DRIVER=memory is not allowed in PRODUCTION; configure DB_DRIVER=apps_script.");
   }
   return new MemoryRepository();
 }
@@ -2527,12 +2608,12 @@ var RecordService = class {
   }
   async deleteForUser(user, reimbursementId) {
     this.assertCanWrite(user);
-    const cur = await this.getById(user, reimbursementId);
-    if (!isPrivilegedRole(user.role) && !this.isRecordOwner(cur, user)) {
-      throw new AuthError(403, "SNP-AUTH-005", "Unauthorized delete.");
+    if (!isPrivilegedRole(user.role)) {
+      throw new AuthError(403, "SNP-AUTH-005", "Only Admin or Finance can delete expense claims.");
     }
-    const ok = await this.repo.deleteRecord(reimbursementId);
-    if (ok) {
+    const cur = await this.getById(user, reimbursementId);
+    const ok = await this.repo.deleteRecord(reimbursementId, user.email);
+    if (ok && this.repo.driverName !== "apps_script") {
       try {
         await this.repo.appendAudit({
           logId: newUuid(),
@@ -2624,7 +2705,7 @@ var RecordService = class {
     ]);
     const items = list.items.filter((r) => {
       const st = String(r.status || "").toUpperCase();
-      return st !== "DUPLICATE_REMOVED" && st !== "DELETED_IN_SHEET";
+      return st !== "DUPLICATE_REMOVED" && st !== "DELETED_IN_SHEET" && st !== "DELETED_BY_ADMIN";
     });
     const byCategory = {};
     for (const r of items) {
@@ -2755,12 +2836,12 @@ function evaluateToolPermission(params) {
 }
 
 // ../backend/src/services/aiSecretVault.ts
-import crypto4 from "node:crypto";
+import crypto5 from "node:crypto";
 var derivedKeyCache = /* @__PURE__ */ new Map();
 function getVaultMasterKey(env) {
   const material = process.env.AI_VAULT_SECRET || env.jwtSecret;
   if (!derivedKeyCache.has(material)) {
-    const key = crypto4.scryptSync(material, "snapnpay-ai-secret-vault-v1", 32);
+    const key = crypto5.scryptSync(material, "snapnpay-ai-secret-vault-v1", 32);
     derivedKeyCache.set(material, key);
   }
   return derivedKeyCache.get(material);
@@ -2778,12 +2859,12 @@ function encryptProviderSecret(env, provider, rawKey, actorEmail) {
     throw new Error("API key appears invalid or too short.");
   }
   const masterKey = getVaultMasterKey(env);
-  const iv = crypto4.randomBytes(12);
-  const cipher = crypto4.createCipheriv("aes-256-gcm", masterKey, iv);
+  const iv = crypto5.randomBytes(12);
+  const cipher = crypto5.createCipheriv("aes-256-gcm", masterKey, iv);
   const encrypted = Buffer.concat([cipher.update(clean, "utf8"), cipher.final()]);
   const tag = cipher.getAuthTag();
   return {
-    secretId: `sec_${provider.toLowerCase()}_${crypto4.randomUUID().slice(0, 8)}`,
+    secretId: `sec_${provider.toLowerCase()}_${crypto5.randomUUID().slice(0, 8)}`,
     provider,
     keyVersion: 1,
     ivHex: iv.toString("hex"),
@@ -2796,7 +2877,7 @@ function encryptProviderSecret(env, provider, rawKey, actorEmail) {
 }
 function decryptProviderSecretForServerCall(env, envelope) {
   const masterKey = getVaultMasterKey(env);
-  const decipher = crypto4.createDecipheriv(
+  const decipher = crypto5.createDecipheriv(
     "aes-256-gcm",
     masterKey,
     Buffer.from(envelope.ivHex, "hex")
@@ -6216,7 +6297,17 @@ function createAppServer(env, repo, googleTokenVerifier, firebaseTokenVerifier) 
       }
       const user = await authenticateRequest(req.headers.authorization, env, repo, firebaseTokenVerifier);
       if (method === "GET" && path3 === "/admin/health") {
-        respond(200, { ok: true, health: await adminSvc.getHealthReport(user) }, "no-store");
+        const health = await adminSvc.getHealthReport(user);
+        const pingCapable = repo;
+        const bridgeDiagnostics = typeof pingCapable.pingBridge === "function" ? await pingCapable.pingBridge(user.email) : {
+          reachable: false,
+          deploymentActive: false,
+          bridgeSecretConfigured: isBridgeSecretConfigured(env),
+          backendSecretFingerprint: getSecretFingerprint(env.bridgeSharedSecret),
+          hmacFingerprintMatch: false,
+          serviceActorValid: Boolean(env.bridgeServiceActorEmail || user.email)
+        };
+        respond(200, { ok: true, health, bridgeDiagnostics }, "no-store");
         return;
       }
       if (method === "GET" && path3 === "/api/users/me") {
@@ -6404,6 +6495,7 @@ function createAppServer(env, repo, googleTokenVerifier, firebaseTokenVerifier) 
         return;
       }
       if (method === "POST" && path3 === "/api/documents/upload") {
+        const uploadStartedMs = Date.now();
         if (user.role === "VIEWER") {
           throw new AuthError(403, "SNP-AUTH-005", "Viewer accounts have read-only access.");
         }
@@ -6411,18 +6503,31 @@ function createAppServer(env, repo, googleTokenVerifier, firebaseTokenVerifier) 
         const branding = await repo.getBranding(user.email);
         const filename = String(body.filename || "receipt.bin");
         const mimeType = String(body.mimeType || "application/octet-stream");
-        const base64Content = String(body.base64Content || "");
+        const normalizedB64 = normalizeBase64Payload(String(body.base64Content || ""), mimeType);
+        const base64Content = normalizedB64.rawBase64;
         const recordId = String(body.recordId || "UNLINKED");
         const kindRaw = String(body.kind || "BILL").toUpperCase();
         const kind = kindRaw === "GPAY" || kindRaw === "COMMENT" || kindRaw === "REPORT" ? kindRaw : "BILL";
         const billNumRaw = Number(body.billNumber);
         const billNumber = Number.isInteger(billNumRaw) && billNumRaw >= 1 && billNumRaw <= 10 ? billNumRaw : void 0;
-        const validated = validateUploadedFile(filename, mimeType, base64Content, branding);
-        const fileHash = crypto5.createHash("sha256").update(base64Content).digest("hex");
+        const validated = validateUploadedFile(filename, normalizedB64.mimeType, base64Content, branding);
+        const fileHash = crypto6.createHash("sha256").update(base64Content).digest("hex");
         const dedupeKey = `${user.userId}:${recordId}:${kind}:${fileHash}`;
         const cachedDoc = recentUploadDedupeCache.get(dedupeKey);
         if (cachedDoc && cachedDoc.expiresAt > Date.now()) {
-          respond(200, { ok: true, document: cachedDoc.doc, deduplicated: true });
+          console.info(
+            `[snapnpay-upload] requestId=${requestId} reimbursementId=${recordId} documentId=${cachedDoc.doc.documentId} stage=DEDUPED status=200 latencyMs=${Date.now() - uploadStartedMs}`
+          );
+          respond(200, {
+            ok: true,
+            document: {
+              ...cachedDoc.doc,
+              filename: cachedDoc.doc.originalFilename,
+              sizeBytes: cachedDoc.doc.fileSize,
+              reimbursementId: cachedDoc.doc.recordId
+            },
+            deduplicated: true
+          });
           return;
         }
         const doc = await repo.storeDocument({
@@ -6437,6 +6542,9 @@ function createAppServer(env, repo, googleTokenVerifier, firebaseTokenVerifier) 
           folderId: user.driveFolderId || "ROOT",
           base64Content
         });
+        console.info(
+          `[snapnpay-upload] requestId=${requestId} reimbursementId=${recordId} documentId=${doc.documentId} stage=COMPLETE status=200 latencyMs=${Date.now() - uploadStartedMs}`
+        );
         recentUploadDedupeCache.set(dedupeKey, { doc, expiresAt: Date.now() + 15 * 60 * 1e3 });
         if (recentUploadDedupeCache.size > 500) {
           const oldest = recentUploadDedupeCache.keys().next().value;

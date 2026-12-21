@@ -3,6 +3,7 @@ import { Eye, EyeOff, KeyRound, LogIn } from 'lucide-react';
 import { setWebToken, webApi } from '../api';
 import {
   consumeWebGoogleRedirectResult,
+  isGoogleRedirectPending,
   resendWebVerification,
   sendWebPasswordReset,
   signInWebEmailPassword,
@@ -22,16 +23,25 @@ export function LoginView({ onSuccess }: { onSuccess: () => void }) {
 
   useEffect(() => {
     let active = true;
+    if (isGoogleRedirectPending()) {
+      setLoading(true);
+      setNotice('Completing Google sign-in…');
+    }
     consumeWebGoogleRedirectResult()
       .then(async (res) => {
         if (!res || !active) return;
         setLoading(true);
+        setNotice('Verifying SnapNPay account…');
         const loginRes = await webApi.login({ firebaseIdToken: res.firebaseIdToken });
         setWebToken(loginRes.token);
+        setNotice('Signed in successfully.');
         onSuccess();
       })
       .catch((err) => {
-        if (active) setError(err instanceof Error ? err.message : 'Google sign-in redirect failed.');
+        if (!active) return;
+        setNotice('');
+        const msg = err instanceof Error ? err.message : 'AUTH_GOOGLE_REDIRECT_FAILED: Google sign-in redirect failed.';
+        setError(msg.includes('AUTH_') ? msg : `AUTH_BACKEND_REJECTED: ${msg}`);
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -64,17 +74,21 @@ export function LoginView({ onSuccess }: { onSuccess: () => void }) {
 
   function handleGoogle() {
     setError('');
-    setNotice('');
+    setNotice('Completing Google sign-in…');
     setLoading(true);
     signInWebGoogle()
       .then(async (gRes) => {
         if (!gRes) return;
+        setNotice('Verifying SnapNPay account…');
         const res = await webApi.login({ firebaseIdToken: gRes.firebaseIdToken });
         setWebToken(res.token);
+        setNotice('Signed in successfully.');
         onSuccess();
       })
       .catch((err) => {
-        setError(err instanceof Error ? err.message : 'Google sign-in failed.');
+        setNotice('');
+        const msg = err instanceof Error ? err.message : 'Google sign-in failed.';
+        setError(msg.includes('AUTH_') ? msg : `AUTH_BACKEND_REJECTED: ${msg}`);
       })
       .finally(() => {
         setLoading(false);

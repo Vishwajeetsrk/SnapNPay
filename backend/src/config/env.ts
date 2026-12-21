@@ -1,3 +1,5 @@
+import crypto from 'node:crypto';
+
 export type DbDriver = 'memory' | 'apps_script' | 'google_workspace' | 'postgres';
 
 export interface BackendEnv {
@@ -38,6 +40,18 @@ function isPlaceholderValue(value: string): boolean {
     v.includes('your_deployment_id') ||
     v === 'unconfigured'
   );
+}
+
+export function getSecretFingerprint(secret: string): string {
+  const clean = String(secret || '').trim();
+  if (!clean || isPlaceholderValue(clean) || clean === DEV_BRIDGE_FALLBACK || clean === DEV_JWT_FALLBACK) {
+    return '';
+  }
+  return crypto.createHash('sha256').update(clean).digest('hex').slice(0, 8);
+}
+
+export function isBridgeSecretConfigured(env: BackendEnv): boolean {
+  return Boolean(getSecretFingerprint(env.bridgeSharedSecret)) && env.bridgeSharedSecret.length >= 32;
 }
 
 /**

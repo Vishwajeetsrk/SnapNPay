@@ -508,7 +508,21 @@ function doPost(e) {
     const runtime = getRuntimeSettings_(ss);
 
     if (action === 'ping') {
-      return bridgeJsonResponse_({ ok: true, data: { service: 'snapnpay-apps-script-bridge', env: runtime.environment.environment } });
+      const fingerprint = expectedSecret && typeof Utilities !== 'undefined' && typeof Utilities.computeDigest === 'function'
+        ? bytesToHexBridge_(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, expectedSecret)).slice(0, 8)
+        : '';
+      return bridgeJsonResponse_({
+        ok: true,
+        data: {
+          ok: true,
+          service: 'snapnpay-apps-script-bridge',
+          environment: runtime.environment.environment,
+          bridgeVersion: '2.2.0',
+          scriptVersion: runtime.app.appVersion,
+          bridgeSecretConfigured: Boolean(expectedSecret),
+          configFingerprint: fingerprint
+        }
+      });
     }
 
     // Signed service lookup used by the Node backend to resolve the Google
@@ -878,22 +892,36 @@ function doPost(e) {
         throw new Error('SNP-AUTH-005: Viewer accounts are read-only.');
       }
       const f = payload.file || {};
-      const cleanB64 = String(f.base64Content || '').replace(/^data:[^;]+;base64,/i, '');
+      const normalized = typeof normalizeBase64Payload_ === 'function'
+        ? normalizeBase64Payload_(f.base64Content, f.mimeType)
+        : {
+            mimeType: String(f.mimeType || 'application/octet-stream'),
+            rawBase64: String(f.base64Content || '').replace(/^(?:data:[^;]+;base64,)+/i, '')
+          };
       const valid = validateFilePayload_(
-        { name: f.originalFilename, mimeType: f.mimeType, dataUrl: 'data:' + f.mimeType + ';base64,' + cleanB64 },
+        { name: f.originalFilename, mimeType: normalized.mimeType, dataUrl: 'data:' + normalized.mimeType + ';base64,' + normalized.rawBase64 },
         runtime.app.maxFileMb,
         runtime.app.allowedMimeTypes,
         f.kind || 'Bill'
       );
       valid.billNumber = f.billNumber;
-      const uploaded = uploadSubmissionFile_(actor, String(f.recordId || 'TEMP'), valid, f.kind || 'Bill', runtime);
+      const docKind = String(f.kind || 'BILL').toUpperCase();
+      const recId = String(f.recordId || 'TEMP');
+      const uploaded = uploadSubmissionFile_(actor, recId, valid, f.kind || 'Bill', runtime);
+      const docId = String(f.documentId || ('DOC-' + (uploaded.driveFileId || uploaded.id)));
       return bridgeJsonResponse_({
         ok: true,
         data: {
-          driveFileId: uploaded.id,
-          driveUrl: uploaded.url,
+          documentId: docId,
+          driveFileId: uploaded.driveFileId || uploaded.id,
+          driveUrl: uploaded.driveUrl || uploaded.url,
           folderId: uploaded.folderId,
-          fileSize: valid.sizeBytes
+          filename: uploaded.filename || uploaded.name || f.originalFilename,
+          mimeType: uploaded.mimeType || valid.mimeType,
+          sizeBytes: Number(valid.sizeBytes || uploaded.sizeBytes || 0),
+          fileSize: Number(valid.sizeBytes || uploaded.sizeBytes || 0),
+          kind: docKind,
+          reimbursementId: recId
         }
       });
     }

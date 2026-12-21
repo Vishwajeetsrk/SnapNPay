@@ -82,9 +82,11 @@ export const mobileExtendedApi = {
         onProgress?.(95);
       };
       xhr.onload = () => {
+        const refId = `SNP-UPLOAD-${Date.now().toString(36).slice(-4).toUpperCase()}`;
         try {
           const json = JSON.parse(xhr.responseText || '{}') as {
             ok?: boolean;
+            errorCode?: string;
             message?: string;
             error?: string;
             document?: MobileDocument;
@@ -93,15 +95,30 @@ export const mobileExtendedApi = {
             onProgress?.(100);
             resolve({ document: json.document });
           } else {
-            reject(new Error(json.message || json.error || `Request failed (${xhr.status})`));
+            const code = json.errorCode || `HTTP-${xhr.status}`;
+            const detail = json.message || json.error || (
+              xhr.status === 401 ? 'Session expired. Please sign in again.' :
+              xhr.status === 403 ? 'Access denied for this upload.' :
+              xhr.status === 413 ? 'File exceeds maximum upload size limit.' :
+              xhr.status === 429 ? 'Too many upload requests. Wait a moment and tap Retry.' :
+              xhr.status === 502 || xhr.status === 503 || xhr.status === 504
+                ? 'SnapNPay could not complete the Google Drive workspace upload.'
+                : `Request failed (${xhr.status})`
+            );
+            reject(new Error(`${detail} (${code} • Ref: ${refId})`));
           }
         } catch {
-          reject(new Error(`Request failed (${xhr.status})`));
+          reject(new Error(`Upload failed with HTTP ${xhr.status} (Ref: ${refId}).`));
         }
       };
+      xhr.onabort = () =>
+        reject(new Error('Upload was interrupted before completing. Tap Retry to resume.'));
       xhr.ontimeout = () =>
-        reject(new Error('Request timed out after 55s. Google Workspace may still be waking up — please retry.'));
-      xhr.onerror = () => reject(new Error('Network error while uploading receipt.'));
+        reject(new Error('Upload timed out after 55s while waiting for Google Drive verification. Tap Retry safely.'));
+      xhr.onerror = () => {
+        const refId = `SNP-UPLOAD-${Date.now().toString(36).slice(-4).toUpperCase()}`;
+        reject(new Error(`Upload could not reach SnapNPay (${baseUrl}). Check server connectivity or tap Retry. (Ref: ${refId})`));
+      };
       xhr.send(JSON.stringify(payload));
     });
   },

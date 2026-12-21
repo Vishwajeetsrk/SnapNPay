@@ -34,5 +34,8 @@ export function createRepository(env: BackendEnv): IDataRepository {
       return new PostgresRepository(env.databaseUrl);
     }
   }
+  if (env.environment === 'PRODUCTION' && env.dbDriver === 'memory') {
+    throw new Error('DB_DRIVER=memory is not allowed in PRODUCTION; configure DB_DRIVER=apps_script.');
+  }
   return new MemoryRepository();
 }
