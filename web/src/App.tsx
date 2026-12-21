@@ -9,7 +9,8 @@ import {
 import { clearAllWebCaches, readWebCache, writeWebCache } from './cache';
 import type { WebBrandingFull, WebUserFull } from './extendedApi';
 import { signOutWebFirebase } from './firebase';
-import { GuardiansUmbrellaSvg } from './components/BrandMark';
+import { LoadingScreen } from './components/LoadingScreen';
+import { STAGE_PROGRESS_MAP, type LoadingStage } from './utils/loadingProgress';
 import { CorbelNavShell, type NavTabId } from './components/CorbelNavShell';
 import { LoginView } from './components/LoginView';
 import {
@@ -38,8 +39,7 @@ export function App() {
   const [configVersion, setConfigVersion] = useState<string>(initialCache?.branding?.configVersion || '');
   const [tab, setTab] = useState<NavTabId>('HOME');
   const [loading, setLoading] = useState(false);
-  const [loadStage, setLoadStage] = useState<'CONNECTING' | 'SYNCING' | 'READY'>('CONNECTING');
-  const [loadElapsedSec, setLoadElapsedSec] = useState(0);
+  const [loadStage, setLoadStage] = useState<LoadingStage>('INITIALIZING');
   const [bootError, setBootError] = useState('');
 
 function sanitizeBrandColor(color?: string, fallback = '#142847'): string {
@@ -63,16 +63,22 @@ function sanitizeBrandColor(color?: string, fallback = '#142847'): string {
   }, [branding]);
 
   const loadBootstrap = useCallback(async () => {
-    setLoading((prev) => prev || !readWebCache<CachedBootstrap>('bootstrap'));
-    setLoadStage('CONNECTING');
-    setLoadElapsedSec(0);
+    const hasCache = Boolean(readWebCache<CachedBootstrap>('bootstrap'));
+    setLoading((prev) => prev || !hasCache);
+    setLoadStage('AUTHENTICATING');
     setBootError('');
     try {
-      setLoadStage('SYNCING');
-      const boot = await webApi.getBootstrap();
+      setLoadStage('LOADING_CONFIG');
+      const bootPromise = webApi.getBootstrap();
+      setLoadStage('SYNCING_WORKSPACE');
+      const boot = await bootPromise;
+      setLoadStage('VERIFYING');
       const bFull = boot.branding as WebBrandingFull;
       const uFull = boot.user as WebUserFull;
       setLoadStage('READY');
+      if (!hasCache) {
+        await new Promise((resolve) => window.setTimeout(resolve, 180));
+      }
       setUser(uFull);
       setBranding(bFull);
       setLists(boot.lists);
@@ -90,6 +96,7 @@ function sanitizeBrandColor(color?: string, fallback = '#142847'): string {
       } else {
         const cached = readWebCache<CachedBootstrap>('bootstrap');
         if (!cached || !cached.user || !cached.branding) {
+          setLoadStage('ERROR');
           setBootError(err instanceof Error ? err.message : 'Unable to connect to SnapNPay API. Please retry.');
         }
       }
@@ -97,17 +104,6 @@ function sanitizeBrandColor(color?: string, fallback = '#142847'): string {
       setLoading(false);
     }
   }, []);
-
-  useEffect(() => {
-    if (!loading || (user && branding)) {
-      setLoadElapsedSec(0);
-      return;
-    }
-    const t = window.setInterval(() => {
-      setLoadElapsedSec((s) => s + 1);
-    }, 1000);
-    return () => window.clearInterval(t);
-  }, [loading, user, branding]);
 
   useEffect(() => {
     if (hasToken) {
@@ -177,63 +173,23 @@ function sanitizeBrandColor(color?: string, fallback = '#142847'): string {
   }
 
   if (loading && (!user || !branding)) {
-    const stageText =
-      loadStage === 'CONNECTING'
-        ? 'Connecting securely to SnapNPay API…'
-        : loadStage === 'SYNCING'
-          ? 'Syncing profile, policy rules & dropdown options…'
-          : 'Finalizing workspace…';
-    const isSlow = loadElapsedSec >= 10;
     return (
-      <div className="auth-center">
-        <div className="card" style={{ textAlign: 'center', maxWidth: 400, width: '100%' }}>
-          <div className="brand-logo-box" style={{ margin: '0 auto 12px', width: 54, height: 54 }}>
-            <GuardiansUmbrellaSvg size={32} />
-          </div>
-          <h2 className="font-display">Loading SnapNPay…</h2>
-          <p style={{ fontSize: 13, color: 'var(--muted)', margin: '6px 0 10px' }}>
-            {stageText} ({loadElapsedSec}s)
-          </p>
-          <div style={{ textAlign: 'left', fontSize: 12, color: 'var(--muted)', background: 'var(--surface-2)', border: '1px solid var(--border)', borderRadius: 10, padding: '8px 12px', marginBottom: 12, display: 'grid', gap: 4 }}>
-            <div>✓ Authenticated session</div>
-            <div>{loadStage === 'READY' ? '✓' : '•'} Fetching Google Sheet &amp; policy config</div>
-          </div>
-          {isSlow ? (
-            <div style={{ display: 'flex', gap: 8, justifyContent: 'center', flexWrap: 'wrap' }}>
-              <button type="button" className="btn btn-primary" onClick={() => void loadBootstrap()}>
-                Retry Sync
-              </button>
-              <button type="button" className="btn btn-secondary" onClick={() => void handleSignOut()}>
-                Sign Out
-              </button>
-            </div>
-          ) : null}
-        </div>
-      </div>
+      <LoadingScreen
+        stage={loadStage}
+        targetProgress={STAGE_PROGRESS_MAP[loadStage]}
+      />
     );
   }
 
   if (!user || !branding) {
     return (
-      <div className="auth-center">
-        <div className="card" style={{ textAlign: 'center', maxWidth: 420, width: '100%' }}>
-          <div className="brand-logo-box" style={{ margin: '0 auto 12px' }}>
-            <GuardiansUmbrellaSvg size={28} />
-          </div>
-          <h2 className="font-display">Unable to Load Workspace</h2>
-          <p className="muted" style={{ marginBottom: 16 }}>
-            {bootError || 'SnapNPay could not load your profile and organization rules.'}
-          </p>
-          <div style={{ display: 'flex', gap: 10, justifyContent: 'center', flexWrap: 'wrap' }}>
-            <button type="button" className="btn btn-primary" onClick={() => void loadBootstrap()}>
-              Retry Connection
-            </button>
-            <button type="button" className="btn btn-secondary" onClick={() => void handleSignOut()}>
-              Sign Out
-            </button>
-          </div>
-        </div>
-      </div>
+      <LoadingScreen
+        stage="ERROR"
+        targetProgress={0}
+        errorMessage={bootError || 'SnapNPay could not load your profile and organization rules.'}
+        onRetry={() => void loadBootstrap()}
+        onSignOut={() => void handleSignOut()}
+      />
     );
   }
 

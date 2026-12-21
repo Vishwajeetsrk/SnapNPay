@@ -10,6 +10,8 @@ import { ApiError, mobileApi, registerMobileSessionHandlers } from '../api/clien
 import { mobileExtendedApi } from '../api/extendedClient';
 import { GuardiansUmbrellaSvg, SnapNPayLogo } from '../components/BrandMark';
 import { PrimaryButton, ProfileBadge } from '../components/UiComponents';
+import { LoadingScreen } from '../components/LoadingScreen';
+import { STAGE_PROGRESS_MAP, type LoadingStage } from '../utils/loadingProgress';
 import { APP_FONTS, applyMobileBranding, DEFAULT_MOBILE_THEME as T } from '../constants/theme';
 import { IOS_MERRIWEATHER_FAMILY } from '../constants/fontResolver';
 import { ForgotPasswordScreen } from '../screens/auth/ForgotPasswordScreen';
@@ -531,23 +533,30 @@ export function RootNavigator() {
   }, [authenticated, qc]);
 
   if (booting) {
-    const label =
-      bootPct < 40
-        ? 'Connecting workspace…'
-        : bootPct < 75
-          ? 'Checking session & rules…'
-          : 'Loading SnapNPay…';
+    const bootStage: LoadingStage =
+      bootPct >= 100
+        ? 'READY'
+        : bootPct >= 75
+          ? 'SYNCING_WORKSPACE'
+          : bootPct >= 45
+            ? 'LOADING_DROPDOWNS'
+            : bootPct >= 25
+              ? 'LOADING_CONFIG'
+              : 'AUTHENTICATING';
     return (
-      <View style={{ flex: 1, backgroundColor: T.warmSurface, alignItems: 'center', justifyContent: 'center', padding: 28 }}>
-        <SnapNPayLogo size={76} />
-        <Text style={{ fontSize: 26, fontWeight: '800', color: T.deepGreen, marginTop: 14 }}>SnapNPay</Text>
-        <Text style={{ fontSize: 13.5, fontWeight: '700', color: T.primary, marginTop: 14 }}>
-          {label} {bootPct}%
-        </Text>
-        <View style={{ width: 220, height: 8, borderRadius: 999, backgroundColor: '#E2E8F0', marginTop: 10, overflow: 'hidden' }}>
-          <View style={{ width: `${bootPct}%`, height: '100%', backgroundColor: T.primary, borderRadius: 999 }} />
-        </View>
-      </View>
+      <LoadingScreen
+        stage={bootStage}
+        targetProgress={Math.max(1, bootPct)}
+      />
+    );
+  }
+
+  if (authenticated && bootQuery.isLoading && !bootQuery.data) {
+    return (
+      <LoadingScreen
+        stage="SYNCING_WORKSPACE"
+        targetProgress={STAGE_PROGRESS_MAP.SYNCING_WORKSPACE}
+      />
     );
   }
 
@@ -557,19 +566,13 @@ export function RootNavigator() {
         ? bootQuery.error.message
         : 'Unable to load your SnapNPay profile and workspace rules.';
     return (
-      <View style={{ flex: 1, backgroundColor: T.warmSurface, alignItems: 'center', justifyContent: 'center', padding: 24 }}>
-        <SnapNPayLogo size={68} />
-        <Text style={{ fontSize: 20, fontWeight: '800', color: T.deepGreen, marginTop: 14, textAlign: 'center' }}>
-          Unable to Load Workspace
-        </Text>
-        <Text style={{ fontSize: 13.5, color: T.muted, textAlign: 'center', marginTop: 8, lineHeight: 20, maxWidth: 320 }}>
-          {errMsg}
-        </Text>
-        <View style={{ width: '100%', maxWidth: 260, gap: 10, marginTop: 18 }}>
-          <PrimaryButton label="Retry Connection" iconName="refresh-outline" onPress={() => void bootQuery.refetch()} />
-          <PrimaryButton label="Sign Out" iconName="log-out-outline" variant="secondary" onPress={() => void handleSignOut()} />
-        </View>
-      </View>
+      <LoadingScreen
+        stage="ERROR"
+        targetProgress={0}
+        errorMessage={errMsg}
+        onRetry={() => void bootQuery.refetch()}
+        onSignOut={() => void handleSignOut()}
+      />
     );
   }
 
