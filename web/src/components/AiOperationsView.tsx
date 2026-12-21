@@ -12,6 +12,7 @@ import {
   AlertTriangle,
   Bell,
   Bot,
+  Check,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
@@ -47,6 +48,15 @@ import {
   type ToolOperationalStatus,
 } from "@/components/ui/tool-calls-section";
 import { AgentPlanning } from "@/components/ui/ai-planning";
+import {
+  PromptTray,
+  ANTHROPIC as PT_ANTHROPIC,
+  OPENAI as PT_OPENAI,
+  GOOGLE as PT_GOOGLE,
+  type TrayModel,
+  type TrayMode,
+} from "@/components/ui/prompt-tray";
+import { RunCard, type RunCardStep } from "@/components/ui/run-card";
 import { ModelPicker, type ModelPickerProvider } from "@/components/ui/model-picker";
 import {
   ActivityAndSystemPanel,
@@ -143,7 +153,7 @@ const AssistantSummaryMarkdown = () => (
   <MarkdownTextPrimitive
     remarkPlugins={[remarkGfm]}
     smooth={false}
-    className="text-[15px] leading-relaxed text-[#1A1F2E] [&_p]:m-0 [&_p+p]:mt-2 [&_ul]:my-1.5 [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:my-1.5 [&_ol]:list-decimal [&_ol]:pl-5 [&_code]:rounded [&_code]:bg-[#F3F1EF] [&_code]:px-1.5 [&_code]:py-0.5 [&_code]:text-[13px]"
+    className="text-[15px] leading-[1.68] text-[#1A1F2E] [&_h1]:mt-3 [&_h1]:text-lg [&_h1]:font-bold [&_h2]:mt-3 [&_h2]:text-base [&_h2]:font-bold [&_h3]:mt-2.5 [&_h3]:text-sm [&_h3]:font-bold [&_p]:m-0 [&_p+p]:mt-2.5 [&_ul]:my-2 [&_ul]:list-disc [&_ul]:pl-5 [&_ul>li+li]:mt-1 [&_ol]:my-2 [&_ol]:list-decimal [&_ol]:pl-5 [&_ol>li+li]:mt-1 [&_a]:font-medium [&_a]:text-[#0052CC] [&_a]:underline [&_a]:underline-offset-2 hover:[&_a]:text-[#003d99] [&_blockquote]:my-2.5 [&_blockquote]:border-l-3 [&_blockquote]:border-[#0052CC]/40 [&_blockquote]:pl-3.5 [&_blockquote]:text-[#475569] [&_pre]:my-2.5 [&_pre]:overflow-x-auto [&_pre]:rounded-xl [&_pre]:bg-[#1A1F2E] [&_pre]:p-3.5 [&_pre]:text-xs [&_pre]:text-[#F8FAFC] [&_code]:rounded [&_code]:bg-[#F3F1EF] [&_code]:px-1.5 [&_code]:py-0.5 [&_code]:text-[13px] [&_pre_code]:bg-transparent [&_pre_code]:p-0 [&_pre_code]:text-inherit"
   />
 );
 
@@ -184,6 +194,7 @@ function AssistantMessageCard({
 }) {
   const [techOpen, setTechOpen] = useState(false);
   const [confirmAprId, setConfirmAprId] = useState<string | null>(null);
+  const [copiedAnswer, setCopiedAnswer] = useState(false);
   const res = turn.result;
   if (!res) return null;
 
@@ -191,6 +202,24 @@ function AssistantMessageCard({
   const hasDiagnosticSummary = Boolean(res.whatHappened || res.why || res.result);
   const isComplexTurn = toolCalls.length > 0 || hasDiagnosticSummary || Boolean(res.nextStep);
   const summaryImpactText = toFriendlyText(res.result || res.nextStep || "");
+
+  const handleCopyFullAnswer = async () => {
+    const parts = [
+      res.summary ? toFriendlyText(res.summary) : "",
+      res.whatHappened ? `Problem: ${toFriendlyText(res.whatHappened)}` : "",
+      res.why ? `Cause: ${toFriendlyText(res.why)}${res.where ? ` (${toFriendlyText(res.where)})` : ""}` : "",
+      summaryImpactText ? `Result: ${summaryImpactText}` : "",
+      res.links?.length ? `Links:\n${res.links.map((l) => `- ${l.label}: ${l.url}`).join("\n")}` : "",
+    ].filter(Boolean);
+    try {
+      await navigator.clipboard?.writeText(parts.join("\n\n"));
+      setCopiedAnswer(true);
+      onCopySuccess("Answer copied to clipboard.");
+      window.setTimeout(() => setCopiedAnswer(false), 1800);
+    } catch {
+      // Ignore clipboard permission errors
+    }
+  };
 
   return (
     <div className="flex gap-3 md:gap-4 max-w-full sm:max-w-3xl">
@@ -204,22 +233,33 @@ function AssistantMessageCard({
         </div>
       </div>
 
-      <div className="min-w-0 flex-1 space-y-4 pt-0.5">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="text-xs font-bold text-[#1A1F2E]">SnapNPay AI</span>
-          <span className="inline-flex items-center gap-1 rounded-full border border-[#E8E6E3] bg-white px-2 py-0.5 text-[11px] font-medium text-[#64748b]">
-            {res.providerUsed}
-          </span>
-          <span
-            className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold ${
-              /HIGH|CRITICAL/i.test(res.risk)
-                ? "bg-amber-100 text-amber-900"
-                : "bg-[#f0f7f2] text-[#2D7F4A]"
-            }`}
+      <div className="min-w-0 flex-1 rounded-2xl border border-[#E8E6E3] bg-white p-4 sm:p-5 shadow-xs space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#F3F1EF] pb-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-xs font-bold text-[#1A1F2E]">SnapNPay AI</span>
+            <span className="inline-flex items-center gap-1 rounded-full border border-[#E8E6E3] bg-[#faf9f7] px-2 py-0.5 text-[11px] font-medium text-[#64748b]">
+              {res.providerUsed}
+            </span>
+            <span
+              className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+                /HIGH|CRITICAL/i.test(res.risk)
+                  ? "bg-amber-100 text-amber-900"
+                  : "bg-[#dcfce7] text-[#166534]"
+              }`}
+            >
+              <CheckCircle2 size={11} />
+              {res.risk === "LOW" || res.risk === "LEVEL_1_READ" ? "Read-only check" : `${res.risk} risk`}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => void handleCopyFullAnswer()}
+            className="inline-flex min-h-[30px] cursor-pointer items-center gap-1.5 rounded-lg border border-[#E8E6E3] bg-[#faf9f7] px-2.5 py-1 text-[11.5px] font-semibold text-[#475569] transition-colors hover:border-[#0052CC]/40 hover:bg-[#f0f5ff] hover:text-[#0052CC]"
+            title="Copy formatted answer"
           >
-            <CheckCircle2 size={11} />
-            {res.risk === "LOW" || res.risk === "LEVEL_1_READ" ? "Read-only check" : `${res.risk} risk`}
-          </span>
+            {copiedAnswer ? <Check size={12} className="text-[#16a34a]" /> : <Copy size={12} />}
+            {copiedAnswer ? "Copied" : "Copy"}
+          </button>
         </div>
 
         <div>
@@ -711,6 +751,38 @@ export function AiOperationsView() {
     return out;
   }, [liveCatalog, overview?.modelCatalog, overview?.providers, mode]);
 
+  const trayModels = useMemo<TrayModel[]>(() => {
+    const iconFor = (pk?: string) =>
+      pk === "CLAUDE" ? PT_ANTHROPIC : pk === "OPENAI" ? PT_OPENAI : pk === "GEMINI" ? PT_GOOGLE : <OpenRouterIcon size={16} />;
+    return mascotModels.map((m) => ({
+      id: m.id,
+      name: `${m.name}${m.available ? "" : " (Key Needed)"}`,
+      short: m.name,
+      icon: iconFor(m.providerKey),
+      group: m.provider,
+    }));
+  }, [mascotModels]);
+
+  const trayModes = useMemo<TrayMode[]>(
+    () => [
+      { id: "DIAGNOSE", label: "Diagnose", note: "Find out what is wrong", color: "#0052CC", placeholder: "Describe the issue or paste an RNP-... ID", icon: <Bot size={15} /> },
+      { id: "FIX", label: "Fix", note: "Prepare a safe repair plan", color: "#16a34a", placeholder: "Describe what you want safely repaired", icon: <Wrench size={15} /> },
+      { id: "VERIFY", label: "Verify", note: "Check Sheets, Drive & Sync", color: "#7c3aed", placeholder: "Verify a claim, user mapping, or sheet", icon: <CheckCircle2 size={15} /> },
+      { id: "EXPLAIN", label: "Explain", note: "Plain-language explanation", color: "#0f766e", placeholder: "Ask for a clear explanation", icon: <Bell size={15} /> },
+      { id: "AUDIT", label: "Audit", note: "Security & RBAC audit", color: "#b45309", placeholder: "Audit permissions, logs, or rules", icon: <Clock size={15} /> },
+    ],
+    [],
+  );
+
+  const activeRunSteps = useMemo<RunCardStep[]>(() => {
+    if (!runningId) return [];
+    return [
+      { id: "validate", title: "Checking admin permissions", icon: "lock", state: "done", duration: 0.3 },
+      { id: "bridge", title: "Inspecting Sheet & Drive", icon: "cloud", state: elapsedSec >= 2 ? "done" : "running", duration: elapsedSec >= 2 ? 1.7 : undefined },
+      { id: "synth", title: `Synthesizing via ${activeProvider}`, icon: "spark", state: elapsedSec >= 2 ? "running" : "pending" },
+    ];
+  }, [runningId, elapsedSec, activeProvider]);
+
   const latestAssistantResult = useMemo(() => {
     for (let i = conversation.length - 1; i >= 0; i--) {
       if (conversation[i].role === "assistant" && conversation[i].result) {
@@ -1030,13 +1102,21 @@ export function AiOperationsView() {
                     </ThreadPrimitive.Messages>
 
                     {runningId ? (
-                      <div className="flex gap-3 md:gap-4 max-w-full sm:max-w-3xl">
-                        <div className="flex-shrink-0 mt-1">
-                          <div className="w-8 h-8 md:w-9 md:h-9 rounded-full bg-[#1A1F2E] text-white flex items-center justify-center shadow-xs">
-                            <Bot size={16} className="snp-spin" />
-                          </div>
+                      <div className="flex flex-col items-start gap-2 max-w-full sm:max-w-3xl">
+                        <div className="w-full max-w-[340px]">
+                          <RunCard
+                            status="running"
+                            steps={activeRunSteps}
+                            current={elapsedSec >= 2 ? "synth" : "bridge"}
+                            elapsed={elapsedSec}
+                            size={1.15}
+                            title="SnapNPay AI Background Run"
+                            accent="#0052CC"
+                            success="#16a34a"
+                            onStop={() => void handleStopAgent()}
+                          />
                         </div>
-                        <div className="flex-1 space-y-2">
+                        <div className="w-full">
                           <AgentPlanning
                             title={`Analyzing SnapNPay workspace (${elapsedSec}s)`}
                             steps={[
@@ -1058,15 +1138,6 @@ export function AiOperationsView() {
                               },
                             ]}
                           />
-                          <div className="flex justify-end">
-                            <button
-                              type="button"
-                              className="min-h-[36px] px-3.5 py-1.5 rounded-xl bg-rose-600 text-white text-xs font-semibold border-0 cursor-pointer flex items-center gap-1.5"
-                              onClick={() => void handleStopAgent()}
-                            >
-                              <OctagonX size={13} /> Stop
-                            </button>
-                          </div>
                         </div>
                       </div>
                     ) : null}
@@ -1120,49 +1191,51 @@ export function AiOperationsView() {
                       </div>
                     </div>
 
-                    <AiMascotInput
-                      showWelcome={false}
-                      showMascot={false}
-                      showFooterHint
-                      quickActions={QUICK_SHORTCUTS}
-                      onQuickAction={(qa) => {
-                        if (qa.mode) setMode(qa.mode as AiMode);
-                        setDraftPrompt(qa.prompt);
+                    <PromptTray
+                      models={trayModels}
+                      selectedModelId={selectedModel || overview?.providers[activeProvider]?.model || trayModels[0]?.id}
+                      onModelChange={(chosenId) => {
+                        const found = mascotModels.find((m) => m.id === chosenId);
+                        if (found?.providerKey && found.providerKey !== "SYSTEM") {
+                          setSelectedProvider(found.providerKey as AiProviderId);
+                        }
+                        setSelectedModel(chosenId);
+                      }}
+                      modes={trayModes}
+                      selectedModeId={mode}
+                      onModeChange={(nextMode) => {
+                        if (nextMode) setMode(nextMode as AiMode);
                       }}
                       value={draftPrompt}
-                      onChange={setDraftPrompt}
-                      isProcessing={Boolean(runningId)}
-                      onCancel={() => void handleStopAgent()}
-                      onOpenProviders={() => setSubTab("PROVIDERS")}
-                      models={mascotModels}
-                      selectedModelId={selectedModel || overview?.providers[activeProvider]?.model || mascotModels[0]?.id}
-                      defaultModelId={overview?.providers[activeProvider]?.model || "gemini-3.5-flash-lite"}
-                      onModelSelect={(chosen) => {
-                        if (chosen.providerKey && chosen.providerKey !== "SYSTEM") {
-                          setSelectedProvider(chosen.providerKey as AiProviderId);
-                          setSelectedModel(chosen.id);
-                        }
-                      }}
-                      onEffortChange={(nextEffort) => {
-                        if (nextEffort) setMode(nextEffort as AiMode);
-                      }}
-                      enableVoice
-                      enableWebSearch={false}
-                      enableAttachments
+                      onValueChange={setDraftPrompt}
+                      busy={Boolean(runningId)}
+                      onStop={() => void handleStopAgent()}
                       placeholder="Ask SnapNPay AI anything… (e.g. Check today's failed expenses, Trace RNP-...)"
-                      onSubmit={async ({ prompt: textPrompt, model: chosenModel, attachedFile: picked }) => {
+                      onSend={async (msg) => {
+                        const found = mascotModels.find((m) => m.id === msg.model);
                         const chosenProv =
-                          chosenModel.providerKey && chosenModel.providerKey !== "SYSTEM"
-                            ? (chosenModel.providerKey as AiProviderId)
+                          found?.providerKey && found.providerKey !== "SYSTEM"
+                            ? (found.providerKey as AiProviderId)
                             : activeProvider;
                         if (chosenProv) setSelectedProvider(chosenProv);
-                        if (chosenModel.id) setSelectedModel(chosenModel.id);
-                        const filePayload =
-                          picked && picked.textContent !== undefined
-                            ? { filename: picked.name, content: picked.textContent }
-                            : null;
+                        if (msg.model) setSelectedModel(msg.model);
+                        let filePayload: { filename: string; content: string } | null = null;
+                        const firstFile = msg.files[0];
+                        if (firstFile) {
+                          if (firstFile.text !== undefined) {
+                            filePayload = { filename: firstFile.name, content: firstFile.text };
+                          } else if (firstFile.file) {
+                            try {
+                              const content = await firstFile.file.text();
+                              filePayload = { filename: firstFile.name, content };
+                            } catch {
+                              filePayload = null;
+                            }
+                          }
+                        }
+                        const runMode = (msg.mode as AiMode) || mode;
                         setDraftPrompt("");
-                        await handleRunQuery(textPrompt, mode, filePayload);
+                        await handleRunQuery(msg.text, runMode, filePayload);
                       }}
                     />
                   </div>

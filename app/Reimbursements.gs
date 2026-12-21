@@ -364,6 +364,17 @@ function finalizeSyncToEmployeeSheet_(user, reimbursementId, payloadForSheet, am
     : 'N/A';
   let mailRes = { ok: true, recipients: [user.email] };
   try {
+    const detailSummary = [
+      'Date: ' + formatDateValueForSheet_(payloadForSheet.expenseDate, runtime.app.timezone),
+      'Type: ' + (payloadForSheet.expenseType || '-'),
+      'Location: ' + (payloadForSheet.location || '-'),
+      payloadForSheet.cciName ? ('CCI: ' + payloadForSheet.cciName) : '',
+      payloadForSheet.modeOfTransport ? ('Transport: ' + payloadForSheet.modeOfTransport) : '',
+      payloadForSheet.projectAdmin ? ('Project: ' + payloadForSheet.projectAdmin) : '',
+      payloadForSheet.expenseDetails ? ('Details: ' + payloadForSheet.expenseDetails) : '',
+      payloadForSheet.comments ? ('Comments: ' + payloadForSheet.comments) : '',
+      'Recorded in sheet "' + user.sheetName + '" at row ' + syncRes.targetRow + '.'
+    ].filter(Boolean).join(' • ');
     mailRes = sendTemplatedNotification_('SUBMISSION_SYNCED', user, {
       reimbursementId: reimbursementId,
       status: 'SYNCED',
@@ -375,7 +386,8 @@ function finalizeSyncToEmployeeSheet_(user, reimbursementId, payloadForSheet, am
       targetRow: syncRes.targetRow,
       billUrls: syncRes.billUrls.join('\n'),
       gpayUrl: syncRes.gpayUrl || '',
-      details: 'Recorded in sheet "' + user.sheetName + '" at row ' + syncRes.targetRow + '.'
+      commentUrl: syncRes.commentUrl || '',
+      details: detailSummary
     }, runtime, ss);
   } catch (mailErr) {
     console.warn('[Reimbursements] Email dispatch deferred:', mailErr);

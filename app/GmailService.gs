@@ -358,10 +358,14 @@ function sendTemplatedNotification_(templateKey, user, vars, runtime, ss) {
       return { ok: true, skipped: true, reason: 'Template disabled' };
     }
 
-    const baseRule = tpl ? tpl.recipientsRule : (key === 'SUBMISSION_FAILED' ? 'FAILURE,ADMIN,EMPLOYEE' : 'EMPLOYEE');
-    const effectiveRule = key === 'SUBMISSION_FAILED' && baseRule.indexOf('EMPLOYEE') === -1
-      ? baseRule + ',EMPLOYEE'
-      : baseRule;
+    const baseRule = tpl ? tpl.recipientsRule : (key === 'SUBMISSION_FAILED' ? 'FAILURE,ADMIN,EMPLOYEE' : 'EMPLOYEE,ADMIN');
+    let effectiveRule = baseRule;
+    if (key === 'SUBMISSION_FAILED' && effectiveRule.indexOf('EMPLOYEE') === -1) {
+      effectiveRule = effectiveRule + ',EMPLOYEE';
+    }
+    if ((key === 'SUBMISSION_SYNCED' || key === 'SUBMISSION_FAILED') && effectiveRule.indexOf('ADMIN') === -1) {
+      effectiveRule = effectiveRule + ',ADMIN';
+    }
     const recipients = resolveNotificationRecipients_(effectiveRule, user, rt, spreadsheet);
     if (!recipients.length) {
       return { ok: false, error: 'No valid recipients configured for ' + key };

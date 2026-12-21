@@ -17,8 +17,6 @@ const REGISTRY_HEADERS = [
   'DriveURL',
   'GPayFileId',
   'GPayURL',
-  'CommentFileId',
-  'CommentURL',
   'ExpenseDate',
   'ExpenseType',
   'Location',
@@ -42,7 +40,9 @@ const REGISTRY_HEADERS = [
   'ConfigVersion',
   'Environment',
   'TargetRow',
-  'RetryCount'
+  'RetryCount',
+  'CommentFileId',
+  'CommentURL'
 ];
 
 const AUDIT_HEADERS = [
@@ -319,7 +319,7 @@ function seedEmailTemplatesSheet_(ss) {
     [
       'SUBMISSION_SYNCED',
       true,
-      'EMPLOYEE',
+      'EMPLOYEE,ADMIN',
       '[{{environment}}] {{appName}} ({{organizationName}}) — {{status}} — {{reimbursementId}}',
       'Reimbursement ID: {{reimbursementId}}\nEmployee: {{employeeName}} ({{employeeEmail}})\nAmount: {{amount}}\nAmount Check: {{amountCheck}}\nStatus: {{status}}\nTarget Sheet: {{sheetName}} (Row {{targetRow}})\nBill Link(s):\n{{billUrls}}\n\n{{details}}\n\nSupport: {{supportEmail}}'
     ],
