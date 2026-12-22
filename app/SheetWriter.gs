@@ -23,6 +23,7 @@ const DEFAULT_SUMMARY_MARKERS_ = [
 ];
 
 const DATE_RANGE_FOOTER_RE_ = /\b\d{1,2}\s+[A-Za-z]{3,9}(?:\s+\d{2,4})?\s*[-–—to]+\s*\d{1,2}\s+[A-Za-z]{3,9}(?:\s+\d{2,4})?\b/i;
+const RAISED_FOOTER_RE_ = /^\s*(raised\s+on|prepared\s+on|submitted\s+on|total\s+as\s+on)\b/i;
 
 function getSummaryFooterMarkers_(rt) {
   const custom = rt && rt.app && Array.isArray(rt.app.summaryFooterMarkers) && rt.app.summaryFooterMarkers.length
@@ -31,8 +32,9 @@ function getSummaryFooterMarkers_(rt) {
   return custom || DEFAULT_SUMMARY_MARKERS_;
 }
 
-function isCellNonEmpty_(val, formula) {
+function isCellNonEmpty_(val, formula, note) {
   if (formula !== undefined && formula !== null && String(formula).trim() !== '') return true;
+  if (note !== undefined && note !== null && String(note).trim() !== '') return true;
   if (val === undefined || val === null) return false;
   if (val instanceof Date) return true;
   if (typeof val === 'number') return true;
@@ -72,6 +74,7 @@ function detectFooterRow(rowValues, rowFormulas, rt) {
   let nonEmptyCount = 0;
   let hasNumericTotalOnly = false;
   let hasDateRangeText = false;
+  let hasRaisedFooterText = false;
 
   for (let c = 0; c < Math.max(vals.length, fmls.length); c++) {
     const v = vals[c];
@@ -82,16 +85,19 @@ function detectFooterRow(rowValues, rowFormulas, rt) {
     if (DATE_RANGE_FOOTER_RE_.test(str)) {
       hasDateRangeText = true;
     }
+    if (RAISED_FOOTER_RE_.test(str)) {
+      hasRaisedFooterText = true;
+    }
     if (c >= 4 && typeof v === 'number' && !isCellNonEmpty_(vals[0], fmls[0]) && !isCellNonEmpty_(vals[1], fmls[1])) {
       hasNumericTotalOnly = true;
     }
   }
 
-  if (hasDateRangeText && !isCellNonEmpty_(vals[0], fmls[0])) {
-    return { isFooter: true, reason: 'Date-range footer row detected' };
+  if ((hasDateRangeText || hasRaisedFooterText) && !isCellNonEmpty_(vals[0], fmls[0])) {
+    return { isFooter: true, reason: hasRaisedFooterText ? 'Raised/summary footer row detected' : 'Date-range footer row detected' };
   }
-  // Single standalone total/amount value in amount/summary columns with empty Date & Type columns
-  if (nonEmptyCount === 1 && hasNumericTotalOnly && !isCellNonEmpty_(vals[0], fmls[0]) && !isCellNonEmpty_(vals[1], fmls[1])) {
+  // Standalone total/amount value in amount/summary columns with empty Date & Type columns
+  if (nonEmptyCount <= 2 && hasNumericTotalOnly && !isCellNonEmpty_(vals[0], fmls[0]) && !isCellNonEmpty_(vals[1], fmls[1])) {
     return { isFooter: true, reason: 'Standalone summary amount row detected' };
   }
   return { isFooter: false, reason: '' };
@@ -147,7 +153,8 @@ function insertSafeTransactionRow(sheet, insertAtRow, templateRow, numCols) {
  */
 function findWritableTransactionRow(sheet, primaryEndColumn, minDataRow, rt) {
   const floorRow = Math.max(3, Number(minDataRow || 4));
-  const scanCols = Math.max(1, primaryEndColumn || 15);
+  const sheetLastCol = typeof sheet.getLastColumn === 'function' ? Number(sheet.getLastColumn() || 0) : 0;
+  const scanCols = Math.max(1, primaryEndColumn || 15, sheetLastCol);
   const lastRow = Math.max(sheet.getLastRow(), floorRow - 1);
 
   if (lastRow < floorRow) {
@@ -158,6 +165,7 @@ function findWritableTransactionRow(sheet, primaryEndColumn, minDataRow, rt) {
   const range = sheet.getRange(floorRow, 1, rowCount, scanCols);
   const values = range.getValues();
   const formulas = typeof range.getFormulas === 'function' ? range.getFormulas() : [];
+  const notes = typeof range.getNotes === 'function' ? range.getNotes() : [];
 
   // 1. Scan bottom-up to detect any trailing summary/footer block at the bottom of the table.
   let trailingBoundaryRow = null;
@@ -168,8 +176,9 @@ function findWritableTransactionRow(sheet, primaryEndColumn, minDataRow, rt) {
     const rowNum = floorRow + i;
     const rVals = values[i] || [];
     const rFmls = formulas[i] || [];
+    const rNotes = notes[i] || [];
     const occupied = rVals.some(function(v, colIdx) {
-      return isCellNonEmpty_(v, rFmls[colIdx]);
+      return isCellNonEmpty_(v, rFmls[colIdx], rNotes[colIdx]);
     });
     if (!occupied) continue;
 

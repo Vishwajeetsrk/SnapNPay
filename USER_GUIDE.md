@@ -1,81 +1,62 @@
-# SnapNPay — Employee User Guide
+# SnapNPay — Employee User Guide (Web, Android & iOS)
 
-This guide explains how teammates open SnapNPay, submit expenses, handle amount mismatches, track history, and retry failed submissions.
-
----
-
-## 1. Signing In & Opening the App
-
-1. Open the SnapNPay Web App URL shared by your administrator on your phone or desktop browser.
-2. Sign in using your **official company Google Workspace account** (personal `@gmail.com` accounts are blocked).
-3. Wait for the identity banner at the top to show:
-   `Signed in as <Your Name> (<your-work-email>) — Role: EMPLOYEE`
-   - You do **not** pick your name, target Sheet tab, or Drive folder—SnapNPay routes them automatically on the server from your work email.
-   - If you see `"Your Google account is not authorized for SnapNPay"` or `"Google account identity is unavailable"`, see **Section 6** below.
+This guide explains how teammates sign in, submit expenses, upload bills, edit/resubmit claims, and check status across the **Website** and **Android / iOS Apps**.
 
 ---
 
-## 2. How to Submit a New Reimbursement
+## 1. Signing In
 
-Under **Submit & My Entries → New Reimbursement**:
+1. Open the SnapNPay Web Portal or Mobile App.
+2. Sign in using your **official work account** (`@godreams.org` or an authorized email added by Admin) via:
+   - **Continue with Google**, or
+   - **Work Email + Password** *(use **Forgot Password** to set/reset your password anytime)*.
+3. Your Name, Role, Sheet Tab, and Drive Bills/Notes folders are linked automatically — you never have to select them manually.
 
-1. **Date \***: Defaults to today's date (`YYYY-MM-DD`). Change it to the actual date of the expense (future dates are blocked unless enabled by policy).
-2. **Amount (INR) \***: Enter the positive numeric amount you paid (up to 2 decimal places, e.g. `250` or `145.50`).
-3. **Type of expense \***: Select from the approved dropdown list (e.g. `Intracity`, `Intercity`, `Food Allowance`, `Accommodation`, `Worshop / Trainings`).
-4. **Location \***: Select the city code from the dropdown (e.g. `BLR`, `CHN`, `COK`, `DEL`, `HYD`, `KOL`, `MUM`).
-5. **CCI Name** *(optional unless required by org policy)*: Select the Child Care Institution if the expense relates to a visit.
-6. **Mode of transport** *(optional)*: Select how you traveled (`App-based`, `Bike`, `Bus`, `Local`, `Scooter`).
-7. **Project / Admin**: Pre-filled with your default project if configured; change if the expense belongs to another project.
-8. **Expense details \***: Enter a clear description (for example: `Auto: Home to CCI`).
-9. **Bill(s) \***: Tap **Choose Files** to take a photo with your phone camera or select 1 or more existing bill files (`JPEG`, `PNG`, `WEBP`, or `PDF`, within the size/count limit shown next to the label—default `8 MB` each, up to `5` files).
-10. **Comments** *(optional)*: Add any helpful context for finance.
-11. **GPay / Payment screenshot** *(optional)*: Attach payment proof if paying without a printed receipt or if asked by policy.
-12. Tap **Submit reimbursement** once and wait until the button finishes processing.
-    - Never worry about accidental double-clicks: SnapNPay locks the button during upload and uses an idempotency request ID (`clientRequestId`) so duplicate taps never create two entries.
+---
+
+## 2. Submitting a New Expense (11 Guided Steps)
+
+Tap **New Expense** (`+ New` on mobile) and complete the 10 user-entered fields, then review and submit:
+
+1. **Date:** Expense date (`YYYY-MM-DD`).
+2. **Type of Expense:** Choose one from the active dropdown list (e.g., `Accommodation`, `Food Allowance`, `Intercity`, `Intracity`, `Worshop / Trainings`).
+3. **Location:** Choose one city/location (e.g., `BLR`, `CHN`, `COK`, `DEL`, `HYD`, `KOL`, `MUM`).
+4. **CCI Name:** Select the Child Care Institution (or leave blank unless required for Travel claims by policy).
+5. **Mode of Transport:** Choose `App-based`, `Local`, or `Scooter` (or skip if not applicable).
+6. **Expense Details:** Short description (e.g., `Bus: BLR to COK`, `Lunch`, `Scooter`).
+7. **Bills (Up to 5 files):**
+   - Take a photo with **Camera** or choose from **Gallery / PDF** (`JPG`, `JPEG`, `PNG`, `WebP`, `PDF`, max 5 files).
+   - Preview thumbnails and remove/crop/rotate before submitting.
+8. **Amount (INR):** Total claimed amount.
+9. **Comments & Comment Photo (Optional):**
+   - Add an optional note for Finance, and optionally attach 1 **Comment / Note photo**.
+   - In Google Sheet, the Comments cell shows your comment (or `Comment Photo Attached` with a clickable Drive link to the photo).
+10. **Project / Admin:** Select your Project / Admin (pre-filled if your account has a Default Project).
+11. **Review & Submit:**
+   - Review all fields and bill previews, then tap **Submit Expense**.
+   - Real byte-by-byte upload progress (`1%–100%`) shows bills uploading (maximum 2 at a time) and verifying in Google Drive + Google Sheet.
+   - If you are offline or a temporary workspace timeout happens, SnapNPay keeps your claim safely saved on your device (`Retry Now`) so you can retry without creating duplicate Sheet rows.
 
 ---
 
 ## 3. What Happens After You Submit
 
-When your submission succeeds:
-- SnapNPay generates a permanent unique **Reimbursement ID** (`RNP-YYYYMMDD-XXXXXXXX`).
-- Your bill file(s) are saved directly into **your mapped Google Drive folder**.
-- A new row is safely added to the next blank row of **your Google Sheet tab** with clickable Google Drive link(s) in the `Bills` column.
-- You receive a confirmation email (if employee notifications are enabled).
-- Your new entry appears immediately under **My Submissions**.
+- A unique **Reimbursement ID** (`RNP-YYYYMMDD-XXXXXXXX`) is generated.
+- Bill files are uploaded to your private **`bills/<Your Name>`** Google Drive folder.
+- Any Comment Photo is uploaded to your **`Gpay-Proofs_Notes/<Your Name>`** Drive folder.
+- A new row is safely written to the **next completely blank row** (above any `Total` / `Raised on ...` summary footer) in your Sheet tab, with clickable `Bill` and `Comment` Drive links.
+- Confirmation emails with full details and links are sent to you and Admin.
 
 ---
 
-## 4. Handling an Amount Mismatch (`NEEDS_JUSTIFICATION`)
+## 4. Tracking, Editing & Fixing Issues (`My Submissions`)
 
-When automated OCR is enabled and detects that the bill total differs from your entered amount:
-1. SnapNPay saves your uploaded bill in Drive and pauses before writing to your Sheet tab with status **`NEEDS_JUSTIFICATION`**.
-2. The **Amount Mismatch Justification** card opens automatically showing the detected bill OCR amount and difference:
-   - Enter a clear explanation in **Why is the bill amount different? \*** (for example: `Toll + waiting charge included` or `Shared ride split`).
-   - Attach a **GPay / Payment screenshot** (optional unless marked `* required on mismatch` by your organization).
-   - Tap **Complete justification**.
-3. If you closed the page before completing justification, open **My Submissions** later and click **Add Justification** next to that `NEEDS_JUSTIFICATION` entry.
+Open **Submissions** (`My Submissions`) to view all your claims, search, filter by status, or open Sheet & Receipt links:
 
----
-
-## 5. Checking Status & Retrying Failures (`My Submissions`)
-
-Every entry under **My Submissions** shows its Reimbursement ID, date, amount, status badge, and clickable `Bill` link(s):
-
-| Status | Meaning | Action Needed |
+| Status / Check | Meaning | What You Can Do |
 |---|---|---|
-| `SYNCED` | Bill uploaded to Drive, row added to your Sheet tab, email sent | Done |
-| `PENDING` *(AmountCheck)* | `OCR_MODE=MANUAL`, OCR unavailable, or low OCR confidence; awaiting finance/admin verification | None unless asked by finance |
-| `NEEDS_JUSTIFICATION` | Amount differs from OCR reading | Click **Add Justification** and submit comments |
-| `SYNCED_NOTIFICATION_FAILED` | Sheet row and Drive upload succeeded, but email failed | Click **Retry** to resend email (never creates a duplicate Sheet row) |
-| `FAILED_RETRYABLE` | Temporary Drive or Sheet error interrupted processing | Click **Retry** once the issue is resolved (or resubmit if the bill never uploaded) |
-
----
-
-## 6. Common Employee Errors
-
-- **`Only official work email accounts are allowed`**: Switch browser profiles to your work Google Workspace account.
-- **`Your Google account is not authorized for SnapNPay`**: Ask your administrator to add/activate your work email in `SnapNPay_Users`.
-- **`User is authorized but SheetName or DriveFolderId is not configured`**: Ask your administrator to map your workbook tab and Drive folder in the Admin Center.
-- **`File content does not match expected format` / `Unsupported file type`**: Upload a real `JPEG`, `PNG`, `WEBP`, or `PDF` file (not an HTML page or unsupported format).
-- **`File ... exceeds the configured 8 MB limit`**: Compress or take a standard-resolution photo and re-upload.
+| `SYNCED` (Green) | Safely uploaded to Drive and recorded in Google Sheet | Open `Open Sheet Row`, `View Receipt`, or `View Comment Photo` |
+| `Check: PENDING` | Submitted in `MANUAL` OCR mode; awaiting Admin/Finance review | Tap **Edit & Resubmit** if you need to update any field |
+| `Check: MATCH` (Green) | Approved / Matched by Admin or OCR | Done |
+| `NEEDS_JUSTIFICATION` / `MISMATCH` | Admin flagged an issue or OCR found a difference | Tap **Edit & Resubmit** to update any of the 9 fields (Date, Type, Location, CCI, Transport, Project, Amount, Details, Comments) or add a justification |
+| `FAILED_RETRYABLE` | Temporary connection/workspace interruption | Tap **Retry Sync** (never creates duplicates) |

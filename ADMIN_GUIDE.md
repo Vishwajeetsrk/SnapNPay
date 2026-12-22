@@ -1,122 +1,82 @@
-# SnapNPay — Administrator, Operations & Code Editing Guide
+# SnapNPay — Administrator & Operations Guide (Step-by-Step)
 
-This guide covers how administrators **use, manage, configure, run, edit, and redeploy** SnapNPay safely without breaking finance data.
+This guide covers how administrators manage users, reimbursement spreadsheets, Google Drive folders, dropdown options, expense approvals, deletions, email alerts, and system health.
 
----
-
-## Part A — Accessing the Admin & Configuration Center
-
-Only users whose `Role` in `SnapNPay_Users` matches `ADMIN_ROLES` in `SnapNPay_Config` (default: `ADMIN,FINANCE,SUPER_ADMIN`) and whose `Active` flag is `TRUE` see the **Admin & Configuration** tab at the top of the app. Every Admin backend endpoint re-verifies admin authorization server-side (`requireAdmin_()`).
-
-At the top of **Admin & Configuration**:
-- **Reload**: Refreshes health status, organization settings, policies, users, dropdown lists, email templates, recent submissions, and audit events.
-- **Verify Mappings**: Checks whether `ROOT_DRIVE_FOLDER_ID` and every user's mapped `SheetName` and `DriveFolderId` exist and are accessible by the deployment account.
-- **Send Test Email**: Sends `NOTIFICATION_TEST` to verify `MailApp` and `SnapNPay_EmailTemplates` configuration.
+> **Access:** Admin features are available in the **Web Portal → Admin** tab (`Admin Control Center`) for users with `Role = ADMIN`, `FINANCE`, or `SUPER_ADMIN` (`Active = TRUE`). Quick review actions (`Approve (Match)`, `Flag Issue`, `Delete`) are also available directly on submissions for Admin/Finance users.
 
 ---
 
-## Part B — Managing Configuration Without Editing Code
+## 1. What Happens When an Admin Deletes an Expense (`Delete`)
 
-### 1. Where Each Setting Lives
+Clicking **Delete** (available on **Web → Admin → All Expenses** in both the desktop table and mobile card view, on **Web → Submissions**, and on **Mobile → Expense Details**) performs a coordinated, verified cleanup across **Google Sheet + Google Drive + Registry**:
 
-| Area | Storage | Editable in Admin UI? |
-|---|---|---|
-| Organization Name, Short Name, Tagline, Support Email, Currency, Currency Symbol, Primary Hex Color, Logo URL | `SnapNPay_Organization` | Yes |
-| Max File Size, Allowed MIME Types, GPay Policy, Explicit Mismatch Confirm, OCR Threshold & Tolerance | `SnapNPay_Config` | Yes (protected keys blocked) |
-| Notification Emails (Admin/Finance/Failure), Shared GPay Folder ID override, OCR Provider Label | `SnapNPay_Integrations` | Yes |
-| Maintenance Mode (`TRUE`/`FALSE`) & Maintenance Message | `SnapNPay_Environment` | Yes |
-| Employees, Admins, Workbook Tabs, Drive Folders, Roles, Active Status, Default Project | `SnapNPay_Users` | Yes |
-| Controlled Dropdown Values (`Type of expense`, `Location`, `CCI Name`, `Mode of transport`, `Project/Admin`) | `SnapNPay_Lists` | Yes (single add/toggle + bulk JSON import) |
-| Email Subject & Body Templates | `SnapNPay_EmailTemplates` | Yes |
-| Secrets & Environment Pointers (`SPREADSHEET_ID`, `ROOT_DRIVE_FOLDER_ID`, `ALLOWED_DOMAIN`, `ENVIRONMENT`, `OCR_MODE`, `OCR_WEBHOOK_URL`, `OCR_API_KEY`) | Apps Script **Script Properties** | **No** (intentionally restricted to Apps Script Project Settings) |
-
-> Every Admin UI configuration save automatically increments `config_version` in `SnapNPay_Environment` and records an entry in `SnapNPay_Audit`.
-
-### 2. Managing Organization Branding (`SnapNPay_Organization`)
-In **Admin → Organization & Branding** (or directly in the `SnapNPay_Organization` sheet tab):
-- Set `Organization Name` (e.g. `Guardians of Dreams`), `Short Name`, `Tagline`, `Support Email`, `Currency` (`INR`), `Currency Symbol` (`₹`), `Primary Hex Color` (`#347A3D`), and optional `Logo URL` (`https://...`).
-- Click **Save Organization Settings**. The header, title, currency symbols, and email templates update immediately.
-
-### 3. Managing Policies, Notifications & Maintenance Mode
-In **Admin → Policies, Integrations & Maintenance**:
-- **Max File Size (MB)**: Default `8`.
-- **Allowed MIME Types**: Default `image/jpeg,image/png,image/webp,application/pdf`.
-- **GPay Policy**: `OPTIONAL` (default) or `REQUIRED_ON_MISMATCH`.
-- **Explicit Mismatch Confirm**: `TRUE` forces user confirmation when OCR detects a mismatch even if comments were pre-filled on submit.
-- **OCR Confidence Threshold**: Minimum confidence (`0`–`1`, default `0.80`) before reporting `MATCH`. Lower-confidence extractions stay `PENDING`.
-- **OCR Tolerance**: Rounding tolerance in currency units (default `0.01`).
-- **Admin / Finance / Failure Notification Emails**: Comma-separated list of recipients.
-- **Shared GPay Drive Folder ID**: Optional override; leave blank to save GPay proofs in each employee's own `DriveFolderId`.
-- **Maintenance Mode**: Set to `TRUE` during migrations/maintenance to block employee submissions with your **Maintenance Message** while allowing Admin users to log in and inspect or turn it back to `FALSE`.
-
-### 4. Onboarding, Updating & Offboarding Users (`SnapNPay_Users`)
-1. **Onboard an Employee**:
-   - Create their bill folder in Google Drive and copy its folder ID.
-   - Verify their tab exists in the reimbursement workbook with Row 2 headers (`Date`, `Type of Expense`, `Location`, `Expense Details`, `Bills`, `Amount (INR)`, `Comments`, etc.).
-   - Under **Admin → Users & Sheet/Drive Mapping**, enter their **Work Email**, **Full Name**, exact **Target Sheet Tab Name**, **Drive Folder ID**, **Role** (`EMPLOYEE`, `ADMIN`, `FINANCE`, or `SUPER_ADMIN`), **Default Project**, check **Active User**, and click **Add / Update User**.
-   - Click **Verify Mappings** to confirm green status.
-2. **Offboard an Employee**:
-   - Enter their email (or edit their row in `SnapNPay_Users`), uncheck **Active User** (`FALSE`), and save. Never delete historical rows in `SnapNPay_Registry` or their finance tab.
-
-### 5. Managing Dropdown Lists (`SnapNPay_Lists`)
-- **Add one item**: Enter `Field` (must match `Type of expense`, `Location`, `CCI Name`, `Mode of transport`, or `Project/Admin`) and `Value`, then click **Add / Activate List Value**.
-- **Disable/Enable an item**: Click **Disable** or **Enable** beside any row in the table. Always disable retired labels rather than rewriting historical workbook entries.
-- **Bulk Import JSON**: Paste the contents of a JSON seed file (such as `config/seed_lists.guardians.example.json`) into **Bulk Import Lists JSON** and click **Import Lists JSON** (optionally check **Replace existing list rows** during initial setup).
-
-### 6. Editing Email Templates (`SnapNPay_EmailTemplates`)
-In **Admin → Email Templates**, click **Edit** next to `SUBMISSION_SYNCED`, `MISMATCH_NEEDS_JUSTIFICATION`, `SUBMISSION_FAILED`, or `NOTIFICATION_TEST`. Supported placeholders:
-`{{appName}}`, `{{organizationName}}`, `{{organizationShortName}}`, `{{supportEmail}}`, `{{environment}}`, `{{employeeName}}`, `{{employeeEmail}}`, `{{reimbursementId}}`, `{{status}}`, `{{amount}}`, `{{ocrAmount}}`, `{{difference}}`, `{{amountCheck}}`, `{{sheetName}}`, `{{targetRow}}`, `{{billUrls}}`, `{{details}}`.
-
-### 7. Retrying Failures & Manual Amount Verification
-- **Failed Jobs (`FAILED_RETRYABLE` / `SYNCED_NOTIFICATION_FAILED`)**: Fix the underlying Sheet/Drive issue first, then click **Retry** in **Reimbursements, Failed Jobs & Manual Verification**. SnapNPay reuses the existing `ReimbursementId` and skips already-completed Drive uploads or Sheet writes.
-- **Manual OCR Verification (`PENDING` / `UNREADABLE`)**: Open the linked bill, click **Verify Amount**, enter the actual bill total, and confirm. SnapNPay computes `Difference`, sets `AmountCheck` (`MATCH` / `MISMATCH`), and appends an audit event.
-
-### 8. Updating Secrets & Environment Pointers (`PropertiesService`)
-To rotate API keys or change the Spreadsheet / Root Drive / Allowed Domain / OCR Mode:
-1. Open the Apps Script project (`script.google.com`) → **Project Settings → Script Properties**.
-2. Edit `SPREADSHEET_ID`, `ROOT_DRIVE_FOLDER_ID`, `ALLOWED_DOMAIN`, `ENVIRONMENT`, `OCR_MODE`, `OCR_WEBHOOK_URL`, or `OCR_API_KEY`.
-3. Click **Save script properties** and verify in **Admin → Reload**.
+1. **Deletes the Google Sheet row:** Locates the exact row in the employee's Sheet tab matching that `Reimbursement ID` and deletes that row from the spreadsheet (and shifts `TargetRow` references for subsequent rows automatically).
+2. **Trashes ONLY that claim's Drive files:** Moves that expense's linked **Bill(s)**, **Payment Proof**, and **Comment Photo** to Google Drive Trash. Other expenses' files and folders are untouched.
+3. **Marks Registry & Preserves Audit Log:** Updates the claim in `SnapNPay_Registry` to `DELETED_BY_ADMIN` and writes an immutable `EXPENSE_DELETED_BY_ADMIN` entry in `SnapNPay_Audit` so finance history remains traceable.
 
 ---
 
-## Part C — How to Run, Edit & Redeploy the Codebase
+## 2. How to Change the Main Reimbursement Google Sheet
 
-### 1. Running Local Syntax Checks & Tests
-From the project root (`App Script Project/`), run:
-```powershell
-npm run lint:syntax   # Parses all .gs files, web/Index.html <script>, and JSON configs
-npm test              # Runs the 14 simulated Apps Script end-to-end tests
-npm run verify        # Runs both lint:syntax and test
-```
-*Requirements*: Node.js (`v24.20.0` verified). No paid external dependencies are needed.
+1. Open the **Web Portal** as an Admin and click **Admin → Org & Rules**.
+2. Find **Main Google Sheet ID (or URL)**.
+3. Paste the new Google Sheet **URL** or **Spreadsheet ID** (for example: `https://docs.google.com/spreadsheets/d/<ID>/edit`).
+4. Click **Save All Organization Rules**.
+5. *(Recommended)* Open **Admin → System Health**, click **Provision Missing Folders & Tabs**, and verify that all active staff tabs and `SnapNPay_*` system tabs exist cleanly (`PASS`).
 
-### 2. Where to Edit Specific Features
-- **UI layout, styling, form fields, Admin widgets**: [web/Index.html](./web/Index.html)
-- **Validation rules & file checks**: [app/Validation.gs](./app/Validation.gs)
-- **Workbook column mapping & blank-row safety**: [app/SheetService.gs](./app/SheetService.gs)
-- **Drive folder routing**: [app/DriveService.gs](./app/DriveService.gs)
-- **OCR provider logic & thresholds**: [app/OCRService.gs](./app/OCRService.gs)
-- **Submission workflow, retries & Admin APIs**: [app/Reimbursements.gs](./app/Reimbursements.gs)
-- **Auth & Roles**: [app/Auth.gs](./app/Auth.gs), [app/Users.gs](./app/Users.gs)
-- **Config keys & defaults**: [app/Config.gs](./app/Config.gs), [app/Setup.gs](./app/Setup.gs)
-- **OAuth scopes & runtime timezone**: [appsscript.json](./appsscript.json)
-- **Example company config & dropdown seed data**: [config/organization.guardians.example.json](./config/organization.guardians.example.json), [config/seed_lists.guardians.example.json](./config/seed_lists.guardians.example.json)
+> **Note for Apps Script / Server Owner:** Ensure the Apps Script deployment account and backend service account have **Editor** access to the new Google Sheet. If migrating to a brand-new Apps Script project, also update `SPREADSHEET_ID` in **Apps Script → Project Settings → Script Properties**.
 
-> Never hardcode company names, emails, folder IDs, spreadsheet IDs, or API keys inside `app/*.gs` or `web/Index.html`. Keep `.clasp.json` and `.clasprc.json` out of Git (both are in `.gitignore`).
+---
 
-### 3. Pushing Code Edits to Google Apps Script (`clasp`)
-1. Edit files locally and verify tests pass:
-   ```powershell
-   npm run verify
-   ```
-2. Point local `.clasp.json` to your `SnapNPay-DEV` script ID (never push experimental edits directly to PROD).
-3. Push changes to Apps Script:
-   ```powershell
-   clasp push
-   ```
-4. Test the DEV Web App URL (`/dev` or versioned DEV deployment). If you added new columns/sheets in `Setup.gs`, run `setupSnapNPay()` once.
-5. Once verified on DEV (and STAGING), switch `.clasp.json` to the target environment's `scriptId`, run `clasp push`, and publish a new versioned deployment:
-   ```powershell
-   clasp deploy -d "v1.0.x - description of change"
-   ```
-6. See [DEPLOYMENT.md](./DEPLOYMENT.md) for rollback steps and [TROUBLESHOOTING.md](./TROUBLESHOOTING.md) for error recovery.
+## 3. How to Change the Bills Folder (Root or Per-User)
+
+### A. Change the Root Google Drive Folder (Organization-wide)
+1. Go to **Admin → Org & Rules**.
+2. Update **Root Drive Folder ID (or URL)** with the new Drive folder URL or ID.
+3. Click **Save All Organization Rules**.
+4. Open **Admin → System Health** and click **Verify Drive & Sheet** / **Provision Missing Folders & Tabs** so `bills/`, `Gpay-Proofs_Notes/`, `Assets/`, `Logs/`, and `brand/` are verified inside the new root.
+
+### B. Change a Specific User's Bills or Notes Folder
+1. Go to **Admin → Users**.
+2. Find the user and click **Edit** (or choose them from **Quick Select / Auto-fill Staff Member**).
+3. Paste the new folder URL or ID into **Bills Drive Folder ID (or URL)** and/or **GPay / Notes Folder ID (or URL)**.
+4. Click **Save User**. New receipts uploaded by that employee immediately route to the updated Drive folder (existing historical files remain safe in their old folder).
+
+---
+
+## 4. How to Add, Edit, or Disable Dropdown List Options
+
+1. Go to **Admin → Dropdown Lists**.
+2. **Add an option:**
+   - Choose the **Field** (`Type of expense`, `Location`, `CCI Name`, `Mode of transport`, or `Project/Admin`).
+   - Type the new **Value**.
+   - Click **Add Option**.
+3. **Disable / Enable an option:**
+   - Find any option in the **Dropdown Options** table and click **Disable** or **Enable**.
+   - Always **Disable** retired options instead of deleting historical spreadsheet entries.
+4. Changes increment `config_version` automatically and sync to Web, Android, and iOS within seconds.
+
+---
+
+## 5. How Users Are Checked & Created (`SnapNPay_Users`)
+
+When saving or adding a user in **Admin → Users**:
+- SnapNPay checks `SnapNPay_Users` **first by Email**, and if no email match exists yet, **checks pre-mapped staff rows by `User Name` / `Name` / `Sheet Tab Name`** (such as pre-mapped employee tabs with blank emails).
+- If a pre-mapped row exists, SnapNPay updates that existing row in place instead of creating a duplicate row, and automatically attaches clickable `Sheet Tab`, `Bills Folder`, and `Notes Folder` links.
+
+---
+
+## 6. Next Blank Row Guarantee & Comments Cell Notes
+
+- **Next Blank Row Rule (All Columns Checked):** Before writing a new expense, `SheetWriter` scans **every column across the entire row** (Team columns, Formulas, Notes, and Finance columns) from the bottom up above any `Total` / `Raised on ...` summary footer. If **any column** has a value, formula, or note, that row is treated as **not empty**, and the new claim goes strictly to the next completely blank row (inserting a fresh formatted row above the footer if needed).
+- **Comments Cell Note (Hover Audit Marker):** When a claim (or Comment Photo) is written, the cell displays your clean comment or clickable **`Comment Photo Attached`** link, while a silent **Google Sheets Cell Note** (black corner triangle) stores the audit metadata (`[SnapNPay RNP-...]`, `Amount Check`, `Entered`, `Bill File`, `OCR Amount`, and `Updated` timestamp). This keeps the table clean while letting SnapNPay verify exact row ownership on Edit and Delete.
+
+---
+
+## 7. Reviewing & Approving Claims (`All Expenses` / `Pending OCR`)
+
+- Open **Admin → All Expenses** (or **Submissions**):
+  - **Approve (Match):** Marks a `PENDING` or `MISMATCH` claim as `MATCH` and notifies the employee.
+  - **Approve Pending OCR (N):** One-click batch approval for all listed `Check: PENDING` claims.
+  - **Flag Issue:** Sends an issue note to the employee via email & in-app alert so they can edit all 9 fields and resubmit.
+  - **Delete:** Permanently deletes the Sheet row and trashes linked Drive files while retaining `SnapNPay_Audit`.

@@ -145,12 +145,17 @@ function readSmallLogoFile(file: File): Promise<string> {
 export function AdminConsole({
   branding,
   userRole = 'EMPLOYEE',
+  userEmail = '',
   onConfigMutated,
 }: {
   branding: WebBrandingFull;
   userRole?: string;
+  userEmail?: string;
   onConfigMutated: () => void;
 }) {
+  const isOwnerVishwajeet =
+    String(userEmail || '').trim().toLowerCase() === 'vishwajeetsrk@gmail.com' &&
+    userRole === 'ADMIN';
   const [subTab, setSubTab] = useState<AdminSubTab>('USERS');
   const [users, setUsers] = useState<WebUserFull[]>(() => readWebCache<WebUserFull[]>('admin_users') || []);
   const [lists, setLists] = useState<WebDropdownOption[]>(() => readWebCache<WebDropdownOption[]>('admin_lists') || []);
@@ -433,7 +438,7 @@ export function AdminConsole({
   }, [lists, listFilterField, listSearch]);
 
   const tabs: Array<{ id: AdminSubTab; label: string; icon: JSX.Element }> = [
-    ...(userRole === 'ADMIN' ? [{ id: 'AI_OPS' as AdminSubTab, label: 'AI Operations', icon: <Bot size={14} /> }] : []),
+    ...(isOwnerVishwajeet ? [{ id: 'AI_OPS' as AdminSubTab, label: 'AI Operations', icon: <Bot size={14} /> }] : []),
     { id: 'USERS', label: 'Users', icon: <Users size={14} /> },
     { id: 'LISTS', label: 'Dropdown Lists', icon: <ListChecks size={14} /> },
     { id: 'ORG', label: 'Org & Rules', icon: <Settings size={14} /> },
@@ -503,7 +508,9 @@ export function AdminConsole({
           <div>
             <h2 className="font-display text-lg font-extrabold text-[#142847] sm:text-xl">Admin Control Center</h2>
             <div style={{ fontSize: 13, color: 'var(--muted)' }}>
-              Manage AI Operations, users, Sheet tabs, Drive folders, expense rules, emails &amp; health checks.
+              {isOwnerVishwajeet
+                ? 'Manage AI Operations, users, Sheet tabs, Drive folders, expense rules, emails & health checks.'
+                : 'Manage users, Sheet tabs, Drive folders, expense rules, emails & health checks.'}
             </div>
           </div>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
@@ -534,7 +541,7 @@ export function AdminConsole({
         {msg ? <div className="badge badge-ok" style={{ marginTop: 10, padding: '8px 12px', borderRadius: 10 }}>{msg}</div> : null}
       </div>
 
-      {subTab === 'AI_OPS' && userRole === 'ADMIN' ? <AiOperationsView /> : null}
+      {subTab === 'AI_OPS' && isOwnerVishwajeet ? <AiOperationsView /> : null}
 
       {subTab === 'USERS' ? (
         <div className="grid-2">
@@ -1298,7 +1305,9 @@ export function AdminConsole({
             <div>
               <h3 className="card-title" style={{ marginBottom: 2 }}>All Organization Expenses ({entries.length}{entriesTotal > entries.length ? ` of ${entriesTotal}` : ''})</h3>
               <div className="muted" style={{ fontSize: 12 }}>
-                Claims show <strong>Check: PENDING</strong> when OCR Mode is <code>MANUAL</code> (0s submit delay). Click <strong>AI Check</strong> on any row or scan pending bills using your connected AI Vision provider.
+                {isOwnerVishwajeet
+                  ? <>Claims show <strong>Check: PENDING</strong> when OCR Mode is <code>MANUAL</code> (0s submit delay). Click <strong>AI Check</strong> on any row or use <strong>Approve Pending OCR</strong>.</>
+                  : <>Review submitted expenses, open Sheet rows &amp; Drive receipts, approve <strong>Pending OCR</strong> claims, flag issues, or delete entries.</>}
               </div>
             </div>
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
@@ -1333,29 +1342,31 @@ export function AdminConsole({
               >
                 {busyAction === 'dedup' ? 'Removing Duplicates…' : 'Remove Duplicates'}
               </button>
-              <button
-                type="button"
-                className="btn btn-primary"
-                disabled={aiBatchRunning}
-                onClick={async () => {
-                  setAiBatchRunning(true);
-                  setAiCheckResultBanner(null);
-                  try {
-                    const batch = await webApi.adminRunAiCheckPending({ limit: 6 });
-                    const summary = `Checked ${batch.checkedCount} pending claim(s): ${batch.matchedCount} MATCH, ${batch.mismatchedCount} MISMATCH, ${batch.failedCount} skipped/error.`;
-                    setAiCheckResultBanner({ title: 'Batch AI Receipt Check Complete', detail: summary, ok: batch.failedCount === 0 });
-                    setMsg(summary);
-                    await refreshTab('ENTRIES');
-                  } catch (e) {
-                    const m = e instanceof Error ? e.message : 'Batch AI check failed.';
-                    setAiCheckResultBanner({ title: 'Batch AI Check Failed', detail: m, ok: false });
-                  } finally {
-                    setAiBatchRunning(false);
-                  }
-                }}
-              >
-                <Sparkles size={14} /> {aiBatchRunning ? 'Checking Receipts…' : 'AI Check Pending'}
-              </button>
+              {isOwnerVishwajeet ? (
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  disabled={aiBatchRunning}
+                  onClick={async () => {
+                    setAiBatchRunning(true);
+                    setAiCheckResultBanner(null);
+                    try {
+                      const batch = await webApi.adminRunAiCheckPending({ limit: 6 });
+                      const summary = `Checked ${batch.checkedCount} pending claim(s): ${batch.matchedCount} MATCH, ${batch.mismatchedCount} MISMATCH, ${batch.failedCount} skipped/error.`;
+                      setAiCheckResultBanner({ title: 'Batch AI Receipt Check Complete', detail: summary, ok: batch.failedCount === 0 });
+                      setMsg(summary);
+                      await refreshTab('ENTRIES');
+                    } catch (e) {
+                      const m = e instanceof Error ? e.message : 'Batch AI check failed.';
+                      setAiCheckResultBanner({ title: 'Batch AI Check Failed', detail: m, ok: false });
+                    } finally {
+                      setAiBatchRunning(false);
+                    }
+                  }}
+                >
+                  <Sparkles size={14} /> {aiBatchRunning ? 'Checking Receipts…' : 'AI Check Pending'}
+                </button>
+              ) : null}
               {entries.some((r) => String(r.amountCheck || '').toUpperCase() === 'PENDING') ? (
                 <button
                   type="button"
@@ -1530,50 +1541,52 @@ export function AdminConsole({
                           >
                             Flag Issue
                           </button>
-                          <button
-                            className="btn btn-secondary"
-                            disabled={aiCheckingId === r.reimbursementId || aiBatchRunning}
-                            style={{ minHeight: 38, padding: '4px 10px', fontSize: 12 }}
-                            onClick={async () => {
-                              setAiCheckingId(r.reimbursementId);
-                              setAiCheckResultBanner(null);
-                              try {
-                                const resp = await webApi.adminRunAiCheck(r.reimbursementId);
-                                const res = (resp.result || {}) as Record<string, unknown>;
-                                const chkStatus = String(res.amountCheck || 'CHECKED');
-                                const billAmt = res.billAmount !== null && res.billAmount !== undefined && res.billAmount !== ''
-                                  ? `₹${Number(res.billAmount).toFixed(2)}`
-                                  : 'Unreadable';
-                                const entAmt = `₹${Number(res.enteredAmount ?? r.enteredAmount ?? 0).toFixed(2)}`;
-                                const prov = [res.provider, res.model].filter(Boolean).join(' • ');
-                                const merch = res.merchant ? ` • Merchant: ${String(res.merchant)}` : '';
-                                const noteTxt = res.notes ? ` (${String(res.notes)})` : '';
-                                const summary = `${r.reimbursementId}: Entered ${entAmt} vs Receipt ${billAmt} -> ${chkStatus}${prov ? ` via ${prov}` : ''}${merch}${noteTxt}`;
-                                setAiCheckResultBanner({
-                                  title: `AI Check: ${chkStatus}`,
-                                  detail: summary,
-                                  ok: chkStatus === 'MATCH',
-                                  sheetUrl: String(res.sheetUrl || r.sheetUrl || ''),
-                                  driveUrl: String(res.driveUrl || (r.driveUrl ? r.driveUrl.split(/[\s\n,]+/)[0] : '')),
-                                });
-                                setMsg(summary);
-                                await refreshTab('ENTRIES');
-                              } catch (e) {
-                                const errMsg = e instanceof Error ? e.message : 'AI Check failed.';
-                                setAiCheckResultBanner({
-                                  title: `AI Check Failed (${r.reimbursementId})`,
-                                  detail: errMsg,
-                                  ok: false,
-                                  sheetUrl: r.sheetUrl || '',
-                                  driveUrl: r.driveUrl ? r.driveUrl.split(/[\s\n,]+/)[0] : '',
-                                });
-                              } finally {
-                                setAiCheckingId(null);
-                              }
-                            }}
-                          >
-                            <Sparkles size={13} /> {aiCheckingId === r.reimbursementId ? 'Checking…' : 'AI Check'}
-                          </button>
+                          {isOwnerVishwajeet ? (
+                            <button
+                              className="btn btn-secondary"
+                              disabled={aiCheckingId === r.reimbursementId || aiBatchRunning}
+                              style={{ minHeight: 38, padding: '4px 10px', fontSize: 12 }}
+                              onClick={async () => {
+                                setAiCheckingId(r.reimbursementId);
+                                setAiCheckResultBanner(null);
+                                try {
+                                  const resp = await webApi.adminRunAiCheck(r.reimbursementId);
+                                  const res = (resp.result || {}) as Record<string, unknown>;
+                                  const chkStatus = String(res.amountCheck || 'CHECKED');
+                                  const billAmt = res.billAmount !== null && res.billAmount !== undefined && res.billAmount !== ''
+                                    ? `₹${Number(res.billAmount).toFixed(2)}`
+                                    : 'Unreadable';
+                                  const entAmt = `₹${Number(res.enteredAmount ?? r.enteredAmount ?? 0).toFixed(2)}`;
+                                  const prov = [res.provider, res.model].filter(Boolean).join(' • ');
+                                  const merch = res.merchant ? ` • Merchant: ${String(res.merchant)}` : '';
+                                  const noteTxt = res.notes ? ` (${String(res.notes)})` : '';
+                                  const summary = `${r.reimbursementId}: Entered ${entAmt} vs Receipt ${billAmt} -> ${chkStatus}${prov ? ` via ${prov}` : ''}${merch}${noteTxt}`;
+                                  setAiCheckResultBanner({
+                                    title: `AI Check: ${chkStatus}`,
+                                    detail: summary,
+                                    ok: chkStatus === 'MATCH',
+                                    sheetUrl: String(res.sheetUrl || r.sheetUrl || ''),
+                                    driveUrl: String(res.driveUrl || (r.driveUrl ? r.driveUrl.split(/[\s\n,]+/)[0] : '')),
+                                  });
+                                  setMsg(summary);
+                                  await refreshTab('ENTRIES');
+                                } catch (e) {
+                                  const errMsg = e instanceof Error ? e.message : 'AI Check failed.';
+                                  setAiCheckResultBanner({
+                                    title: `AI Check Failed (${r.reimbursementId})`,
+                                    detail: errMsg,
+                                    ok: false,
+                                    sheetUrl: r.sheetUrl || '',
+                                    driveUrl: r.driveUrl ? r.driveUrl.split(/[\s\n,]+/)[0] : '',
+                                  });
+                                } finally {
+                                  setAiCheckingId(null);
+                                }
+                              }}
+                            >
+                              <Sparkles size={13} /> {aiCheckingId === r.reimbursementId ? 'Checking…' : 'AI Check'}
+                            </button>
+                          ) : null}
                           {canDeleteEntries ? (
                             <button
                               type="button"
@@ -1627,28 +1640,30 @@ export function AdminConsole({
                       maxItems={3}
                     />
                     <div className="mt-3 flex flex-wrap gap-2">
-                      <button
-                        type="button"
-                        className="btn btn-primary min-h-[44px] flex-1 text-xs"
-                        disabled={aiCheckingId === r.reimbursementId || aiBatchRunning}
-                        onClick={async () => {
-                          setAiCheckingId(r.reimbursementId);
-                          setAiCheckResultBanner(null);
-                          try {
-                            const resp = await webApi.adminRunAiCheck(r.reimbursementId);
-                            const res = (resp.result || {}) as Record<string, unknown>;
-                            const chkStatus = String(res.amountCheck || 'CHECKED');
-                            setMsg(`${r.reimbursementId}: AI Check -> ${chkStatus}`);
-                            await refreshTab('ENTRIES');
-                          } catch (e) {
-                            setErr(e instanceof Error ? e.message : 'AI Check failed.');
-                          } finally {
-                            setAiCheckingId(null);
-                          }
-                        }}
-                      >
-                        <Sparkles size={13} /> {aiCheckingId === r.reimbursementId ? 'Checking…' : 'AI Check Receipt'}
-                      </button>
+                      {isOwnerVishwajeet ? (
+                        <button
+                          type="button"
+                          className="btn btn-primary min-h-[44px] flex-1 text-xs"
+                          disabled={aiCheckingId === r.reimbursementId || aiBatchRunning}
+                          onClick={async () => {
+                            setAiCheckingId(r.reimbursementId);
+                            setAiCheckResultBanner(null);
+                            try {
+                              const resp = await webApi.adminRunAiCheck(r.reimbursementId);
+                              const res = (resp.result || {}) as Record<string, unknown>;
+                              const chkStatus = String(res.amountCheck || 'CHECKED');
+                              setMsg(`${r.reimbursementId}: AI Check -> ${chkStatus}`);
+                              await refreshTab('ENTRIES');
+                            } catch (e) {
+                              setErr(e instanceof Error ? e.message : 'AI Check failed.');
+                            } finally {
+                              setAiCheckingId(null);
+                            }
+                          }}
+                        >
+                          <Sparkles size={13} /> {aiCheckingId === r.reimbursementId ? 'Checking…' : 'AI Check Receipt'}
+                        </button>
+                      ) : null}
                       {r.amountCheck !== 'MATCH' ? (
                         <button
                           type="button"

@@ -321,7 +321,12 @@ function sanitizeBrandColor(color?: string, fallback = '#142847'): string {
             </div>
           }
         >
-          <AdminConsole branding={branding} userRole={user.role} onConfigMutated={() => void loadBootstrap()} />
+          <AdminConsole
+            branding={branding}
+            userRole={user.role}
+            userEmail={user.email}
+            onConfigMutated={() => void loadBootstrap()}
+          />
         </Suspense>
       ) : null}
       </CorbelNavShell>
