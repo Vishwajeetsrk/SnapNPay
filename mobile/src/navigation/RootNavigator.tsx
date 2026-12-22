@@ -238,6 +238,7 @@ function EmployeeTabs({
               >
                 <ProfileBadge
                   compact
+                  hideName
                   size={32}
                   name={user.name}
                   email={user.email}

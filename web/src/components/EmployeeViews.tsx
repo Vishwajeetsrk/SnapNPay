@@ -498,6 +498,7 @@ function splitMultiValuesUi(raw: string): string[] {
 function resolveCanonicalSingleValue(raw: string, options: WebDropdownOption[]): string {
   const clean = raw.trim();
   if (!clean) return '';
+  if (!options || options.length === 0) return clean;
   const exact = options.find((o) => o.value === clean);
   if (exact) return exact.value;
   const lower = clean.toLowerCase();
@@ -505,7 +506,7 @@ function resolveCanonicalSingleValue(raw: string, options: WebDropdownOption[]):
   if (ci) return ci.value;
   const prefixMatches = options.filter((o) => o.value.toLowerCase().startsWith(`${lower} (`));
   if (prefixMatches.length === 1) return prefixMatches[0].value;
-  return clean;
+  return '';
 }
 
 function isImageEntry(mimeType?: string, filename?: string): boolean {

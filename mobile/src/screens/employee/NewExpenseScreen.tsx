@@ -114,13 +114,15 @@ function splitMultiValuesMobile(raw: string): string[] {
 function resolveCanonicalMobileProject(raw: string, opts: Array<{ value: string }>): string {
   const clean = raw.trim();
   if (!clean) return '';
+  if (!opts || opts.length === 0) return clean;
   const exact = opts.find((o) => o.value === clean);
   if (exact) return exact.value;
   const lower = clean.toLowerCase();
   const ci = opts.find((o) => o.value.toLowerCase() === lower);
   if (ci) return ci.value;
   const pref = opts.filter((o) => o.value.toLowerCase().startsWith(`${lower} (`));
-  return pref.length === 1 ? pref[0].value : clean;
+  if (pref.length === 1) return pref[0].value;
+  return '';
 }
 
 function getOptionsForFieldMobile(
@@ -1245,7 +1247,7 @@ export function NewExpenseScreen() {
             <Text style={styles.label}>
               Bills ({billFiles.length}/{maxBills} max • JPG, PNG, WebP, PDF)
             </Text>
-            <View style={{ flexDirection: 'row', gap: 8 }}>
+            <View style={{ flexDirection: 'row', gap: 6 }}>
               <View style={{ flex: 1 }}>
                 <PrimaryButton
                   label="Camera"
@@ -1256,8 +1258,17 @@ export function NewExpenseScreen() {
               </View>
               <View style={{ flex: 1 }}>
                 <PrimaryButton
-                  label="Gallery / PDF"
-                  iconName="image-outline"
+                  label="Gallery"
+                  iconName="images-outline"
+                  variant="secondary"
+                  disabled={billFiles.length >= maxBills}
+                  onPress={() => addAttachment('gallery', 'BILL')}
+                />
+              </View>
+              <View style={{ flex: 1 }}>
+                <PrimaryButton
+                  label="Files / PDF"
+                  iconName="document-text-outline"
                   variant="secondary"
                   disabled={billFiles.length >= maxBills}
                   onPress={() => addAttachment('doc', 'BILL')}

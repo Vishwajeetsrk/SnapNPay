@@ -171,6 +171,7 @@ export function ProfileBadge({
   size = 34,
   onPress,
   compact = false,
+  hideName = false,
 }: {
   name?: string;
   email?: string;
@@ -178,6 +179,7 @@ export function ProfileBadge({
   size?: number;
   onPress?: () => void;
   compact?: boolean;
+  hideName?: boolean;
 }) {
   const display = (name || email || 'User').trim();
   const firstWord = display.split(/\s+/)[0] || display;
@@ -195,8 +197,8 @@ export function ProfileBadge({
   }, [avatarUrl]);
 
   const content = (
-    <View style={[styles.profileRow, compact && styles.profilePillCompact]}>
-      {!compact ? (
+    <View style={[styles.profileRow, compact && !hideName && styles.profilePillCompact]}>
+      {!compact && !hideName ? (
         <Text style={styles.profileName} numberOfLines={1}>
           {firstWord}
         </Text>
@@ -212,7 +214,7 @@ export function ProfileBadge({
           <Text style={styles.avatarInitialsText}>{initials || 'U'}</Text>
         </View>
       )}
-      {compact ? (
+      {compact && !hideName ? (
         <Text style={[styles.profileName, { fontSize: 12.5, maxWidth: 82 }]} numberOfLines={1}>
           {firstWord}
         </Text>
