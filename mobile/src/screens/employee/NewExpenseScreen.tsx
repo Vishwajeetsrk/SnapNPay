@@ -1693,8 +1693,8 @@ export function NewExpenseScreen() {
 
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: T.warmSurface },
-  content: { padding: 16, paddingBottom: 110 },
-  topUtilityRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 },
+  content: { padding: 16, paddingBottom: 112, maxWidth: 860, width: '100%', alignSelf: 'center' },
+  topUtilityRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBottom: 10 },
   autosavePill: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1855,7 +1855,7 @@ const styles = StyleSheet.create({
   progressTrack: { height: 5, borderRadius: 3, backgroundColor: '#E2E8F0', marginTop: 6, overflow: 'hidden' },
   progressFill: { height: '100%' },
   fileErr: { fontSize: 11.5, color: T.danger, marginTop: 4, fontWeight: '600' },
-  fileActions: { flexDirection: 'row', gap: 8, marginTop: 8, justifyContent: 'flex-end' },
+  fileActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 8, justifyContent: 'flex-end' },
   smallBtn: {
     paddingHorizontal: 10,
     paddingVertical: 5,
@@ -1866,7 +1866,7 @@ const styles = StyleSheet.create({
   },
   smallBtnText: { fontSize: 12, fontWeight: '700', color: T.primary },
   revRow: { fontSize: 14, color: T.text, paddingVertical: 2 },
-  navRow: { flexDirection: 'row', gap: 10, marginTop: 18 },
+  navRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginTop: 18 },
   statusBanner: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1904,5 +1904,5 @@ const styles = StyleSheet.create({
   outcomeMetaSub: { fontSize: 12.5, color: T.secondary, marginTop: 2 },
   outcomeSecondaryId: { fontSize: 11.5, color: T.muted },
   outcomeDetail: { fontSize: 13.5, color: T.text, lineHeight: 19 },
-  outcomeActions: { flexDirection: 'row', gap: 10, width: '100%', marginTop: 8 },
+  outcomeActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, width: '100%', marginTop: 8 },
 });

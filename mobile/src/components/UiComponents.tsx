@@ -75,7 +75,7 @@ export function StatusBadge({ status }: { status: string }) {
   const isErr = s.includes('FAIL') || s === 'CRITICAL' || s === 'RETRYABLE';
   const label =
     s === 'APPROVED'
-      ? 'Approved ✓'
+      ? 'Approved'
       : s === 'PENDING_CHECK'
         ? 'Pending Check'
         : s === 'SAVED_OFFLINE' || s === 'QUEUED' || s === 'QUEUED_OFFLINE'
@@ -97,7 +97,9 @@ export function StatusBadge({ status }: { status: string }) {
   return (
     <View style={[styles.badge, { backgroundColor: bg }]}>
       <Ionicons name={icon} size={12} color={fg} />
-      <Text style={[styles.badgeText, { color: fg }]}>{label}</Text>
+      <Text style={[styles.badgeText, { color: fg }]} numberOfLines={1}>
+        {label}
+      </Text>
     </View>
   );
 }
@@ -308,6 +310,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 4,
     alignSelf: 'flex-start',
+    maxWidth: '100%',
   },
   badgeText: { fontSize: 11.5, fontWeight: '700' },
   googleBtn: {

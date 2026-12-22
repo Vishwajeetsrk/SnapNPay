@@ -2357,7 +2357,12 @@ export function SubmissionsView({ user, lists = [] }: { user?: WebUserFull; list
               placeholder="Search ID, category, location…"
             />
           </div>
-          <select className="select" style={{ width: 200 }} value={status} onChange={(e) => setStatus(e.target.value)}>
+          <select
+            className="select"
+            style={{ flex: '1 1 170px', minWidth: 0, width: '100%', maxWidth: 230 }}
+            value={status}
+            onChange={(e) => setStatus(e.target.value)}
+          >
             <option value="">All Statuses</option>
             <option value="APPROVED">APPROVED ✓</option>
             <option value="SYNCED">SYNCED</option>

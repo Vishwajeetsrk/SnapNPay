@@ -270,7 +270,7 @@ a {
 
 .grid-kpis {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(148px, 100%), 1fr));
   gap: 12px;
 }
 
@@ -296,8 +296,14 @@ a {
 
 .grid-2 {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr));
   gap: 16px;
+}
+
+.table-wrap {
+  width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
 }
 
 .btn {
@@ -1244,12 +1250,36 @@ table.data-table th {
     margin-top: 0;
   }
   .cb-main {
-    padding-bottom: 98px;
+    padding-bottom: calc(98px + env(safe-area-inset-bottom, 0px));
   }
   .nav-btn,
   .chip,
   .stage-pill {
     min-height: 44px;
+  }
+  .toolbar-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .toolbar-row > * {
+    max-width: 100%;
+  }
+}
+
+@media (max-width: 480px) {
+  .grid-kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .kpi-tile {
+    padding: 11px;
+  }
+  .kpi-val {
+    font-size: 20px;
+  }
+  .btn {
+    padding: 9px 12px;
+    font-size: 13px;
   }
 }
 

@@ -160,7 +160,7 @@ export function ProfileScreen({ onSignedOut }: { onSignedOut: () => Promise<void
             ) : (
               <ProfileBadge size={64} name={name || user?.name} email={user?.email} compact />
             )}
-            <View style={{ flex: 1 }}>
+            <View style={{ flex: 1, minWidth: 160 }}>
               <Text style={styles.title}>{name || user?.name || 'SnapNPay User'}</Text>
               <Text style={styles.meta}>{user?.email || '—'}</Text>
               <View style={styles.roleBadge}>
@@ -177,10 +177,10 @@ export function ProfileScreen({ onSignedOut }: { onSignedOut: () => Promise<void
 
           <View style={{ gap: 8, marginBottom: 16 }}>
             <View style={{ flexDirection: 'row', gap: 8 }}>
-              <View style={{ flex: 1 }}>
+              <View style={{ flex: 1, minWidth: 160 }}>
                 <PrimaryButton label="Gallery" iconName="image-outline" variant="secondary" onPress={() => void pickAvatarPhoto('gallery')} />
               </View>
-              <View style={{ flex: 1 }}>
+              <View style={{ flex: 1, minWidth: 160 }}>
                 <PrimaryButton label="Camera" iconName="camera-outline" variant="secondary" onPress={() => void pickAvatarPhoto('camera')} />
               </View>
             </View>
@@ -344,7 +344,7 @@ const styles = StyleSheet.create({
     shadowRadius: 12,
   },
   sectionTitle: { fontSize: 17, fontWeight: '800', color: T.deepGreen, marginBottom: 12 },
-  avatarRow: { flexDirection: 'row', alignItems: 'center', gap: 14, marginBottom: 18 },
+  avatarRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 14, marginBottom: 18 },
   avatarLarge: { width: 64, height: 64, borderRadius: 32, borderWidth: 2, borderColor: T.border },
   title: { fontSize: 18, fontWeight: '800', color: T.deepGreen },
   meta: { fontSize: 13, color: T.muted, marginTop: 2 },

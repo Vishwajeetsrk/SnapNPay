@@ -261,7 +261,10 @@ export function SubmissionDetailScreen({ route, navigation }: Props) {
   }
 
   return (
-    <ScrollView style={styles.root} contentContainerStyle={{ padding: 16 }}>
+    <ScrollView
+      style={styles.root}
+      contentContainerStyle={{ padding: 16, paddingBottom: 48, maxWidth: 880, width: '100%', alignSelf: 'center' }}
+    >
       {isLocalDraft ? (
         localItem ? (
           <Card title="Local Device Submission">

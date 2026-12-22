@@ -11,7 +11,7 @@
 </p>
 
 <p>
-  <a href="https://github.com/Vishwajeetsrk/SnapNPay/releases"><img src="https://img.shields.io/badge/Release-v3.4.10-142847?style=for-the-badge&logo=github" alt="Release v3.4.10"></a>
+  <a href="https://github.com/Vishwajeetsrk/SnapNPay/releases"><img src="https://img.shields.io/badge/Release-v3.4.11-142847?style=for-the-badge&logo=github" alt="Release v3.4.11"></a>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-1C3150?style=for-the-badge" alt="MIT License"></a>
   <img src="https://img.shields.io/badge/React_Native_0.76-Bare_CLI-142847?style=for-the-badge&logo=react&logoColor=white" alt="Bare React Native 0.76">
   <img src="https://img.shields.io/badge/React_+_Vite-Independent_Web-142847?style=for-the-badge&logo=vite&logoColor=white" alt="Independent React Web">
@@ -33,7 +33,9 @@
 
 ---
 
-## Recent Highlights (v3.4.10 / v3.4.9 / v3.4.8)
+## Recent Highlights (v3.4.11 / v3.4.10 / v3.4.9)
+
+- **Full Responsive Polish (`Android, iOS & Web`):** Fixed horizontal badge clipping on narrow screens in `SubmissionsScreen` (`flexWrap`, `flexShrink`, compact `Approved` badge), switched Mobile `HomeScreen` KPI tiles to responsive 2×2 / 4-column wrapping (`useWindowDimensions()`), centered Mobile tablet/iPad containers (`maxWidth: 860–920`), fitted bottom `PlatedTabBar` labels (`adjustsFontSizeToFit`), fixed Web `grid-2` / `grid-kpis` `min()` sizing + mobile safe-area inset, and made Web search/filter controls stack edge-to-edge cleanly on narrow phones.
 
 - **Instant Expense Details & Submissions Cache (`Android, iOS & Web`):** Fixed **"Record Not Found"** on Expense Details (`SubmissionDetailScreen`) after Approve/network glitches by seeding `placeholderData` + fallback from already-loaded `records`/`dashboard` caches (`0ms` open), patching `record` + `records` caches in-place immediately upon Admin Approve, adding a **Retry Now** error card, persisting Mobile `SubmissionsScreen` list data in SQLite, removing duplicate `GET /api/reports` on `HomeScreen` (using `/api/dashboard` `byCategory`), and sharing unfiltered `recordsCache` snapshots in `AppsScriptBridgeRepository`.
 

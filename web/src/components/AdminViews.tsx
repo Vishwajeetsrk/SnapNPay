@@ -1716,9 +1716,9 @@ export function AdminConsole({
                   : <>Review submitted expenses, open Sheet rows &amp; Drive receipts, approve <strong>Pending OCR</strong> claims, flag issues, or delete entries.</>}
               </div>
             </div>
-            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-              <input className="input" style={{ width: 220 }} placeholder="Search employee, ID, category…" value={entrySearch} onChange={(e) => setEntrySearch(e.target.value)} />
-              <select className="select" style={{ width: 170 }} value={entryStatus} onChange={(e) => setEntryStatus(e.target.value)}>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', width: '100%' }}>
+              <input className="input" style={{ flex: '1 1 200px', minWidth: 0, maxWidth: 280 }} placeholder="Search employee, ID, category…" value={entrySearch} onChange={(e) => setEntrySearch(e.target.value)} />
+              <select className="select" style={{ flex: '1 1 160px', minWidth: 0, maxWidth: 200 }} value={entryStatus} onChange={(e) => setEntryStatus(e.target.value)}>
                 <option value="">All Statuses</option>
                 <option value="SYNCED">SYNCED</option>
                 <option value="NEEDS_JUSTIFICATION">NEEDS JUSTIFICATION</option>

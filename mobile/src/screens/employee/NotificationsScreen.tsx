@@ -35,7 +35,7 @@ export function NotificationsScreen() {
         <FlatList
           data={q.data?.items || []}
           keyExtractor={(n) => n.notificationId}
-          contentContainerStyle={{ padding: 16 }}
+          contentContainerStyle={{ padding: 16, paddingBottom: 108, maxWidth: 880, width: '100%', alignSelf: 'center' }}
           refreshControl={<RefreshControl refreshing={q.isRefetching} onRefresh={() => q.refetch()} />}
           ListEmptyComponent={<EmptyState title="All caught up" subtitle="No notifications yet." />}
           renderItem={({ item }) => (
@@ -66,7 +66,7 @@ export function NotificationsScreen() {
 
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: T.warmSurface },
-  head: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6, gap: 8 },
+  head: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', marginBottom: 6, gap: 8 },
   title: { fontSize: 15, fontWeight: '700', color: T.deepGreen, flex: 1 },
   msg: { fontSize: 13.5, color: T.text, lineHeight: 19 },
 });

@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Alert, Linking, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, Linking, Pressable, RefreshControl, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
@@ -34,6 +34,9 @@ type CachedDashboardSummary = {
 };
 
 export function HomeScreen() {
+  const { width } = useWindowDimensions();
+  const isCompact = width < 380;
+  const kpiCardWidth = width < 680 ? '48.4%' : '23.8%';
   const tabNav = useNavigation<BottomTabNavigationProp<EmployeeTabParamList>>();
   const stackNav = useNavigation<NativeStackNavigationProp<MainStackParamList>>();
   const qc = useQueryClient();
@@ -180,7 +183,10 @@ export function HomeScreen() {
   return (
     <ScrollView
       style={styles.root}
-      contentContainerStyle={styles.content}
+      contentContainerStyle={[
+        styles.content,
+        { padding: isCompact ? 12 : 16, paddingBottom: 108, maxWidth: 920, width: '100%', alignSelf: 'center' },
+      ]}
       refreshControl={
         <RefreshControl
           refreshing={retrying || dash.isRefetching || boot.isRefetching}
@@ -240,19 +246,19 @@ export function HomeScreen() {
           </View>
 
           <View style={styles.kpiGrid}>
-            <View style={styles.kpiBox}>
+            <View style={[styles.kpiBox, { width: kpiCardWidth }]}>
               <Text style={styles.kpiNum}>{sum ? totalCount : '—'}</Text>
               <Text style={styles.kpiLbl}>Submitted</Text>
             </View>
-            <View style={styles.kpiBox}>
+            <View style={[styles.kpiBox, { width: kpiCardWidth }]}>
               <Text style={styles.kpiNum}>{sum ? sum.pendingCount : '—'}</Text>
               <Text style={styles.kpiLbl}>Pending</Text>
             </View>
-            <View style={styles.kpiBox}>
+            <View style={[styles.kpiBox, { width: kpiCardWidth }]}>
               <Text style={[styles.kpiNum, { color: T.success }]}>{sum ? (sum.matchedCount ?? 0) : '—'}</Text>
               <Text style={styles.kpiLbl}>Matched</Text>
             </View>
-            <View style={styles.kpiBox}>
+            <View style={[styles.kpiBox, { width: kpiCardWidth }]}>
               <Text style={[styles.kpiNum, { color: '#EA580C' }]}>{sum ? sum.mismatchCount : '—'}</Text>
               <Text style={styles.kpiLbl}>Mismatch</Text>
             </View>
@@ -368,14 +374,17 @@ export function HomeScreen() {
             onPress={() => stackNav.navigate('SubmissionDetail', { id: r.reimbursementId })}
             style={styles.recItem}
           >
-            <View style={{ flex: 1 }}>
+            <View style={{ flex: 1, minWidth: 160 }}>
               <Text style={styles.recTitle}>{r.reimbursementId}</Text>
               <Text style={styles.meta}>
                 {formatIsoToDmyNumeric(r.expenseDate)} • {r.expenseType} • {sym}
                 {r.enteredAmount.toFixed(2)}
               </Text>
             </View>
-            <StatusBadge status={r.status} />
+            <View style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+              {String(r.amountCheck || '').toUpperCase() === 'MATCH' ? <StatusBadge status="APPROVED" /> : null}
+              <StatusBadge status={r.status} />
+            </View>
           </Pressable>
         ))}
         {sum && !sum.recentRecords?.length ? <Text style={styles.meta}>No submissions yet.</Text> : null}
@@ -387,31 +396,33 @@ export function HomeScreen() {
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: T.warmSurface },
   content: { padding: 16, paddingBottom: 104 },
-  topRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
+  topRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 },
   welcome: { fontSize: 19, fontWeight: '800', color: T.deepGreen },
   meta: { fontSize: 13, color: T.muted, marginTop: 2 },
-  kpiGrid: { flexDirection: 'row', gap: 6, marginTop: 14 },
+  kpiGrid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', gap: 8, marginTop: 14 },
   kpiBox: {
-    flex: 1,
+    flexGrow: 1,
     backgroundColor: T.warmSurface,
     borderRadius: 12,
     borderWidth: 1,
     borderColor: T.border,
-    paddingVertical: 8,
-    paddingHorizontal: 2,
+    paddingVertical: 10,
+    paddingHorizontal: 6,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  kpiNum: { fontSize: 18, fontWeight: '800', color: T.primary },
-  kpiLbl: { fontSize: 10.5, lineHeight: 13, fontWeight: '700', color: T.muted, marginTop: 2, textAlign: 'center' },
+  kpiNum: { fontSize: 19, fontWeight: '800', color: T.primary },
+  kpiLbl: { fontSize: 11.5, lineHeight: 14, fontWeight: '700', color: T.muted, marginTop: 2, textAlign: 'center' },
   queueText: { fontSize: 13.5, fontWeight: '600', color: T.warning },
-  barHead: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 4 },
-  barLabel: { fontSize: 13, fontWeight: '600', color: T.deepGreen },
+  barHead: { flexDirection: 'row', justifyContent: 'space-between', flexWrap: 'wrap', gap: 6, marginBottom: 4 },
+  barLabel: { fontSize: 13, fontWeight: '600', color: T.deepGreen, flexShrink: 1 },
   barVal: { fontSize: 12.5, fontWeight: '700', color: T.secondary },
   barTrack: { height: 8, borderRadius: 4, backgroundColor: '#EAEFF6', overflow: 'hidden' },
   barFill: { height: '100%', borderRadius: 4 },
   recItem: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingVertical: 10,

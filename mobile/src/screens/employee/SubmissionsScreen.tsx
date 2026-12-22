@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Animated, Easing, FlatList, Image, Pressable, RefreshControl, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Animated, Easing, FlatList, Image, Pressable, RefreshControl, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import Ionicons from 'react-native-vector-icons/Ionicons';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
@@ -31,6 +31,8 @@ import {
 const STATUS_FILTERS = ['', 'APPROVED', 'SYNCED', 'NEEDS_JUSTIFICATION', 'PROCESSING', 'FAILED_RETRYABLE'];
 
 export function SubmissionsScreen() {
+  const { width } = useWindowDimensions();
+  const isCompact = width < 380;
   const nav = useNavigation<NativeStackNavigationProp<MainStackParamList>>();
   const qc = useQueryClient();
 
@@ -228,7 +230,7 @@ export function SubmissionsScreen() {
 
   return (
     <View style={styles.root}>
-      <View style={styles.controls}>
+      <View style={[styles.controls, { paddingHorizontal: isCompact ? 12 : 16, maxWidth: 920, width: '100%', alignSelf: 'center' }]}>
         <TextInput
           value={query}
           onChangeText={setQuery}
@@ -299,7 +301,13 @@ export function SubmissionsScreen() {
           initialNumToRender={10}
           maxToRenderPerBatch={10}
           windowSize={5}
-          contentContainerStyle={{ padding: 16, paddingBottom: 110 }}
+          contentContainerStyle={{
+            padding: isCompact ? 12 : 16,
+            paddingBottom: 112,
+            maxWidth: 920,
+            width: '100%',
+            alignSelf: 'center',
+          }}
           refreshControl={
             <RefreshControl
               refreshing={recordsQuery.isRefetching}
@@ -471,12 +479,12 @@ const styles = StyleSheet.create({
   },
   pillActive: { backgroundColor: T.primary, borderColor: T.primary },
   pillText: { fontSize: 11.5, fontWeight: '700', color: T.deepGreen },
-  row: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 },
-  id: { fontSize: 15, fontWeight: '700', color: T.deepGreen },
+  row: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 6, marginBottom: 6 },
+  id: { fontSize: 15, fontWeight: '700', color: T.deepGreen, flexShrink: 1, marginRight: 6 },
   meta: { fontSize: 13, color: T.muted },
   amount: { fontSize: 16, fontWeight: '800', color: T.primary, marginTop: 6 },
   errLine: { fontSize: 12, color: T.danger, marginTop: 6, fontWeight: '600' },
-  refreshBarRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 2 },
+  refreshBarRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginTop: 2 },
   livePill: {
     flexDirection: 'row',
     alignItems: 'center',

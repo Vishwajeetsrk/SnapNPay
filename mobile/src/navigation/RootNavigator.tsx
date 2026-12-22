@@ -209,6 +209,8 @@ function AnimatedCapsuleTabBar({ state, descriptors, navigation }: BottomTabBarP
                   },
                 ]}
                 numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.78}
               >
                 {label}
               </Text>
