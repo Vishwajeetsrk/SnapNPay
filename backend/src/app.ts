@@ -1147,6 +1147,7 @@ export function createAppServer(
         console.error(
           `[snapnpay] Bridge error requestId=${requestId} method=${req.method} url=${req.url} status=${err.status} code=${err.code} message=${err.message}`
         );
+        const cleanErrMsg = String(err.message || '').trim();
         const safeProdMsg =
           err.code === 'SNP-BRIDGE-TIMEOUT'
             ? 'Google Workspace took longer than expected. Check Submissions or tap Retry safely.'
@@ -1154,7 +1155,7 @@ export function createAppServer(
               ? 'The spreadsheet is busy saving another claim. Please wait 3 seconds and tap Retry.'
               : err.code.startsWith('SNP-REGISTRY-')
                 ? 'Tracking log conflict detected — your bills are safe. Tap Retry or contact Admin.'
-                : err.code === 'SAFE_WRITE_BLOCKED' || /SAFE_WRITE_BLOCKED/i.test(err.message)
+                : err.code === 'SAFE_WRITE_BLOCKED' || /SAFE_WRITE_BLOCKED/i.test(cleanErrMsg)
                   ? 'A summary/total or protected row is blocking new entries on your Sheet tab. Contact Admin to inspect the tab.'
                   : err.code === 'SNP-SHEET-VERIFY-001'
                     ? 'Google Sheet row verification failed after saving. Please tap Retry safely or contact Admin.'
@@ -1164,7 +1165,7 @@ export function createAppServer(
                         ? 'Bill verification timed out. Please tap Retry.'
                         : err.code === 'SNP-BRIDGE-HTTP' || err.code === 'SNP-BRIDGE-NET'
                           ? 'Temporary connection issue reaching Google Workspace. Please tap Retry safely.'
-                          : `Upstream workspace sync error (${err.code}).`;
+                          : cleanErrMsg || `Upstream workspace sync error (${err.code}).`;
         const reqUrl = String(req.url || '');
         const isAdminEndpoint = reqUrl.startsWith('/api/admin/') || reqUrl.startsWith('/admin/health');
         respond(err.status, {

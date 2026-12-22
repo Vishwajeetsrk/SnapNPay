@@ -1125,20 +1125,19 @@ var AppsScriptBridgeRepository = class extends MemoryRepository {
     this.serviceActorEmail = serviceActorEmail.trim().toLowerCase();
   }
   mapBridgeException(code, message) {
-    const cleanCode = String(code || "").trim();
-    if (/SNP-BRIDGE-AUTH/i.test(cleanCode) || /SNP-BRIDGE-AUTH/i.test(message)) {
-      return new BridgeError(502, cleanCode || "SNP-BRIDGE-AUTH", message);
+    const cleanMsg = String(message || "").trim();
+    const match = (cleanMsg + " " + String(code || "")).match(/(SAFE_WRITE_BLOCKED|SNP-[A-Z0-9-]+)/i);
+    const extractedCode = match ? match[1].toUpperCase() : String(code || "").trim().toUpperCase();
+    if (extractedCode === "SAFE_WRITE_BLOCKED" || /SAFE_WRITE_BLOCKED/i.test(cleanMsg)) {
+      return new BridgeError(409, "SAFE_WRITE_BLOCKED", cleanMsg);
     }
-    if (/SNP-AUTH-00[12]/i.test(cleanCode) || /SNP-AUTH-00[12]/i.test(message)) {
-      return new AuthError(401, cleanCode || "SNP-AUTH-001", message);
+    if (extractedCode.startsWith("SNP-AUTH") || /SNP-AUTH/i.test(cleanMsg)) {
+      return new AuthError(extractedCode.endsWith("1") || extractedCode.endsWith("2") ? 401 : 403, extractedCode || "SNP-AUTH-001", cleanMsg);
     }
-    if (/SNP-AUTH-00[3456]|SNP-MAINT/i.test(cleanCode) || /SNP-AUTH-00[3456]|Administrator/i.test(message)) {
-      return new AuthError(403, cleanCode || "SNP-AUTH-005", message);
+    if (extractedCode.startsWith("SNP-VALID") || /validation|is required|exceed|unsupported|invalid/i.test(cleanMsg)) {
+      return new ValidationError(cleanMsg);
     }
-    if (/SNP-VALID|Validation|Invalid |required|Unsupported|must be/i.test(cleanCode) || /is required|exceed|Unsupported|Invalid /i.test(message)) {
-      return new ValidationError(message);
-    }
-    return new BridgeError(502, cleanCode || "SNP-BRIDGE-ERR", message);
+    return new BridgeError(502, extractedCode || "SNP-BRIDGE-ERR", cleanMsg);
   }
   async callBridge(action, payload, actorEmail = "", overrideTimeoutMs = 6e4) {
     if (!this.bridgeUrl) {
@@ -7146,7 +7145,8 @@ function createAppServer(env, repo, googleTokenVerifier, firebaseTokenVerifier) 
         console.error(
           `[snapnpay] Bridge error requestId=${requestId} method=${req.method} url=${req.url} status=${err.status} code=${err.code} message=${err.message}`
         );
-        const safeProdMsg = err.code === "SNP-BRIDGE-TIMEOUT" ? "Google Workspace took longer than expected. Check Submissions or tap Retry safely." : err.code === "SNP-CONFIG-LOCK-TIMEOUT" ? "The spreadsheet is busy saving another claim. Please wait 3 seconds and tap Retry." : err.code.startsWith("SNP-REGISTRY-") ? "Tracking log conflict detected \u2014 your bills are safe. Tap Retry or contact Admin." : err.code === "SAFE_WRITE_BLOCKED" || /SAFE_WRITE_BLOCKED/i.test(err.message) ? "A summary/total or protected row is blocking new entries on your Sheet tab. Contact Admin to inspect the tab." : err.code === "SNP-SHEET-VERIFY-001" ? "Google Sheet row verification failed after saving. Please tap Retry safely or contact Admin." : err.code === "SNP-DRIVE-CONFIG-001" || err.code === "SNP-DRIVE-FOLDER-001" ? "Your Google Drive receipt folder is missing or inaccessible. Ask Admin to check your Drive Folder ID in Users." : err.code.startsWith("SNP-DRIVE-") ? "Bill verification timed out. Please tap Retry." : err.code === "SNP-BRIDGE-HTTP" || err.code === "SNP-BRIDGE-NET" ? "Temporary connection issue reaching Google Workspace. Please tap Retry safely." : `Upstream workspace sync error (${err.code}).`;
+        const cleanErrMsg = String(err.message || "").trim();
+        const safeProdMsg = err.code === "SNP-BRIDGE-TIMEOUT" ? "Google Workspace took longer than expected. Check Submissions or tap Retry safely." : err.code === "SNP-CONFIG-LOCK-TIMEOUT" ? "The spreadsheet is busy saving another claim. Please wait 3 seconds and tap Retry." : err.code.startsWith("SNP-REGISTRY-") ? "Tracking log conflict detected \u2014 your bills are safe. Tap Retry or contact Admin." : err.code === "SAFE_WRITE_BLOCKED" || /SAFE_WRITE_BLOCKED/i.test(cleanErrMsg) ? "A summary/total or protected row is blocking new entries on your Sheet tab. Contact Admin to inspect the tab." : err.code === "SNP-SHEET-VERIFY-001" ? "Google Sheet row verification failed after saving. Please tap Retry safely or contact Admin." : err.code === "SNP-DRIVE-CONFIG-001" || err.code === "SNP-DRIVE-FOLDER-001" ? "Your Google Drive receipt folder is missing or inaccessible. Ask Admin to check your Drive Folder ID in Users." : err.code.startsWith("SNP-DRIVE-") ? "Bill verification timed out. Please tap Retry." : err.code === "SNP-BRIDGE-HTTP" || err.code === "SNP-BRIDGE-NET" ? "Temporary connection issue reaching Google Workspace. Please tap Retry safely." : cleanErrMsg || `Upstream workspace sync error (${err.code}).`;
         const reqUrl = String(req.url || "");
         const isAdminEndpoint = reqUrl.startsWith("/api/admin/") || reqUrl.startsWith("/admin/health");
         respond(err.status, {

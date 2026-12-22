@@ -717,9 +717,18 @@ function resolveListRowNumberBridge_(ss, payload) {
       const patch = payload.patch || payload;
       return withScriptLock_(function() {
         let targetSs = ss;
+        const previousRootId = (typeof getConfig_ === 'function' && getConfig_().rootDriveFolderId) || '';
+        const newRootId = patch.workspaceDriveFolderId !== undefined && String(patch.workspaceDriveFolderId || '').trim()
+          ? extractDriveId_(patch.workspaceDriveFolderId || '', false)
+          : '';
         if (patch.workspaceSpreadsheetId !== undefined && String(patch.workspaceSpreadsheetId || '').trim()) {
           const newSsId = extractDriveId_(patch.workspaceSpreadsheetId || '', false);
-          if (newSsId && newSsId !== ss.getId()) {
+          const currentSsId = typeof ss.getId === 'function' ? ss.getId() : (ss.id || '');
+          if (newSsId && newSsId !== currentSsId) {
+            const oldUsers = typeof getAllUsers_ === 'function' ? getAllUsers_(ss) : [];
+            const oldLists = typeof readListRowsWithMeta_ === 'function'
+              ? readListRowsWithMeta_(ss, false).filter(function(x) { return x.active; })
+              : [];
             targetSs = SpreadsheetApp.openById(newSsId);
             if (typeof setConfigProperty_ === 'function') {
               setConfigProperty_(CONFIG_KEYS.SPREADSHEET_ID, newSsId);
@@ -727,13 +736,67 @@ function resolveListRowNumberBridge_(ss, payload) {
             if (typeof setupSnapNPay === 'function') {
               setupSnapNPay(targetSs);
             }
-            if (typeof upsertUserRecord_ === 'function' && actor && actor.email) {
-              const existingInTarget = typeof getUserRecordByEmail_ === 'function' ? getUserRecordByEmail_(actor.email, targetSs) : null;
-              if (!existingInTarget) {
+            // Carry over any missing authorized users from previous spreadsheet so multi-user access continues seamlessly.
+            if (typeof upsertUserRecord_ === 'function') {
+              const targetUsers = typeof getAllUsers_ === 'function' ? getAllUsers_(targetSs) : [];
+              const targetMap = {};
+              targetUsers.forEach(function(tu) {
+                if (tu && tu.email) targetMap[normalizeEmail_(tu.email)] = tu;
+              });
+              oldUsers.forEach(function(ou) {
+                if (!ou || !ou.email) return;
+                const key = normalizeEmail_(ou.email);
+                if (!targetMap[key]) {
+                  try {
+                    upsertUserRecord_(actor.email, ou, targetSs);
+                  } catch (ignoreCopyUser) {}
+                }
+              });
+              if (actor && actor.email && !targetMap[normalizeEmail_(actor.email)]) {
                 upsertUserRecord_(actor.email, Object.assign({}, actor, { active: true }), targetSs);
               }
             }
+            // Carry over missing core dropdown options from previous spreadsheet if target has none for that field.
+            if (oldLists.length && typeof readListRowsWithMeta_ === 'function') {
+              const targetLists = readListRowsWithMeta_(targetSs, false).filter(function(x) { return x.active; });
+              const targetFields = {};
+              targetLists.forEach(function(tl) {
+                targetFields[String(tl.field || '').trim().toLowerCase()] = true;
+              });
+              const listsToCarry = oldLists.filter(function(ol) {
+                return !targetFields[String(ol.field || '').trim().toLowerCase()];
+              });
+              if (listsToCarry.length && typeof ensureSheetWithHeaders_ === 'function') {
+                const listsSh = ensureSheetWithHeaders_(targetSs, SHEETS.LISTS, LIST_HEADERS);
+                if (listsSh) {
+                  const stamp = nowIso_();
+                  let sortIdx = targetLists.length + 1;
+                  const rowsToCarry = listsToCarry.map(function(ol, idx) {
+                    return [
+                      ol.field,
+                      ol.value,
+                      true,
+                      ol.sourceDetail || ol.source || 'IMPORT',
+                      'LST-' + Date.now().toString(36).toUpperCase() + '-' + (idx + 1),
+                      ol.displayLabel || ol.value,
+                      sortIdx++,
+                      stamp,
+                      stamp,
+                      actor.email,
+                      actor.email,
+                      Boolean(ol.isSystemOption),
+                      ol.notes || ''
+                    ];
+                  });
+                  const startRow = Math.max(2, listsSh.getLastRow() + 1);
+                  listsSh.getRange(startRow, 1, rowsToCarry.length, LIST_HEADERS.length).setValues(rowsToCarry);
+                }
+              }
+            }
           }
+        }
+        if (newRootId && newRootId !== previousRootId && typeof setConfigProperty_ === 'function') {
+          setConfigProperty_(CONFIG_KEYS.ROOT_DRIVE_FOLDER_ID, newRootId);
         }
         const getOrCreateKeyValueSheet_ = function(sheetName) {
           let sh = targetSs.getSheetByName(sheetName);
@@ -809,6 +872,11 @@ function resolveListRowNumberBridge_(ss, payload) {
           if (Object.keys(intUpdates).length) {
             upsertKeyValueSheet_(intSheet, intUpdates, function() { return { UpdatedAt: nowIso_(), UpdatedBy: actor.email }; });
           }
+        }
+        if (newRootId && newRootId !== previousRootId && typeof provisionWorkspaceStructure_ === 'function') {
+          try {
+            provisionWorkspaceStructure_(actor.email, { provisionMissingTabs: true, applyDriveHeaderLinks: true }, getRuntimeSettings_(targetSs, true), targetSs);
+          } catch (ignoreProvErr) {}
         }
         const nextVer = bumpConfigVersion_(targetSs, actor.email);
         if (typeof invalidateAllSnapNPayCaches_ === 'function') invalidateAllSnapNPayCaches_();
@@ -1227,10 +1295,11 @@ function resolveListRowNumberBridge_(ss, payload) {
     return bridgeJsonResponse_({ ok: false, errorCode: 'SNP-BRIDGE-ACTION', error: 'Unsupported bridge action: ' + action });
   } catch (err) {
     const msg = err && err.message ? String(err.message) : String(err);
-    const codeMatch = msg.match(/^(SAFE_WRITE_BLOCKED|SNP-[A-Z0-9-]+):/);
+    const codeMatch = msg.match(/(?:^|\[|\b)(SAFE_WRITE_BLOCKED|SNP-[A-Z0-9-]+)(?::|\]|\b)/i);
+    const code = codeMatch ? codeMatch[1].toUpperCase() : 'SNP-BRIDGE-ERR';
     return bridgeJsonResponse_({
       ok: false,
-      errorCode: codeMatch ? codeMatch[1] : 'SNP-BRIDGE-ERR',
+      errorCode: code,
       error: msg
     });
   }
