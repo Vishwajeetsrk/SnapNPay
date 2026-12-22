@@ -1,25 +1,21 @@
 import {
-  useCallback,
   useEffect,
-  useLayoutEffect,
-  useRef,
   useState,
   type ReactNode,
 } from 'react';
-import { MotionConfig, animate, motion, useMotionValue, useReducedMotion, useTransform } from 'motion/react';
+import { MotionConfig, motion } from 'motion/react';
 import {
   Bell,
   ExternalLink,
-  FolderOpen,
   Home,
   PlusCircle,
   Receipt,
   Sheet,
   ShieldCheck,
-  User,
 } from 'lucide-react';
 import type { WebBrandingFull, WebUserFull } from '../extendedApi';
 import { GuardiansUmbrellaSvg } from './BrandMark';
+import { PlatedTabBar, type PlatedTabItem } from './ui/plated-tab-bar';
 
 export type NavTabId = 'HOME' | 'NEW_EXPENSE' | 'SUBMISSIONS' | 'NOTIFICATIONS' | 'ADMIN' | 'PROFILE';
 
@@ -77,116 +73,6 @@ export function UserAvatarBubble({
   );
 }
 
-interface PillItem {
-  id: NavTabId;
-  label: string;
-  icon: ReactNode;
-}
-
-function CorbelPillTabs({
-  items,
-  value,
-  onSelect,
-}: {
-  items: PillItem[];
-  value: NavTabId;
-  onSelect: (id: NavTabId) => void;
-}) {
-  const track = useRef<HTMLDivElement>(null);
-  const l = useMotionValue(0);
-  const r = useMotionValue(0);
-  const t = useMotionValue(0);
-  const b = useMotionValue(0);
-  const op = useMotionValue(0);
-  const clip = useTransform([l, r, t, b], ([a, c, d, e]) => `inset(${d}px ${c}px ${e}px ${a}px round 999px)`);
-  const prev = useRef<[number, number] | null>(null);
-  const reduce = useReducedMotion();
-
-  const place = useCallback(
-    (animated: boolean) => {
-      const box = track.current;
-      if (!box) return;
-      const el = box.querySelector<HTMLElement>(`[data-tab="${value}"]`);
-      if (!el || !el.offsetWidth) {
-        animate(op, 0, { duration: 0.2 });
-        prev.current = null;
-        return;
-      }
-      const w = box.scrollWidth;
-      const h = box.offsetHeight;
-      const l0 = el.offsetLeft;
-      const r0 = w - (el.offsetLeft + el.offsetWidth);
-      const navScroller = box.parentElement;
-      if (navScroller && navScroller.scrollWidth > navScroller.clientWidth) {
-        const targetScrollLeft = Math.max(0, l0 - navScroller.clientWidth / 2 + el.offsetWidth / 2);
-        if (typeof navScroller.scrollTo === 'function') {
-          navScroller.scrollTo({ left: targetScrollLeft, behavior: animated && !reduce ? 'smooth' : 'auto' });
-        }
-      }
-      t.set(el.offsetTop);
-      b.set(h - (el.offsetTop + el.offsetHeight));
-      const p = prev.current;
-      prev.current = [l0, r0];
-      if (!animated || reduce || !p) {
-        l.set(l0);
-        r.set(r0);
-        animate(op, 1, { duration: p || !animated ? 0 : 0.25 });
-        return;
-      }
-      animate(op, 1, { duration: 0.18 });
-      const right = l0 > p[0];
-      animate(l, l0, { duration: right ? 0.5 : 0.32, ease: right ? IN_OUT : [0.22, 1, 0.36, 1] });
-      animate(r, r0, { duration: right ? 0.32 : 0.5, ease: right ? [0.22, 1, 0.36, 1] : IN_OUT });
-    },
-    [value, reduce, l, r, t, b, op]
-  );
-
-  useLayoutEffect(() => {
-    place(true);
-  }, [place]);
-
-  useEffect(() => {
-    const box = track.current;
-    if (!box) return;
-    const ro = new ResizeObserver(() => place(false));
-    ro.observe(box);
-    return () => ro.disconnect();
-  }, [place]);
-
-  const renderRow = (overlay: boolean) =>
-    items.map((it) =>
-      overlay ? (
-        <span key={it.id} className="cb-pill-item cb-pill-item-active">
-          {it.icon}
-          <span>{it.label}</span>
-        </span>
-      ) : (
-        <button
-          key={it.id}
-          type="button"
-          data-tab={it.id}
-          aria-current={value === it.id ? 'page' : undefined}
-          onClick={() => onSelect(it.id)}
-          className="cb-pill-item"
-        >
-          {it.icon}
-          <span>{it.label}</span>
-        </button>
-      )
-    );
-
-  return (
-    <nav aria-label="Primary Navigation" className="cb-pill-nav">
-      <div ref={track} className="cb-pill-track">
-        {renderRow(false)}
-        <motion.span aria-hidden="true" className="cb-pill-overlay" style={{ clipPath: clip, opacity: op }}>
-          {renderRow(true)}
-        </motion.span>
-      </div>
-    </nav>
-  );
-}
-
 export function RisePageTitle({ title, subtitle }: { title: string; subtitle?: string }) {
   return (
     <motion.div
@@ -210,6 +96,7 @@ export function CorbelNavShell({
   tab,
   onSelectTab,
   isPrivileged,
+  unreadAlerts = 0,
   onSignOut,
   children,
 }: {
@@ -218,25 +105,20 @@ export function CorbelNavShell({
   tab: NavTabId;
   onSelectTab: (next: NavTabId) => void;
   isPrivileged: boolean;
+  unreadAlerts?: number;
   onSignOut: () => void;
   children: ReactNode;
 }) {
-  const [sheetOpenNote] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
 
-  const navItems: PillItem[] = [
+  const navItems: PlatedTabItem<NavTabId>[] = [
     { id: 'HOME', label: 'Home', icon: <Home size={15} /> },
     ...(user.role !== 'VIEWER'
       ? [{ id: 'NEW_EXPENSE' as const, label: 'New Expense', icon: <PlusCircle size={15} /> }]
       : []),
     { id: 'SUBMISSIONS', label: 'Submissions', icon: <Receipt size={15} /> },
-    { id: 'NOTIFICATIONS', label: 'Alerts', icon: <Bell size={15} /> },
+    { id: 'NOTIFICATIONS', label: 'Alerts', icon: <Bell size={15} />, showDot: unreadAlerts > 0 },
     ...(isPrivileged ? [{ id: 'ADMIN' as const, label: 'Admin', icon: <ShieldCheck size={15} /> }] : []),
-  ];
-
-  const dockItems: Array<{ id: NavTabId; label: string; icon: ReactNode }> = [
-    ...navItems,
-    { id: 'PROFILE', label: 'Profile', icon: <User size={17} /> },
   ];
 
   const titles: Record<NavTabId, { title: string; subtitle: string }> = {
@@ -276,7 +158,7 @@ export function CorbelNavShell({
             </button>
 
             <div className="cb-desktop-pills">
-              <CorbelPillTabs items={navItems} value={tab} onSelect={onSelectTab} />
+              <PlatedTabBar items={navItems} value={tab} onSelect={onSelectTab} />
             </div>
 
             <div className="cb-top-right">

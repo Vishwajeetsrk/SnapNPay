@@ -358,12 +358,12 @@ function sendTemplatedNotification_(templateKey, user, vars, runtime, ss) {
       return { ok: true, skipped: true, reason: 'Template disabled' };
     }
 
-    const baseRule = tpl ? tpl.recipientsRule : (key === 'SUBMISSION_FAILED' ? 'FAILURE,ADMIN,EMPLOYEE' : 'EMPLOYEE,ADMIN');
-    let effectiveRule = baseRule;
+    const baseRule = tpl ? tpl.recipientsRule : (key === 'SUBMISSION_FAILED' ? 'FAILURE,ADMIN,EMPLOYEE' : 'EMPLOYEE');
+    let effectiveRule = key === 'SUBMISSION_SYNCED' ? 'EMPLOYEE' : baseRule;
     if (key === 'SUBMISSION_FAILED' && effectiveRule.indexOf('EMPLOYEE') === -1) {
       effectiveRule = effectiveRule + ',EMPLOYEE';
     }
-    if ((key === 'SUBMISSION_SYNCED' || key === 'SUBMISSION_FAILED') && effectiveRule.indexOf('ADMIN') === -1) {
+    if (key === 'SUBMISSION_FAILED' && effectiveRule.indexOf('ADMIN') === -1) {
       effectiveRule = effectiveRule + ',ADMIN';
     }
     const recipients = resolveNotificationRecipients_(effectiveRule, user, rt, spreadsheet);

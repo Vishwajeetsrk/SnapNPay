@@ -2278,3 +2278,150 @@ test('Test 63: failed Drive cleanup is reported and deletion can be retried safe
   assert.equal(file.isTrashed(), true);
   assert.equal(h.api.findRegistryById_(submitted.reimbursementId, h.mainSs).status, 'DELETED_BY_ADMIN');
 });
+
+test('Test 64: missing tab copied from New Template clears non-formula sample Row 3 data and replaces template Bills/Comments Drive links', () => {
+  const h = setupStandardEnvironment({
+    properties: { TEMPLATE_SHEET_NAME: 'New Template' }
+  });
+  const ss = h.mainSs;
+  const aliceTpl = ss.getSheetByName('Alice');
+  const tpl = aliceTpl.copyTo(ss);
+  tpl.setName('New Template');
+
+  // Put foreign template Bills link (Liya) and Row 3 sample non-formula data + Row 3 summary formula
+  const foreignRt = h.api.SpreadsheetApp.newRichTextValue()
+    .setText('Bills')
+    .setLinkUrl('https://drive.google.com/drive/folders/FOREIGN_LIYA_FOLDER')
+    .build();
+  tpl.getRange(2, 7).setRichTextValue(foreignRt);
+  tpl.getRange(3, 13).setValue('Apr 7, 2026');
+  tpl.getRange(3, 14).setValue(8000);
+  tpl._setFormula(3, 17, '=SUM(I:I)', 0);
+
+  h.ensureFolder('BILLS_NEW_USER', 'NewUser');
+  h.ensureFolder('NOTES_NEW_USER', 'NewUser Notes');
+  h.api.upsertUserRecord_('admin@example.org', {
+    email: 'newuser@example.org',
+    name: 'NewUser',
+    sheetName: 'NewUser',
+    driveFolderId: 'BILLS_NEW_USER',
+    notesFolderId: 'NOTES_NEW_USER',
+    role: 'EMPLOYEE',
+    active: true
+  });
+
+  const userRec = h.api.getUserRecordByEmail_('newuser@example.org', ss);
+  const res = h.api.ensureEmployeeTabReady_(userRec, h.api.getRuntimeSettings_(ss), ss);
+  assert.equal(res.created, true);
+
+  const createdSh = h.api.findSheetByNameCompat_(ss, 'NewUser');
+  // Row 3 sample non-formula values cleared while formula preserved
+  assert.equal(createdSh.getRange(3, 13).getValue(), '');
+  assert.equal(createdSh.getRange(3, 14).getValue(), '');
+  assert.equal(createdSh.getRange(3, 17).getFormulas()[0][0], '=SUM(I:I)');
+  // Bills & Comments header links point to NewUser's own folders, never Liya's
+  assert.match(createdSh.getRange(2, 7).getRichTextValue().getLinkUrl(), /BILLS_NEW_USER/);
+  assert.match(createdSh.getRange(2, 10).getRichTextValue().getLinkUrl(), /NOTES_NEW_USER/);
+});
+
+test('Test 65: confirmation emails go ONLY to submitting employee (never Admin), and employee edits are blocked after MATCH approval', () => {
+  const crypto = require('node:crypto');
+  const h = setupStandardEnvironment();
+  h.api.setConfigProperty_('BRIDGE_SHARED_SECRET', 'bridge-test-secret-65');
+  h.setActiveUser('admin@example.org');
+  h.api.adminSaveConfigSection('integrations', { admin_notification_emails: 'admin@example.org' });
+  const beforeEmails = h.sentEmails.length;
+
+  const signCall = (action, payload, actorEmail) => {
+    const ts = Date.now();
+    const nonce = 'test65-' + Math.random().toString(36).slice(2);
+    const canonical = `${ts}:${nonce}:${action}:${JSON.stringify(payload || {})}:${String(actorEmail || '').toLowerCase()}`;
+    const sig = crypto.createHmac('sha256', 'bridge-test-secret-65').update(canonical, 'utf8').digest('hex');
+    return { postData: { contents: JSON.stringify({ action, payload, actorEmail, ts, nonce, sig }) } };
+  };
+
+  h.setActiveUser('alice@example.org');
+  const submitted = h.api.submitReimbursement(validPayload({ clientRequestId: 'CLI-EMAIL-LOCK-1' }));
+  assert.equal(submitted.ok, true, submitted.error);
+
+  const syncEmails = h.sentEmails.slice(beforeEmails).filter(m => /SYNCED|CLI-EMAIL-LOCK-1|RNP-/.test(m.subject));
+  assert.ok(syncEmails.length >= 1);
+  syncEmails.forEach(m => {
+    assert.equal(String(m.to).toLowerCase(), 'alice@example.org');
+  });
+
+  // Before approval (PENDING): employee can edit via bridge
+  h.setActiveUser('');
+  const preEdit = JSON.parse(h.api.doPost(signCall('updateRecord', {
+    reimbursementId: submitted.reimbursementId,
+    patch: { expenseDetails: 'Updated before approval' }
+  }, 'alice@example.org')).getContent());
+  assert.equal(preEdit.ok, true, preEdit.error);
+  assert.equal(preEdit.data.expenseDetails, 'Updated before approval');
+
+  // Admin approves (amountCheck = MATCH)
+  const approveRes = JSON.parse(h.api.doPost(signCall('updateRecord', {
+    reimbursementId: submitted.reimbursementId,
+    patch: { amountCheck: 'MATCH', status: 'SYNCED' }
+  }, 'admin@example.org')).getContent());
+  assert.equal(approveRes.ok, true, approveRes.error);
+
+  // After approval: employee edit must be rejected
+  const blockedEdit = JSON.parse(h.api.doPost(signCall('updateRecord', {
+    reimbursementId: submitted.reimbursementId,
+    patch: { expenseDetails: 'Try edit after approval' }
+  }, 'alice@example.org')).getContent());
+  assert.equal(blockedEdit.ok, false);
+  assert.match(blockedEdit.error, /SNP-RECORD-LOCKED|Approved expenses/i);
+});
+
+test('Test 66: Saturday Raised-on weekly summary skips empty tabs, sums unclosed rows, and next week writes below Raised-on', () => {
+  const h = setupStandardEnvironment();
+  const ss = h.mainSs;
+
+  // Alice has historical Row 4 (500) + submits 2 new expenses -> Rows 5 & 6
+  h.setActiveUser('alice@example.org');
+  const r1 = h.api.submitReimbursement(validPayload({ clientRequestId: 'CLI-SAT-1', amount: 300 }));
+  const r2 = h.api.submitReimbursement(validPayload({ clientRequestId: 'CLI-SAT-2', amount: 450 }));
+  assert.equal(r1.targetRow, 5);
+  assert.equal(r2.targetRow, 6);
+
+  // Friday -> skipped
+  const friday = new Date('2026-12-25T12:00:00Z');
+  const friRes = h.api.runWeeklySaturdayReimbursementSummary({ spreadsheet: ss, now: friday });
+  assert.equal(friRes.skipped, true);
+
+  // Saturday -> writes "Raised on 26/12/2026" and "=SUM(H4:H6)" on Alice (row 7), skips Bob (0 expenses)
+  const saturday = new Date('2026-12-26T12:00:00Z');
+  const satRes = h.api.runWeeklySaturdayReimbursementSummary({ spreadsheet: ss, now: saturday });
+  assert.equal(satRes.ok, true);
+  assert.equal(satRes.label, 'Raised on 26/12/2026');
+  const aliceResult = satRes.results.find(x => x.sheetName === 'Alice');
+  const bobResult = satRes.results.find(x => x.sheetName === 'Bob');
+  assert.equal(aliceResult.action, 'RAISED');
+  assert.equal(aliceResult.targetRow, 7);
+  assert.equal(aliceResult.formula, '=SUM(H4:H6)');
+  assert.equal(bobResult.action, 'SKIPPED_NO_EXPENSES');
+
+  const aliceSh = h.api.findSheetByNameCompat_(ss, 'Alice');
+  assert.equal(aliceSh.getRange(7, 6).getValue(), 'Raised on 26/12/2026');
+  assert.equal(aliceSh.getRange(7, 9).getFormulas()[0][0], '=SUM(H4:H6)');
+
+  // Idempotent if triggered twice on same Saturday
+  const satDup = h.api.runWeeklySaturdayReimbursementSummary({ spreadsheet: ss, now: saturday });
+  assert.equal(satDup.results.find(x => x.sheetName === 'Alice').action, 'SKIPPED_ALREADY_RAISED');
+
+  // Next week submission MUST go BELOW Row 7 (to Row 8), keeping Row 7 intact above!
+  const r3 = h.api.submitReimbursement(validPayload({ clientRequestId: 'CLI-SAT-3', amount: 220 }));
+  assert.equal(r3.targetRow, 8);
+  assert.equal(aliceSh.getRange(7, 6).getValue(), 'Raised on 26/12/2026');
+
+  // Next Saturday sums ONLY new week row (Row 8) onto Row 9
+  const nextSaturday = new Date('2027-01-02T12:00:00Z');
+  const sat2Res = h.api.runWeeklySaturdayReimbursementSummary({ spreadsheet: ss, now: nextSaturday });
+  const alice2 = sat2Res.results.find(x => x.sheetName === 'Alice');
+  assert.equal(alice2.action, 'RAISED');
+  assert.equal(alice2.targetRow, 9);
+  assert.equal(alice2.formula, '=SUM(H8:H8)');
+  assert.equal(aliceSh.getRange(9, 6).getValue(), 'Raised on 02/01/2027');
+});

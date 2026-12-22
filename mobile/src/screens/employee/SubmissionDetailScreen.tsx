@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { Alert, Linking, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Alert, Linking, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import Ionicons from 'react-native-vector-icons/Ionicons';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { mobileApi } from '../../api/client';
@@ -10,6 +11,7 @@ import {
   stripCommentPhotoTag,
 } from '../../components/DriveAttachmentStrip';
 import { Card, PrimaryButton, SkeletonCard, StatusBadge } from '../../components/UiComponents';
+import { GlassCalendarModal } from '../../components/GlassCalendarModal';
 import { SuccessPopup } from '../../components/SuccessPopup';
 import { DEFAULT_MOBILE_THEME as T } from '../../constants/theme';
 import type { MainStackParamList } from '../../navigation/types';
@@ -33,6 +35,7 @@ export function SubmissionDetailScreen({ route, navigation }: Props) {
   const [note, setNote] = useState('');
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
+  const [showEditCal, setShowEditCal] = useState(false);
   const [editDate, setEditDate] = useState('');
   const [editType, setEditType] = useState('');
   const [editLocation, setEditLocation] = useState('');
@@ -330,66 +333,101 @@ export function SubmissionDetailScreen({ route, navigation }: Props) {
               ) : null}
             </View>
           ) : null}
-          <TextInput
-            value={note}
-            onChangeText={setNote}
-            placeholder="Add justification or note…"
-            style={styles.input}
-            multiline
-          />
-          <View style={{ gap: 10 }}>
-            {r.status === 'NEEDS_JUSTIFICATION' ? (
-              <PrimaryButton
-                label="Submit Mismatch Justification"
-                onPress={handleJustify}
-                loading={busyAction === 'justify'}
-                disabled={Boolean(busyAction)}
+          {(isAdminOrFinance || String(r.amountCheck || 'PENDING').toUpperCase() !== 'MATCH') ? (
+            <>
+              <TextInput
+                value={note}
+                onChangeText={setNote}
+                placeholder="Add justification or note…"
+                style={styles.input}
+                multiline
               />
-            ) : null}
-            {r.status === 'FAILED_RETRYABLE' || r.status === 'SYNCED_NOTIFICATION_FAILED' ? (
-              <PrimaryButton
-                label="Retry Sync Now"
-                onPress={handleRetry}
-                loading={busyAction === 'retry'}
-                disabled={Boolean(busyAction)}
-              />
-            ) : null}
-            <PrimaryButton
-              label="Save Comment"
-              variant="secondary"
-              onPress={handleSaveComment}
-              loading={busyAction === 'comment'}
-              disabled={Boolean(busyAction)}
-            />
-            {(r.status === 'NEEDS_JUSTIFICATION' || r.amountCheck === 'MISMATCH' || r.amountCheck === 'PENDING' || isAdminOrFinance) ? (
-              <PrimaryButton
-                label={editing ? 'Cancel Edit' : 'Edit & Resubmit Expense'}
-                variant="secondary"
-                iconName="create-outline"
-                onPress={() => {
-                  if (!editing) {
-                    setEditDate(formatIsoToDmyNumeric(r.expenseDate || ''));
-                    setEditType(r.expenseType || '');
-                    setEditLocation(r.location || '');
-                    setEditCci(r.cciName || '');
-                    setEditTransport(r.modeOfTransport || '');
-                    setEditProject(r.projectAdmin || '');
-                    setEditAmount(String(r.enteredAmount ?? ''));
-                    setEditDetails(r.expenseDetails || '');
-                    setEditComments(stripCommentPhotoTag(r.comments));
-                  }
-                  setEditing((v) => !v);
-                }}
-              />
-            ) : null}
-            {editing ? (
+              <View style={{ gap: 10 }}>
+                {r.status === 'NEEDS_JUSTIFICATION' ? (
+                  <PrimaryButton
+                    label="Submit Mismatch Justification"
+                    onPress={handleJustify}
+                    loading={busyAction === 'justify'}
+                    disabled={Boolean(busyAction)}
+                  />
+                ) : null}
+                {r.status === 'FAILED_RETRYABLE' || r.status === 'SYNCED_NOTIFICATION_FAILED' ? (
+                  <PrimaryButton
+                    label="Retry Sync Now"
+                    onPress={handleRetry}
+                    loading={busyAction === 'retry'}
+                    disabled={Boolean(busyAction)}
+                  />
+                ) : null}
+                <PrimaryButton
+                  label="Save Comment"
+                  variant="secondary"
+                  onPress={handleSaveComment}
+                  loading={busyAction === 'comment'}
+                  disabled={Boolean(busyAction)}
+                />
+                <PrimaryButton
+                  label={editing ? 'Cancel Edit' : 'Edit & Resubmit Expense'}
+                  variant="secondary"
+                  iconName="create-outline"
+                  onPress={() => {
+                    if (!editing) {
+                      setEditDate(formatIsoToDmyNumeric(r.expenseDate || ''));
+                      setEditType(r.expenseType || '');
+                      setEditLocation(r.location || '');
+                      setEditCci(r.cciName || '');
+                      setEditTransport(r.modeOfTransport || '');
+                      setEditProject(r.projectAdmin || '');
+                      setEditAmount(String(r.enteredAmount ?? ''));
+                      setEditDetails(r.expenseDetails || '');
+                      setEditComments(stripCommentPhotoTag(r.comments));
+                    }
+                    setEditing((v) => !v);
+                  }}
+                />
+              </View>
+            </>
+          ) : (
+            <View style={{ marginBottom: 8, padding: 10, borderRadius: 10, backgroundColor: '#DCFCE7', borderWidth: 1, borderColor: '#86EFAC' }}>
+              <Text style={{ fontSize: 12.5, fontWeight: '700', color: '#166534' }}>
+                Approved (Matched) — Editing is locked
+              </Text>
+            </View>
+          )}
+            {editing && (isAdminOrFinance || String(r.amountCheck || 'PENDING').toUpperCase() !== 'MATCH') ? (
               <View style={{ gap: 8, marginTop: 6, padding: 10, borderRadius: 12, backgroundColor: '#F8FAFC', borderWidth: 1, borderColor: T.border }}>
                 <Text style={{ fontWeight: '700', fontSize: 13, color: T.deepGreen }}>Edit Full Expense Details</Text>
-                <TextInput
-                  value={editDate}
-                  onChangeText={setEditDate}
-                  placeholder="Date (DD-MM-YYYY)"
-                  style={[styles.input, { minHeight: 44, marginTop: 0, marginBottom: 0 }]}
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                  <TextInput
+                    value={editDate}
+                    onChangeText={setEditDate}
+                    placeholder="Date (DD-MM-YYYY)"
+                    style={[styles.input, { flex: 1, minHeight: 44, marginTop: 0, marginBottom: 0 }]}
+                  />
+                  <Pressable
+                    onPress={() => setShowEditCal(true)}
+                    style={{
+                      width: 44,
+                      height: 44,
+                      borderRadius: 12,
+                      backgroundColor: '#07080A',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                    }}
+                    accessibilityLabel="Open glass calendar"
+                  >
+                    <Ionicons name="calendar-outline" size={20} color="#46C8D7" />
+                  </Pressable>
+                </View>
+                <GlassCalendarModal
+                  visible={showEditCal}
+                  value={parseFlexibleDateToIso(editDate) || (r.expenseDate || '')}
+                  allowFutureDates={true}
+                  onSelect={(iso) => {
+                    setEditDate(formatIsoToDmyNumeric(iso));
+                    setShowEditCal(false);
+                  }}
+                  onClose={() => setShowEditCal(false)}
                 />
                 <TextInput
                   value={editType}
@@ -478,7 +516,6 @@ export function SubmissionDetailScreen({ route, navigation }: Props) {
                 />
               </View>
             ) : null}
-          </View>
         </Card>
       ) : (
         <Card title="Record Not Found">

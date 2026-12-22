@@ -149,7 +149,7 @@ Open **Admin → Organization & Rules** to manage grouped settings:
 
 ## 6. Emails & Test Notifications
 
-Open **Admin → Emails** to view template cards (`SUBMISSION_SYNCED`, `MISMATCH_NEEDS_JUSTIFICATION`, `SUBMISSION_FAILED`, `NOTIFICATION_TEST`). Each card lets you **Edit**, **Preview**, or **Enable/Disable**.
+Open **Admin → Emails** to view template cards (`SUBMISSION_SYNCED` — confirmation sent only to the submitting employee, `MISMATCH_NEEDS_JUSTIFICATION`, `SUBMISSION_FAILED`, `NOTIFICATION_TEST`). Each card lets you **Edit**, **Preview**, or **Enable/Disable**.
 
 ### Fixing `"Notification Test Cannot Run — No valid ADMIN recipient is configured"`
 Never ignore this warning:

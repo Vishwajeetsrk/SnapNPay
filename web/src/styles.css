@@ -1018,14 +1018,12 @@ table.data-table th {
     display: flex;
     order: 3;
     width: 100%;
-    justify-content: flex-start;
+    justify-content: center;
     margin-top: 8px;
-    overflow-x: auto;
-    -webkit-overflow-scrolling: touch;
   }
   .cb-main {
     padding-left: 14px;
-    padding-bottom: 24px;
+    padding-bottom: 28px;
   }
   .cb-sidebar {
     left: 8px;
@@ -1242,6 +1240,12 @@ table.data-table th {
 }
 
 @media (max-width: 768px) {
+  .cb-desktop-pills {
+    margin-top: 0;
+  }
+  .cb-main {
+    padding-bottom: 98px;
+  }
   .nav-btn,
   .chip,
   .stage-pill {

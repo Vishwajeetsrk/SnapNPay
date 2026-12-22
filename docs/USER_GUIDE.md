@@ -219,7 +219,7 @@ Yes. After one claim finishes, the form resets so you can submit your next expen
 If automated verification detects a difference, the claim is marked **Mismatch** (`NEEDS_JUSTIFICATION`) and asks for your explanation and payment proof. *Your organization administrator controls this setting.*
 
 **Can I edit a submitted claim?**
-No. Once a claim is **Synced**, it cannot be edited from the employee form. If you made a mistake, contact your Admin or Finance reviewer with your **Reimbursement ID**.
+Yes, **before Admin approval**! While a claim is `Check: PENDING` or flagged (`NEEDS_JUSTIFICATION` / `MISMATCH`), open **My Submissions** and tap **Edit & Resubmit** to update any field. Once Admin approves (`Check: MATCH`), editing is locked for employees.
 
 **Where is my bill stored?**
 Your bills are saved securely in your organization's Google Drive folder mapped to your account. You can open them anytime using the **Bill** link in **My Submissions**.

@@ -193,6 +193,9 @@ export class RecordService {
   async updateForUser(user: UserRecord, reimbursementId: string, patch: Record<string, unknown>): Promise<ExpenseRecord> {
     this.assertCanWrite(user);
     const cur = await this.getById(user, reimbursementId);
+    if (!isPrivilegedRole(user.role) && String(cur.amountCheck || '').toUpperCase() === 'MATCH') {
+      throw new ValidationError('Approved expenses cannot be edited. Only unapproved expenses can be modified.');
+    }
     const allowed: Partial<ExpenseRecord> = {};
     if (typeof patch.expenseDetails === 'string' && patch.expenseDetails.trim().length >= 3) {
       allowed.expenseDetails = patch.expenseDetails.trim();

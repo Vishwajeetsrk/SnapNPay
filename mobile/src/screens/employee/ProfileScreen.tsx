@@ -7,6 +7,7 @@ import Ionicons from 'react-native-vector-icons/Ionicons';
 import { mobileApi } from '../../api/client';
 import { mobileExtendedApi } from '../../api/extendedClient';
 import { Card, PrimaryButton, ProfileBadge } from '../../components/UiComponents';
+import { SuccessPopup } from '../../components/SuccessPopup';
 import { DEFAULT_MOBILE_THEME as T } from '../../constants/theme';
 import { cacheBootstrapConfig } from '../../services/offlineQueue';
 import { sendFirebasePasswordReset } from '../../services/firebaseAuth';
@@ -25,6 +26,14 @@ export function ProfileScreen({ onSignedOut }: { onSignedOut: () => Promise<void
   const [saveBusy, setSaveBusy] = useState(false);
   const [resetBusy, setResetBusy] = useState(false);
   const [menuVisible, setMenuVisible] = useState(false);
+  const [popup, setPopup] = useState<{ visible: boolean; title: string; message?: string }>({ visible: false, title: '' });
+
+  function sanitizeProjectName(raw?: string): string {
+    if (!raw) return '';
+    const clean = raw.trim();
+    if (/GMT|UTC|Standard Time|\d{4}-\d{2}-\d{2}|Dec 2026|2026/i.test(clean)) return '';
+    return clean;
+  }
 
   useEffect(() => {
     navigation.setOptions({
@@ -57,7 +66,11 @@ export function ProfileScreen({ onSignedOut }: { onSignedOut: () => Promise<void
       }
       await qc.invalidateQueries({ queryKey: ['bootstrap'] });
       if (!silentAlert) {
-        Alert.alert('Profile Saved ✓', 'Your photo and display name updated across Android, iOS, and Web.');
+        setPopup({
+          visible: true,
+          title: 'Profile Saved ✓',
+          message: 'Your photo and display name updated across Android, iOS, and Web.',
+        });
       }
     } catch (err) {
       Alert.alert('Save Failed', err instanceof Error ? err.message : String(err));
@@ -104,7 +117,11 @@ export function ProfileScreen({ onSignedOut }: { onSignedOut: () => Promise<void
     setResetBusy(true);
     try {
       await sendFirebasePasswordReset(user.email);
-      Alert.alert('Reset Link Sent ✓', `Password reset instructions have been emailed to ${user.email}.`);
+      setPopup({
+        visible: true,
+        title: 'Reset Link Sent ✓',
+        message: `Password reset instructions have been emailed to ${user.email}.`,
+      });
     } catch (err) {
       Alert.alert('Reset Unavailable', err instanceof Error ? err.message : String(err));
     } finally {
@@ -178,7 +195,7 @@ export function ProfileScreen({ onSignedOut }: { onSignedOut: () => Promise<void
         <View style={[styles.glassCard, { marginTop: 16 }]}>
           <Text style={styles.sectionTitle}>Google Workspace</Text>
           <Text style={styles.line}>Sheet Tab: <Text style={styles.lineValue}>{user?.sheetName || 'Auto-created'}</Text></Text>
-          <Text style={styles.line}>Project: <Text style={styles.lineValue}>{user?.defaultProject || 'General'}</Text></Text>
+          <Text style={styles.line}>Project: <Text style={styles.lineValue}>{sanitizeProjectName(user?.defaultProject) || 'General'}</Text></Text>
           <Text style={styles.line}>Org: <Text style={styles.lineValue}>{brand?.organizationName || 'Guardians of Dreams'}</Text></Text>
 
           <Pressable
@@ -250,6 +267,12 @@ export function ProfileScreen({ onSignedOut }: { onSignedOut: () => Promise<void
           </View>
         </View>
       </ScrollView>
+      <SuccessPopup
+        visible={popup.visible}
+        title={popup.title}
+        message={popup.message}
+        onClose={() => setPopup({ visible: false, title: '' })}
+      />
 
       {/* Glassmorphism Dropdown Menu */}
       <Modal visible={menuVisible} transparent animationType="fade" onRequestClose={() => setMenuVisible(false)}>

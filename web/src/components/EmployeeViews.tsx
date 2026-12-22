@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { LoadingProgress } from './LoadingProgress';
 import { runWithConcurrency } from '../services/loadingManager';
+import { GlassDatePicker } from './ui/glass-calendar';
 import { showSuccessPopup } from './ui/SuccessPopup';
 import {
   AlertCircle,
@@ -1431,8 +1432,14 @@ export function NewExpenseView({
       {step === 1 ? (
         <div className="field">
           <label>Date of Expense *</label>
-          <input type="date" className="input" value={expenseDate} onChange={(e) => setExpenseDate(e.target.value)} />
-          <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 6 }}>
+          <GlassDatePicker
+            mode="inline"
+            value={expenseDate}
+            allowFutureDates={Boolean(branding.allowFutureDates)}
+            onChange={(iso) => setExpenseDate(iso)}
+            ariaLabel="Date of Expense"
+          />
+          <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 8 }}>
             {branding.allowFutureDates ? 'Future dates are allowed by organization policy.' : 'Defaults to today. Future dates are restricted unless allowed by Admin.'}
           </div>
         </div>
@@ -2279,7 +2286,7 @@ export function SubmissionsView({ user, lists = [] }: { user?: WebUserFull; list
                   Explain Amount Difference
                 </button>
               ) : null}
-              {canAdminReview || r.status === 'NEEDS_JUSTIFICATION' || r.amountCheck === 'MISMATCH' || r.amountCheck === 'PENDING' || r.status === 'FAILED_RETRYABLE' ? (
+              {canAdminReview || String(r.amountCheck || 'PENDING').toUpperCase() !== 'MATCH' ? (
                 <button
                   type="button"
                   className="btn btn-secondary"
@@ -2302,7 +2309,9 @@ export function SubmissionsView({ user, lists = [] }: { user?: WebUserFull; list
                 >
                   Edit &amp; Resubmit
                 </button>
-              ) : null}
+              ) : (
+                <span className="badge badge-ok" title="Approved expenses are locked">Approved • Edit Locked</span>
+              )}
               {r.status === 'FAILED_RETRYABLE' || r.status === 'SYNCED_NOTIFICATION_FAILED' ? (
                 <button
                   className="btn btn-primary"
@@ -2421,11 +2430,12 @@ export function SubmissionsView({ user, lists = [] }: { user?: WebUserFull; list
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 8 }}>
                   <label style={{ display: 'grid', gap: 4, fontSize: 11.5, fontWeight: 600 }}>
                     Date
-                    <input
-                      type="date"
-                      className="input"
+                    <GlassDatePicker
+                      mode="modal"
                       value={editDate}
-                      onChange={(e) => setEditDate(e.target.value)}
+                      allowFutureDates={false}
+                      onChange={(iso) => setEditDate(iso)}
+                      ariaLabel="Edit expense date"
                     />
                   </label>
                   <label style={{ display: 'grid', gap: 4, fontSize: 11.5, fontWeight: 600 }}>

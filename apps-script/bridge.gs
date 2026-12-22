@@ -839,10 +839,10 @@ function resolveListRowNumberBridge_(ss, payload) {
       if (!adminActor && String(actor.role || '').toUpperCase() === 'VIEWER') {
         throw new Error('SNP-AUTH-005: Viewer accounts are read-only.');
       }
-      const canEmployeeEdit =
-        String(rec.status || '').toUpperCase() === 'NEEDS_JUSTIFICATION' ||
-        String(rec.amountCheck || '').toUpperCase() === 'MISMATCH' ||
-        String(rec.amountCheck || 'PENDING').toUpperCase() === 'PENDING';
+      const checkStatus = String(rec.amountCheck || 'PENDING').toUpperCase();
+      if (!adminActor && checkStatus === 'MATCH') {
+        throw new Error('SNP-RECORD-LOCKED: Approved expenses cannot be edited. Only unapproved expenses can be modified.');
+      }
       const allowedKeys = adminActor
         ? {
             comments: true, expensedetails: true, enteredamount: true, expensedate: true,
@@ -851,14 +851,12 @@ function resolveListRowNumberBridge_(ss, payload) {
             status: true, retrycount: true, errorcode: true, errormessage: true, amountcheck: true,
             ocramount: true, difference: true, ocrprovider: true, ocrconfidence: true
           }
-        : canEmployeeEdit
-          ? {
-              comments: true, expensedetails: true, enteredamount: true, expensedate: true,
-              expensetype: true, location: true, cciname: true, modeoftransport: true, projectadmin: true,
-              drivefileid: true, driveurl: true, gpayfileid: true, gpayurl: true,
-              status: true, amountcheck: true, errormessage: true, errorcode: true
-            }
-          : { comments: true, expensedetails: true, gpayfileid: true, gpayurl: true };
+        : {
+            comments: true, expensedetails: true, enteredamount: true, expensedate: true,
+            expensetype: true, location: true, cciname: true, modeoftransport: true, projectadmin: true,
+            drivefileid: true, driveurl: true, gpayfileid: true, gpayurl: true,
+            status: true, amountcheck: true, errormessage: true, errorcode: true
+          };
       const cleanPatch = {};
       Object.keys(patch).forEach(function(key) {
         if (allowedKeys[normalizeHeader_(key)]) cleanPatch[key] = patch[key];

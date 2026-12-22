@@ -119,7 +119,15 @@ In **Admin → Org & Rules**, you can change and immediately push across **Web, 
 1. Choose **Email Design Layout** (`Modern Card`, `Banner Header`, `Compact Executive Table`), header/button/accent/canvas colors, logo visibility, quick link buttons (`Sheet / Drive / Bill / Comment`), and footer text.
 2. Add comma-separated alert recipients for **Admin Alert Emails**, **Finance Alert Emails**, and **Error / Failure Alert Emails**, and toggle sync/mismatch/failure alerts.
 3. Click **Save Email Design & Colors** and click **Send Test Email** to test live delivery via Gmail.
-4. Edit **Subject & Body Templates** (`SUBMISSION_SYNCED`, `MISMATCH_NEEDS_JUSTIFICATION`, `SUBMISSION_FAILED`, `NOTIFICATION_TEST`) with live HTML preview on the right.
+4. Edit **Subject & Body Templates** (`SUBMISSION_SYNCED` — employee-only confirmation, `MISMATCH_NEEDS_JUSTIFICATION`, `SUBMISSION_FAILED`, `NOTIFICATION_TEST`) with live HTML preview on the right.
+
+---
+
+## 5A. Weekly Saturday Sum & Template Tab Rules
+
+- **New Employee Tabs (`New Template`):** Whenever a user's Sheet tab does not exist yet, SnapNPay copies your template (`New Template`), clears non-formula sample Row 3+ values (preserving Row 3 `=SUM(...)` summary formulas, formatting, and dropdown validations), and links `Bills` and `Comments` headers to that employee's own `driveFolderId` and `notesFolderId`.
+- **Existing Tabs Preserved:** If a user's tab already exists with data, SnapNPay never deletes or overwrites rows and appends new expenses onto the next blank row.
+- **Automatic Saturday Weekly Sum (`Raised on dd/mm/yyyy`):** `ensureWeeklySaturdayTrigger_()` (created by `setupSnapNPay()`) schedules `runWeeklySaturdayReimbursementSummary` every Saturday night (`Asia/Kolkata`). For each active employee tab, if new expenses were submitted since the last `Raised on ...` row, SnapNPay appends `Raised on dd/mm/yyyy` in `Expense Details` and `=SUM(H...:H...)` in `Total Expense Claim Amount (INR)` on the next blank row; tabs with zero new expenses are skipped automatically. Future Monday–Friday claims write below the previous `Raised on ...` row.
 
 ---
 

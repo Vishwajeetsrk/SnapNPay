@@ -65,6 +65,16 @@ function mapUserRow_(row, hMap) {
     notesFolderId = CANONICAL_NOTES_FOLDERS_[userKey];
   }
 
+  function sanitizeProjectName_(raw) {
+    if (!raw) return '';
+    if (raw instanceof Date) return '';
+    const str = String(raw).trim();
+    if (RegExp('GMT|UTC|Standard Time|2026', 'i').test(str)) {
+      return '';
+    }
+    return str;
+  }
+
   return {
     email: email,
     name: name,
@@ -73,7 +83,7 @@ function mapUserRow_(row, hMap) {
     driveFolderUrl: driveFolderId ? ('https://drive.google.com/drive/folders/' + encodeURIComponent(driveFolderId)) : '',
     role: String(col(['Role'], 4) || 'EMPLOYEE').trim().toUpperCase(),
     active: toBool_(col(['Active'], 5)),
-    defaultProject: String(col(['DefaultProject', 'Default Project'], 6) || '').trim(),
+    defaultProject: sanitizeProjectName_(col(['DefaultProject', 'Default Project'], 6)),
     avatarUrl: String(col(['AvatarUrl', 'Avatar URL'], 7) || '').trim(),
     notesFolderId: notesFolderId,
     notesFolderUrl: notesFolderId ? ('https://drive.google.com/drive/folders/' + encodeURIComponent(notesFolderId)) : ''

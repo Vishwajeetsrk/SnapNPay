@@ -11,7 +11,7 @@
 </p>
 
 <p>
-  <a href="https://github.com/Vishwajeetsrk/SnapNPay/releases"><img src="https://img.shields.io/badge/Release-v3.4.3-142847?style=for-the-badge&logo=github" alt="Release v3.4.3"></a>
+  <a href="https://github.com/Vishwajeetsrk/SnapNPay/releases"><img src="https://img.shields.io/badge/Release-v3.4.4-142847?style=for-the-badge&logo=github" alt="Release v3.4.4"></a>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-1C3150?style=for-the-badge" alt="MIT License"></a>
   <img src="https://img.shields.io/badge/React_Native_0.76-Bare_CLI-142847?style=for-the-badge&logo=react&logoColor=white" alt="Bare React Native 0.76">
   <img src="https://img.shields.io/badge/React_+_Vite-Independent_Web-142847?style=for-the-badge&logo=vite&logoColor=white" alt="Independent React Web">
@@ -33,14 +33,18 @@
 
 ---
 
-## Recent Highlights (v3.4.2)
+## Recent Highlights (v3.4.4)
 
+- **Plated Chrome Navigation Bar (`Web, Android & iOS`):** Replaced the navigation pill bar and bottom capsule with the **Plated Tab Bar** (`web/src/components/ui/plated-tab-bar.tsx`, `mobile/src/navigation/RootNavigator.tsx`) featuring a dark anodised capsule tray (`#0D0F13`), dual-edge spring-stretched polished chrome active plate, spectral travel shimmer, unread `Alerts` dot, and responsive thumb-zone bottom docking on mobile web (`< 768px`).
+- **Dark Glass Living-Scene Date Calendar (`Web, Android & iOS`):** Replaced plain native date inputs on **Date of Expense** and **Edit & Resubmit** with the dark frosted-glass calendar (`web/src/components/ui/glass-calendar.tsx`, `mobile/src/components/GlassCalendarModal.tsx`) featuring a live canvas/SVG ambient ribbon & seasonal holiday scene (`Dec 25`, `Dec 31`, `Feb 6`), `MON–SUN` Monday-first grid, Saturday `Raised on` marker dots, glowing gradient day selection pill, future-date policy enforcement, and `Today`/`Yesterday` shortcuts without altering any backend date handling.
+- **Clean Template Tab Provisioning & Existing-Tab Protection:** Auto-creating a missing employee tab from `New Template` clears non-formula template sample values in Row 3+ (while keeping Row 3 summary formulas, dropdown validations, and layout intact) and immediately links `Bills` / `Comments` headers to that employee's own `driveFolderId` / `notesFolderId`. Existing tabs with prior data are never cleared or overwritten.
+- **Employee-Only Confirmation Emails:** `SUBMISSION_SYNCED` confirmation emails (with Sheet & Drive links) are sent strictly to the submitting employee (`EMPLOYEE`), while mismatch (`MISMATCH_NEEDS_JUSTIFICATION`) and failure (`SUBMISSION_FAILED`) notifications alert Admin / Failure recipients.
+- **Edit Before Approval Only:** Employees can edit and resubmit claims (`Edit & Resubmit`) while unapproved (`PENDING` / `MISMATCH` / `NEEDS_JUSTIFICATION`); once Admin approves (`MATCH`), employee edits are blocked across Web, Mobile, Backend, and Apps Script.
+- **Automatic Saturday Weekly Sum (`Raised on dd/mm/yyyy`):** Automated Saturday schedule (`runWeeklySaturdayReimbursementSummary`) sums each employee tab's unclosed expenses since the previous closeout into the next blank row as `Raised on dd/mm/yyyy` with `=SUM(H...:H...)` in `Total Expense Claim Amount (INR)` (skipping tabs with zero new expenses), while keeping new-week submissions safely below prior `Raised on ...` rows.
 - **Automatic Matrix Sheet & Dropdown Recovery:** Auto-detects multi-column matrix `SnapNPay_Lists` sheets and `Name of CCI` / DataValidation ranges, normalizes them into canonical active options, supports full Admin **Add / Edit / Enable-Disable (animated) / Reorder / Delete / Sync** controls, and keeps safe fallback transport modes (`App-based`, `Local`, `Scooter`) when a sheet starts empty.
 - **Admin Direct Password Setup:** Admins can optionally set or update a staff member's Firebase Email/Password directly in **Add / Edit Staff User** without storing passwords in Google Sheets.
 - **Minimal Branded Loading Experience (Web, Android, iOS):** Warm `#FFFCF8` cream viewport with the official `GuardiansUmbrellaSvg` mark, subtle entrance/float motion, `#F9B602` stage-driven progress bar (`1%–100%`) with parallel cold-start prefetch, slow-backend guidance, and `Try Again` / `Sign Out` error recovery.
-- **Admin AI Operations Upgrade:** `PromptTray` composer with multi-provider model switcher (`Gemini`, `Claude`, `OpenAI`, `OpenRouter`), `RunCard` live background step progress & Stop control, and Claude-style copyable response cards.
-- **Animated Success Popup & Full Expense Controls:** Animated green checkmark toast on saves, uploads, approvals, edits, and deletions; full 9-field **Edit & Resubmit**; **Approve Pending OCR** batch & individual controls; and **Delete (Sheet & Drive)** for Admin/Finance.
-- **Green Status Badges & Sheet-First User Sync:** Green `#DCFCE7` / `#166534` status badges (`SYNCED`, `CONNECTED`, `ACTIVE`, `PASS`, `Live Sync`), automatic `SnapNPay_Users` lookup by Email or pre-mapped `User Name` / `Sheet Tab Name` before creating rows, clickable `Sheet Tab` / `Bills Folder` / `Notes Folder` links, and automatic Admin email alerts for all submitted expenses and errors.
+- **Admin AI Operations & Animated Success Popup:** `PromptTray` composer (`Gemini`, `Claude`, `OpenAI`, `OpenRouter`), `RunCard` live progress, animated green checkmark toast on saves/uploads/approvals/edits/deletions, full 9-field **Edit & Resubmit**, **Approve Pending OCR**, and **Delete (Sheet & Drive)**.
 
 ---
 
@@ -202,7 +206,7 @@ flowchart LR
   E --> F{"Online?"}
   F -- "Yes" --> G["Upload Bills to Drive ([ID]-B1..B5)"]
   G --> H["Locked Sheet Write + Read-Back Verify"]
-  H --> I["Synced Confirmation + View Sheet/Receipt"]
+  H --> I["Employee-Only Confirmation + View Sheet/Receipt"]
   F -- "No" --> J["Saved Offline (SQLite Queue)"]
   J --> K["Auto-Sync When Back Online"]
 ```
@@ -283,7 +287,7 @@ This UI/UX layer uses existing backend and Apps Script endpoints with **zero bac
 ```powershell
 $env:ANDROID_HOME="$env:LOCALAPPDATA\Android\Sdk"
 .\mobile\android\gradlew.bat -p mobile\android assembleRelease
-# Output: mobile/android/app/build/outputs/apk/release/app-release.apk (v2.9.0 / versionCode 29)
+# Output: mobile/android/app/build/outputs/apk/release/app-release.apk (v3.4.4)
 ```
 
 ### iOS App Installation & Usage Guide (Fast, Scalable, Integrated)
@@ -317,7 +321,7 @@ The SnapNPay mobile codebase under [`mobile/`](./mobile) is built as a **cross-p
 > Automated cloud iOS builds also run on macOS via [`.github/workflows/ci-and-ios.yml`](./.github/workflows/ci-and-ios.yml) (no local Mac required for Windows development).
 
 ### Deploy Standalone Web App + API (`web/`) + Apps Script
-- **Google Apps Script Bridge:** `npx clasp push --force` then update the pinned deployment ID via `npx clasp deploy -i AKfycby4Y1V2uNsHpbZj0_6Rv5Bfi0UfqefAbeG1TYpKlFCdWirxvluQl6Y2iDP8u5VNXWPMUg -d "v79 Auto-Dedup + Deep Bill Scan + Real-Time Sync v2.1.7"`
+- **Google Apps Script Bridge:** `npx clasp push --force` then update the pinned deployment ID via `npx clasp deploy -i AKfycby4Y1V2uNsHpbZj0_6Rv5Bfi0UfqefAbeG1TYpKlFCdWirxvluQl6Y2iDP8u5VNXWPMUg -d "v3.4.4 (@104) New tab Drive links, employee-only confirmations, pre-approval edits, Saturday Raised-on sum"`
 - **Vercel (`dreamssync/web` -> `https://websnapnpay.vercel.app/`):** Uses `rootDirectory: "web"` to deploy **both** `web/dist` (Vite React SPA) and `/api/*` (`web/api/index.mjs`, bundled from `backend/src/app.ts` via `npm --prefix web run build:api`). Configure secrets (`JWT_SECRET`, `BRIDGE_SHARED_SECRET`, `FIREBASE_*`, `APPS_SCRIPT_BRIDGE_URL`, `GOOGLE_CLIENT_ID`, `CORS_ALLOWED_ORIGINS`, `AI_VAULT_MASTER_KEY`) and `VITE_*` public variables in Vercel Environment Variables.
 - **Cloudflare Workers Static Assets (`https://snapnpay-web.vishwajeetsrk.workers.dev/`):**
   ```powershell
@@ -360,7 +364,7 @@ Before any production launch, live verification is still required for Firebase A
 
 ---
 
-## Platform Release & Verification Matrix (`v2.1.7`)
+## Platform Release & Verification Matrix (`v3.4.4`)
 
 | Layer | Build / Test Verification | Deployment / Notes |
 | :--- | :--- | :--- |

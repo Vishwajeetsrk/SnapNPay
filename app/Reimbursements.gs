@@ -3392,3 +3392,211 @@ function adminResolveNotes(options) {
     notes: notes
   };
 }
+
+function columnNumberToLetter_(colNum) {
+  let n = Math.max(1, Number(colNum) || 1);
+  let out = '';
+  while (n > 0) {
+    const rem = (n - 1) % 26;
+    out = String.fromCharCode(65 + rem) + out;
+    n = Math.floor((n - 1) / 26);
+  }
+  return out;
+}
+
+/**
+ * Ensures an installable weekly Saturday trigger exists for runWeeklySaturdayReimbursementSummary.
+ */
+function ensureWeeklySaturdayTrigger_() {
+  if (typeof ScriptApp === 'undefined' || !ScriptApp || typeof ScriptApp.getProjectTriggers !== 'function') {
+    return { ok: false, skipped: true, reason: 'ScriptApp unavailable' };
+  }
+  try {
+    const existing = ScriptApp.getProjectTriggers() || [];
+    for (let i = 0; i < existing.length; i++) {
+      if (existing[i] && typeof existing[i].getHandlerFunction === 'function' &&
+          existing[i].getHandlerFunction() === 'runWeeklySaturdayReimbursementSummary') {
+        return { ok: true, existed: true };
+      }
+    }
+    if (typeof ScriptApp.newTrigger === 'function' && ScriptApp.WeekDay && ScriptApp.WeekDay.SATURDAY) {
+      ScriptApp.newTrigger('runWeeklySaturdayReimbursementSummary')
+        .timeBased()
+        .onWeekDay(ScriptApp.WeekDay.SATURDAY)
+        .atHour(23)
+        .inTimezone('Asia/Kolkata')
+        .create();
+      return { ok: true, created: true };
+    }
+  } catch (e) {
+    return { ok: false, error: e && e.message ? e.message : String(e) };
+  }
+  return { ok: false, skipped: true };
+}
+
+/**
+ * Automatic Saturday weekly sum:
+ * For each active employee Sheet tab, sums any unclosed expenses added since the previous
+ * "Raised on ..." row onto the next blank row as "Raised on dd/mm/yyyy" with =SUM(H...:H...)
+ * in Total Expense Claim Amount (INR). Skips tabs with zero new expenses.
+ */
+function runWeeklySaturdayReimbursementSummary(options) {
+  const opts = options || {};
+  const ss = opts.spreadsheet || getMainSpreadsheet_();
+  const rt = getRuntimeSettings_(ss);
+  const tz = (rt.app && rt.app.timezone) || 'Asia/Kolkata';
+  const nowDate = opts.now instanceof Date ? opts.now : new Date();
+  const ymd = Utilities.formatDate(nowDate, tz, 'yyyy-MM-dd');
+  const parts = ymd.split('-');
+  const yyyy = Number(parts[0]);
+  const mm = Number(parts[1]);
+  const dd = Number(parts[2]);
+  const utcDay = new Date(Date.UTC(yyyy, mm - 1, dd)).getUTCDay(); // 6 = Saturday
+
+  if (utcDay !== 6 && !opts.forceRun) {
+    return { ok: true, skipped: true, reason: 'Not Saturday (' + ymd + ')', labelDate: '' };
+  }
+
+  const ddmmyyyy = String(parts[2]).padStart(2, '0') + '/' + String(parts[1]).padStart(2, '0') + '/' + parts[0];
+  const raisedLabel = 'Raised on ' + ddmmyyyy;
+  const floorRow = Math.max(3, Number((rt.app && rt.app.minEmployeeDataRow) || 4));
+  const users = typeof getAllUsers_ === 'function' ? getAllUsers_(ss, true) : [];
+  const seenTabs = {};
+  const results = [];
+
+  return withScriptLock_(function() {
+    users.forEach(function(u) {
+      if (!u || !u.active || !u.sheetName) return;
+      const tabKey = String(u.sheetName).trim().toLowerCase();
+      if (seenTabs[tabKey]) return;
+      seenTabs[tabKey] = true;
+
+      const sheet = typeof findSheetByNameCompat_ === 'function'
+        ? findSheetByNameCompat_(ss, u.sheetName)
+        : ss.getSheetByName(u.sheetName);
+      if (!sheet || sheet.getLastRow() < floorRow) {
+        results.push({ sheetName: u.sheetName, action: 'SKIPPED_NO_EXPENSES' });
+        return;
+      }
+
+      const headerInfo = normalizeHeaderMap_(sheet);
+      const map = headerInfo.map;
+      const primaryEnd = getPrimaryEndColumn_(map, headerInfo.row1Map, headerInfo.headerRow);
+      const detailsCol = firstColumn_(map, ['expensedetails', 'details', 'description', 'particulars']) || 6;
+      const amountCol = firstColumn_(map, ['amountinr', 'amount', 'enteredamount', 'expenseamount']) || 8;
+      const totalClaimCol = firstColumn_(map, ['totalexpenseclaimamountinr', 'totalexpenseclaimamount', 'totalclaimamount', 'claimamount']) || 9;
+
+      const lastRow = sheet.getLastRow();
+      const rowCount = lastRow - floorRow + 1;
+      const scanCols = Math.max(primaryEnd, detailsCol, amountCol, totalClaimCol);
+      const rng = sheet.getRange(floorRow, 1, rowCount, scanCols);
+      const values = rng.getValues();
+      const formulas = typeof rng.getFormulas === 'function' ? rng.getFormulas() : [];
+
+      let lastRaisedIdx = -1;
+      let alreadyRaisedToday = false;
+      let footerBoundaryIdx = values.length;
+
+      for (let i = 0; i < values.length; i++) {
+        const rVals = values[i] || [];
+        const rFmls = formulas[i] || [];
+        const detailStr = String(rVals[detailsCol - 1] || '').trim();
+        const isRaised = /^\s*raised\s+on\b/i.test(detailStr) ||
+          rVals.some(function(v) { return /^\s*raised\s+on\b/i.test(String(v || '')); });
+        if (isRaised) {
+          if (detailStr.toLowerCase() === raisedLabel.toLowerCase()) {
+            alreadyRaisedToday = true;
+          }
+          lastRaisedIdx = i;
+          continue;
+        }
+        const sumCheck = typeof detectSummaryRow === 'function' ? detectSummaryRow(rVals, rFmls, rt) : { isSummary: false };
+        const footCheck = typeof detectFooterRow === 'function' ? detectFooterRow(rVals, rFmls, rt) : { isFooter: false };
+        if (sumCheck.isSummary || footCheck.isFooter) {
+          footerBoundaryIdx = i;
+          break;
+        }
+      }
+
+      if (alreadyRaisedToday) {
+        results.push({ sheetName: sheet.getName(), action: 'SKIPPED_ALREADY_RAISED' });
+        return;
+      }
+
+      const startIdx = lastRaisedIdx >= 0 ? lastRaisedIdx + 1 : 0;
+      let firstExpenseRow = 0;
+      let lastExpenseRow = 0;
+      let expenseTotal = 0;
+
+      for (let i = startIdx; i < footerBoundaryIdx; i++) {
+        const rawAmt = values[i][amountCol - 1];
+        const amt = typeof rawAmt === 'number'
+          ? rawAmt
+          : Number(String(rawAmt || '').replace(/[^0-9.\-]/g, ''));
+        if (Number.isFinite(amt) && amt > 0) {
+          const rNum = floorRow + i;
+          if (!firstExpenseRow) firstExpenseRow = rNum;
+          lastExpenseRow = rNum;
+          expenseTotal += amt;
+        }
+      }
+
+      if (!firstExpenseRow || expenseTotal <= 0) {
+        results.push({ sheetName: sheet.getName(), action: 'SKIPPED_NO_EXPENSES' });
+        return;
+      }
+
+      let targetRow = lastExpenseRow + 1;
+      if (typeof findWritableTransactionRow_SAFE_ === 'function') {
+        const occupiedMap = typeof getOccupiedRegistryRowsForSheet_ === 'function'
+          ? getOccupiedRegistryRowsForSheet_(ss, sheet.getName())
+          : {};
+        const plan = findWritableTransactionRow_SAFE_(sheet, primaryEnd, floorRow, rt, occupiedMap);
+        if (plan && plan.ok && plan.mode !== 'BLOCKED') {
+          targetRow = plan.mode === 'INSERT_BEFORE' && typeof insertSafeTransactionRow === 'function'
+            ? insertSafeTransactionRow(sheet, plan.row, plan.templateRow, primaryEnd)
+            : Math.max(targetRow, plan.row);
+        }
+      }
+
+      const amtLetter = columnNumberToLetter_(amountCol);
+      const sumFormula = '=SUM(' + amtLetter + firstExpenseRow + ':' + amtLetter + lastExpenseRow + ')';
+      const detailCell = sheet.getRange(targetRow, detailsCol);
+      const totalCell = sheet.getRange(targetRow, totalClaimCol);
+      detailCell.setValue(raisedLabel);
+      totalCell.setFormula(sumFormula);
+      if (typeof detailCell.setFontWeight === 'function') detailCell.setFontWeight('bold');
+      if (typeof totalCell.setFontWeight === 'function') totalCell.setFontWeight('bold');
+
+      if (typeof appendAudit_ === 'function') {
+        appendAudit_(
+          'SYSTEM-WEEKLY',
+          u.email || 'scheduler',
+          'WEEKLY_SUMMARY_RAISED',
+          '',
+          raisedLabel,
+          'Sheet=' + sheet.getName() + ' Row=' + targetRow + ' Formula=' + sumFormula + ' Total=' + expenseTotal,
+          ss
+        );
+      }
+
+      results.push({
+        sheetName: sheet.getName(),
+        action: 'RAISED',
+        label: raisedLabel,
+        targetRow: targetRow,
+        firstExpenseRow: firstExpenseRow,
+        lastExpenseRow: lastExpenseRow,
+        formula: sumFormula,
+        totalAmount: expenseTotal
+      });
+    });
+
+    return {
+      ok: true,
+      date: ymd,
+      label: raisedLabel,
+      results: results
+    };
+  }, 8000, { operation: 'runWeeklySaturdayReimbursementSummary' });
+}

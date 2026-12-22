@@ -71,7 +71,20 @@ function AnimatedCapsuleTabBar({ state, descriptors, navigation }: BottomTabBarP
   const insets = useSafeAreaInsets();
   const [containerWidth, setContainerWidth] = useState(0);
   const activeIndex = state.index;
-  const translateX = useRef(new Animated.Value(0)).current;
+  const qc = useQueryClient();
+  const dashData = qc.getQueryData<{ unreadNotifications?: number }>(['dashboard']);
+  const notifData = qc.getQueryData<{ items?: Array<{ read?: boolean }> }>(['notifications']);
+  const unreadAlerts =
+    typeof dashData?.unreadNotifications === 'number'
+      ? dashData.unreadNotifications
+      : (notifData?.items || []).filter((n) => !n.read).length;
+
+  // Dual-edge springs so leading edge stretches ahead and trailing edge follows cleanly like a chrome plate
+  const plateLeft = useRef(new Animated.Value(6)).current;
+  const plateRight = useRef(new Animated.Value(6)).current;
+  const plateWidth = useRef(Animated.subtract(plateRight, plateLeft)).current;
+  const pressScaleY = useRef(new Animated.Value(1)).current;
+  const prevIdxRef = useRef<number | null>(null);
 
   const visibleRoutes = state.routes.filter((route) => {
     const { options } = descriptors[route.key];
@@ -86,18 +99,43 @@ function AnimatedCapsuleTabBar({ state, descriptors, navigation }: BottomTabBarP
   const itemWidth = containerWidth > 0 ? (containerWidth - 12) / numTabs : 0;
 
   useEffect(() => {
+    if (itemWidth <= 0) return;
     const activeRouteKey = state.routes[activeIndex]?.key;
     const targetIdx = visibleRoutes.findIndex((r) => r.key === activeRouteKey);
     const safeIdx = targetIdx >= 0 ? targetIdx : 0;
+    const targetLeft = 6 + safeIdx * itemWidth;
+    const targetRight = targetLeft + itemWidth;
 
-    Animated.spring(translateX, {
-      toValue: safeIdx * itemWidth,
-      stiffness: 450,
-      damping: 32,
-      mass: 0.8,
-      useNativeDriver: true,
-    }).start();
-  }, [activeIndex, itemWidth, state.routes, visibleRoutes, translateX]);
+    const prevIdx = prevIdxRef.current;
+    prevIdxRef.current = safeIdx;
+    if (prevIdx === null) {
+      plateLeft.setValue(targetLeft);
+      plateRight.setValue(targetRight);
+      return;
+    }
+
+    const movingRight = safeIdx > prevIdx;
+    Animated.parallel([
+      Animated.spring(plateLeft, {
+        toValue: targetLeft,
+        stiffness: movingRight ? 150 : 280,
+        damping: movingRight ? 22 : 20,
+        mass: 0.9,
+        useNativeDriver: false,
+      }),
+      Animated.spring(plateRight, {
+        toValue: targetRight,
+        stiffness: movingRight ? 280 : 150,
+        damping: movingRight ? 20 : 22,
+        mass: 0.9,
+        useNativeDriver: false,
+      }),
+      Animated.sequence([
+        Animated.timing(pressScaleY, { toValue: 0.89, duration: 95, useNativeDriver: false }),
+        Animated.spring(pressScaleY, { toValue: 1, stiffness: 320, damping: 20, useNativeDriver: false }),
+      ]),
+    ]).start();
+  }, [activeIndex, itemWidth, state.routes, visibleRoutes, plateLeft, plateRight, pressScaleY]);
 
   const onLayout = (e: LayoutChangeEvent) => {
     setContainerWidth(e.nativeEvent.layout.width);
@@ -111,17 +149,21 @@ function AnimatedCapsuleTabBar({ state, descriptors, navigation }: BottomTabBarP
             style={[
               navStyles.activePill,
               {
-                width: itemWidth,
-                transform: [{ translateX }],
+                left: plateLeft,
+                width: plateWidth,
+                transform: [{ scaleY: pressScaleY }],
               },
             ]}
-          />
+          >
+            <View style={navStyles.plateTopSheen} />
+          </Animated.View>
         ) : null}
 
         {visibleRoutes.map((route) => {
           const isFocused = state.routes[state.index].key === route.key;
           const { options } = descriptors[route.key];
           const label = options.title || route.name;
+          const showUnreadDot = route.name === 'Notifications' && unreadAlerts > 0;
 
           const onPress = () => {
             const event = navigation.emit({
@@ -143,17 +185,23 @@ function AnimatedCapsuleTabBar({ state, descriptors, navigation }: BottomTabBarP
               accessibilityState={isFocused ? { selected: true } : {}}
               accessibilityLabel={options.tabBarAccessibilityLabel}
             >
-              {options.tabBarIcon ? (
-                options.tabBarIcon({
-                  focused: isFocused,
-                  color: isFocused ? T.primary : '#6B7280',
-                  size: 22,
-                })
-              ) : null}
+              <View style={{ position: 'relative', alignItems: 'center', justifyContent: 'center' }}>
+                {options.tabBarIcon
+                  ? options.tabBarIcon({
+                      focused: isFocused,
+                      color: isFocused ? '#FFFFFF' : 'rgba(255, 255, 255, 0.48)',
+                      size: 21,
+                    })
+                  : null}
+                {showUnreadDot ? <View style={navStyles.unreadDot} /> : null}
+              </View>
               <Text
                 style={[
                   navStyles.tabLabel,
-                  { color: isFocused ? T.primary : '#6B7280', fontWeight: isFocused ? '800' : '600' },
+                  {
+                    color: isFocused ? '#FFFFFF' : 'rgba(255, 255, 255, 0.50)',
+                    fontWeight: isFocused ? '800' : '600',
+                  },
                 ]}
                 numberOfLines={1}
               >
@@ -179,26 +227,39 @@ const navStyles = StyleSheet.create({
   capsuleNav: {
     flexDirection: 'row',
     width: '100%',
-    height: 62,
-    backgroundColor: 'rgba(255, 255, 255, 0.94)',
-    borderRadius: 999,
+    maxWidth: 520,
+    height: 64,
+    backgroundColor: '#0D0F13',
+    borderRadius: 32,
     padding: 6,
     alignItems: 'center',
-    elevation: 10,
-    shadowColor: '#142847',
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.12,
-    shadowRadius: 16,
+    elevation: 16,
+    shadowColor: '#000000',
+    shadowOffset: { width: 0, height: 10 },
+    shadowOpacity: 0.45,
+    shadowRadius: 20,
     borderWidth: 1,
-    borderColor: '#CDD8E9',
+    borderColor: 'rgba(255, 255, 255, 0.14)',
   },
   activePill: {
     position: 'absolute',
     top: 6,
-    left: 6,
     height: 50,
-    backgroundColor: '#FEF9C3',
-    borderRadius: 999,
+    backgroundColor: '#262A32',
+    borderRadius: 26,
+    borderWidth: 1.25,
+    borderColor: 'rgba(232, 240, 252, 0.46)',
+    shadowColor: '#8CB9FF',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.28,
+    shadowRadius: 10,
+    elevation: 6,
+    overflow: 'hidden',
+  },
+  plateTopSheen: {
+    height: 2,
+    width: '100%',
+    backgroundColor: 'rgba(255, 255, 255, 0.45)',
   },
   tabItem: {
     flex: 1,
@@ -206,7 +267,18 @@ const navStyles = StyleSheet.create({
     justifyContent: 'center',
     minHeight: 48,
     height: 50,
-    zIndex: 1,
+    zIndex: 2,
+  },
+  unreadDot: {
+    position: 'absolute',
+    top: -1,
+    right: -4,
+    width: 7,
+    height: 7,
+    borderRadius: 999,
+    backgroundColor: '#E9EDF2',
+    borderWidth: 1.5,
+    borderColor: '#0D0F13',
   },
   tabLabel: {
     fontSize: 10,

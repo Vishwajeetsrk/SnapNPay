@@ -18,7 +18,7 @@ This guide explains how teammates sign in, submit expenses, upload bills, edit/r
 
 Tap **New Expense** (`+ New` on mobile) and complete the 10 user-entered fields, then review and submit:
 
-1. **Date:** Expense date (`YYYY-MM-DD`).
+1. **Date:** Pick from the **Dark Glass Calendar** (with Monday–Sunday grid, Saturday weekly-sum indicators, `Today` / `Yesterday` quick pills, and `DD-MM-YYYY` input) — future dates are disabled automatically unless allowed by Admin.
 2. **Type of Expense:** Choose one from the active dropdown list (e.g., `Accommodation`, `Food Allowance`, `Intercity`, `Intracity`, `Worshop / Trainings`).
 3. **Location:** Choose one city/location (e.g., `BLR`, `CHN`, `COK`, `DEL`, `HYD`, `KOL`, `MUM`).
 4. **CCI Name:** Select the Child Care Institution (or leave blank unless required for Travel claims by policy).
@@ -45,7 +45,8 @@ Tap **New Expense** (`+ New` on mobile) and complete the 10 user-entered fields,
 - Bill files are uploaded to your private **`bills/<Your Name>`** Google Drive folder.
 - Any Comment Photo is uploaded to your **`Gpay-Proofs_Notes/<Your Name>`** Drive folder.
 - A new row is safely written to the **next completely blank row** (above any `Total` / `Raised on ...` summary footer) in your Sheet tab, with clickable `Bill` and `Comment` Drive links.
-- Confirmation emails with full details and links are sent to you and Admin.
+- Confirmation emails with full details and links are sent only to you (your email address).
+- Every **Saturday**, SnapNPay automatically totals unclosed expenses in your tab onto the next blank row as `Raised on dd/mm/yyyy` (skipped automatically if you submitted no expenses since the last Saturday closeout).
 
 ---
 
@@ -56,7 +57,7 @@ Open **Submissions** (`My Submissions`) to view all your claims, search, filter 
 | Status / Check | Meaning | What You Can Do |
 |---|---|---|
 | `SYNCED` (Green) | Safely uploaded to Drive and recorded in Google Sheet | Open `Open Sheet Row`, `View Receipt`, or `View Comment Photo` |
-| `Check: PENDING` | Submitted in `MANUAL` OCR mode; awaiting Admin/Finance review | Tap **Edit & Resubmit** if you need to update any field |
-| `Check: MATCH` (Green) | Approved / Matched by Admin or OCR | Done |
+| `Check: PENDING` | Submitted and awaiting Admin/Finance approval | Tap **Edit & Resubmit** before approval if you need to update any field |
+| `Check: MATCH` (Green) | Approved / Matched by Admin | Locked for editing (`Approved • Edit Locked`) |
 | `NEEDS_JUSTIFICATION` / `MISMATCH` | Admin flagged an issue or OCR found a difference | Tap **Edit & Resubmit** to update any of the 9 fields (Date, Type, Location, CCI, Transport, Project, Amount, Details, Comments) or add a justification |
 | `FAILED_RETRYABLE` | Temporary connection/workspace interruption | Tap **Retry Sync** (never creates duplicates) |

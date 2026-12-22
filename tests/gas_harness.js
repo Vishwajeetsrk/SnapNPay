@@ -51,7 +51,14 @@ class MockRichTextBuilder {
     this.links = [];
   }
   setText(t) { this.text = String(t); return this; }
-  setLinkUrl(start, end, url) { this.links.push({ start, end, url }); return this; }
+  setLinkUrl(start, end, url) {
+    if (arguments.length === 1) {
+      this.links.push({ start: 0, end: String(this.text || '').length, url: start });
+    } else {
+      this.links.push({ start, end, url });
+    }
+    return this;
+  }
   build() { return new MockRichTextValue(this.text, this.links); }
 }
 

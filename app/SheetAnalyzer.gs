@@ -513,6 +513,53 @@ function buildSheetFromFallbackSchema_(ss, cleanName, rt) {
   return sh;
 }
 
+function syncUserDriveHeaderLinksIfConfigured_(sheet, user) {
+  if (!sheet || !user || typeof applyDriveHeaderLinksToSheet_ !== 'function') return 0;
+  const keyName = String(user.name || user.sheetName || '').trim().toLowerCase();
+  const sheetKey = String(user.sheetName || '').trim().toLowerCase();
+  const billsFallback = typeof CANONICAL_BILLS_FOLDERS_ !== 'undefined'
+    ? (CANONICAL_BILLS_FOLDERS_[sheetKey] || CANONICAL_BILLS_FOLDERS_[keyName] || '')
+    : '';
+  const notesFallback = typeof CANONICAL_NOTES_FOLDERS_ !== 'undefined'
+    ? (CANONICAL_NOTES_FOLDERS_[sheetKey] || CANONICAL_NOTES_FOLDERS_[keyName] || '')
+    : '';
+  const billsId = user.driveFolderId || billsFallback || '';
+  const notesId = user.notesFolderId || notesFallback || '';
+  return applyDriveHeaderLinksToSheet_(sheet, billsId, notesId, false);
+}
+
+function clearNonFormulaSampleRowsOnNewTab_(createdSheet, headerRow, minDataRow) {
+  if (!createdSheet) return;
+  const lastRow = createdSheet.getLastRow();
+  const lastCol = Math.max(1, createdSheet.getLastColumn());
+  const hdrRow = Math.max(1, Number(headerRow || 2));
+  const dataFloor = Math.max(hdrRow + 1, Number(minDataRow || 4));
+
+  // Preserve summary/formula cells in Row 3 (between headerRow and minDataRow),
+  // while clearing hardcoded template sample values (e.g. "Apr 7, 2026" / "8000").
+  for (let r = hdrRow + 1; r < dataFloor; r++) {
+    if (r > lastRow) break;
+    const rng = createdSheet.getRange(r, 1, 1, lastCol);
+    const vals = rng.getValues()[0] || [];
+    const fmls = typeof rng.getFormulas === 'function' ? (rng.getFormulas()[0] || []) : [];
+    for (let c = 0; c < lastCol; c++) {
+      const hasFormula = Boolean(String(fmls[c] || '').trim());
+      const hasVal = vals[c] !== '' && vals[c] !== null && vals[c] !== undefined;
+      if (!hasFormula && hasVal) {
+        const cell = createdSheet.getRange(r, c + 1);
+        cell.clearContent();
+        if (typeof cell.clearNote === 'function') cell.clearNote();
+      }
+    }
+  }
+
+  if (lastRow >= dataFloor) {
+    const clearRange = createdSheet.getRange(dataFloor, 1, lastRow - dataFloor + 1, lastCol);
+    clearRange.clearContent();
+    if (typeof clearRange.clearNote === 'function') clearRange.clearNote();
+  }
+}
+
 /**
  * Concurrency-safe check + creation of missing employee tab.
  */
@@ -525,6 +572,8 @@ function ensureEmployeeTabReady_(user, runtime, ss) {
 
   const existingQuick = findSheetByNameCompat_(spreadsheet, user.sheetName);
   if (existingQuick) {
+    // Existing tab: NEVER clear or overwrite rows; only repair empty/template Drive header links if needed.
+    syncUserDriveHeaderLinksIfConfigured_(existingQuick, user);
     return { sheet: existingQuick, created: false, sheetName: existingQuick.getName() };
   }
 
@@ -535,6 +584,7 @@ function ensureEmployeeTabReady_(user, runtime, ss) {
   return withScriptLock_(function() {
     const existingLocked = findSheetByNameCompat_(spreadsheet, user.sheetName);
     if (existingLocked) {
+      syncUserDriveHeaderLinksIfConfigured_(existingLocked, user);
       return { sheet: existingLocked, created: false, sheetName: existingLocked.getName() };
     }
 
@@ -560,15 +610,29 @@ function ensureEmployeeTabReady_(user, runtime, ss) {
       createdSheet = tplSheet.copyTo(spreadsheet);
       createdSheet.setName(user.sheetName);
       const minDataRow = (rt.app && rt.app.minEmployeeDataRow) || 4;
-      if (createdSheet.getLastRow() >= minDataRow) {
-        const clearCols = Math.max(1, createdSheet.getLastColumn());
-        createdSheet.getRange(minDataRow, 1, createdSheet.getLastRow() - minDataRow + 1, clearCols).clearContent();
-      }
+      clearNonFormulaSampleRowsOnNewTab_(createdSheet, templateMeta.headerRow || 2, minDataRow);
       if (typeof createdSheet.setFrozenRows === 'function' && templateMeta.frozenRows) {
         createdSheet.setFrozenRows(templateMeta.frozenRows);
       }
     } else {
       createdSheet = buildSheetFromFallbackSchema_(spreadsheet, user.sheetName, rt);
+    }
+
+    if (typeof applyDriveHeaderLinksToSheet_ === 'function') {
+      const keyName = String(user.name || user.sheetName || '').trim().toLowerCase();
+      const sheetKey = String(user.sheetName || '').trim().toLowerCase();
+      const billsFallback = typeof CANONICAL_BILLS_FOLDERS_ !== 'undefined'
+        ? (CANONICAL_BILLS_FOLDERS_[sheetKey] || CANONICAL_BILLS_FOLDERS_[keyName] || '')
+        : '';
+      const notesFallback = typeof CANONICAL_NOTES_FOLDERS_ !== 'undefined'
+        ? (CANONICAL_NOTES_FOLDERS_[sheetKey] || CANONICAL_NOTES_FOLDERS_[keyName] || '')
+        : '';
+      applyDriveHeaderLinksToSheet_(
+        createdSheet,
+        user.driveFolderId || billsFallback || '',
+        user.notesFolderId || notesFallback || '',
+        true
+      );
     }
 
     appendNote_({

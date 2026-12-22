@@ -276,6 +276,8 @@ function sanitizeBrandColor(color?: string, fallback = '#142847'): string {
   }
 
   const isPrivileged = user.role === 'ADMIN' || user.role === 'FINANCE' || user.role === 'MANAGER';
+  const cachedDash = readWebCache<{ unreadNotifications?: number }>('dashboard');
+  const unreadAlerts = Number(cachedDash?.unreadNotifications || 0);
 
   return (
     <>
@@ -286,6 +288,7 @@ function sanitizeBrandColor(color?: string, fallback = '#142847'): string {
       tab={tab}
       onSelectTab={setTab}
       isPrivileged={isPrivileged}
+      unreadAlerts={unreadAlerts}
       onSignOut={() => void handleSignOut()}
     >
       {tab === 'HOME' ? (

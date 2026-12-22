@@ -203,6 +203,9 @@ function setupSnapNPay(targetSs) {
   seedEnvironmentSheet_(ss);
   importDropdownsSheetIntoLists_(ss);
   linkEmployeeTabDriveHeaders_(ss);
+  if (typeof ensureWeeklySaturdayTrigger_ === 'function') {
+    ensureWeeklySaturdayTrigger_();
+  }
 
   return {
     ok: true,
@@ -390,6 +393,53 @@ function importDropdownsSheetIntoLists_(ss) {
   return rowsToWrite.length;
 }
 
+function applyDriveHeaderLinksToSheet_(sh, billsId, notesId, clearForeignLinks) {
+  if (!sh || sh.getLastRow() < 1) return 0;
+  if (typeof SpreadsheetApp === 'undefined' || typeof SpreadsheetApp.newRichTextValue !== 'function') return 0;
+
+  const cleanBillsId = typeof extractDriveId_ === 'function' ? extractDriveId_(billsId || '') : String(billsId || '').trim();
+  const cleanNotesId = typeof extractDriveId_ === 'function' ? extractDriveId_(notesId || '') : String(notesId || '').trim();
+  if (!cleanBillsId && !cleanNotesId && !clearForeignLinks) return 0;
+
+  const scanRows = Math.min(4, sh.getLastRow());
+  const lastCol = Math.max(1, sh.getLastColumn());
+  const grid = sh.getRange(1, 1, scanRows, lastCol).getValues();
+  let linkedCount = 0;
+
+  for (let r = 0; r < grid.length; r++) {
+    for (let c = 0; c < grid[r].length; c++) {
+      const text = String(grid[r][c] || '').trim();
+      if (!text) continue;
+      const norm = normalizeHeader_(text);
+      if (norm !== 'bills' && norm !== 'comments') continue;
+
+      const cell = sh.getRange(r + 1, c + 1);
+      if (typeof cell.setRichTextValue !== 'function') continue;
+
+      let url = '';
+      if (norm === 'bills' && cleanBillsId) {
+        url = 'https://drive.google.com/drive/folders/' + cleanBillsId + '?usp=sharing';
+      } else if (norm === 'comments' && cleanNotesId) {
+        url = 'https://drive.google.com/drive/folders/' + cleanNotesId + '?usp=sharing';
+      }
+
+      if (url) {
+        const currentRt = typeof cell.getRichTextValue === 'function' ? cell.getRichTextValue() : null;
+        const currentUrl = currentRt && typeof currentRt.getLinkUrl === 'function' ? String(currentRt.getLinkUrl() || '') : '';
+        if (currentUrl !== url) {
+          const rt = SpreadsheetApp.newRichTextValue().setText(text).setLinkUrl(url).build();
+          cell.setRichTextValue(rt);
+          linkedCount++;
+        }
+      } else if (clearForeignLinks) {
+        const stripped = SpreadsheetApp.newRichTextValue().setText(text).build();
+        cell.setRichTextValue(stripped);
+      }
+    }
+  }
+  return linkedCount;
+}
+
 function linkEmployeeTabDriveHeaders_(ss) {
   const spreadsheet = ss || getMainSpreadsheet_();
   if (typeof SpreadsheetApp === 'undefined' || typeof SpreadsheetApp.newRichTextValue !== 'function') return 0;
@@ -408,9 +458,10 @@ function linkEmployeeTabDriveHeaders_(ss) {
   if (typeof getAllUsers_ === 'function') {
     getAllUsers_(spreadsheet, true).forEach(function(u) {
       if (!u || !u.sheetName) return;
-      const key = String(u.name || u.sheetName || '').trim().toLowerCase();
-      const prev = targetsByKey[key] || {};
-      targetsByKey[key] = {
+      const sheetKey = String(u.sheetName || '').trim().toLowerCase();
+      const nameKey = String(u.name || '').trim().toLowerCase();
+      const prev = targetsByKey[sheetKey] || targetsByKey[nameKey] || {};
+      targetsByKey[sheetKey] = {
         sheetName: u.sheetName,
         billsId: extractDriveId_(u.driveFolderId || prev.billsId || ''),
         notesId: extractDriveId_(u.notesFolderId || prev.notesId || '')
@@ -423,31 +474,7 @@ function linkEmployeeTabDriveHeaders_(ss) {
     const t = targetsByKey[key];
     const sh = findSheetByNameCompat_(spreadsheet, t.sheetName);
     if (!sh || sh.getLastRow() < 1) return;
-    if (!t.billsId && !t.notesId) return;
-
-    const scanRows = Math.min(4, sh.getLastRow());
-    const lastCol = Math.max(1, sh.getLastColumn());
-    const grid = sh.getRange(1, 1, scanRows, lastCol).getValues();
-    for (let r = 0; r < grid.length; r++) {
-      for (let c = 0; c < grid[r].length; c++) {
-        const text = String(grid[r][c] || '').trim();
-        const norm = normalizeHeader_(text);
-        let url = '';
-        if (norm === 'bills' && t.billsId) {
-          url = 'https://drive.google.com/drive/folders/' + t.billsId + '?usp=sharing';
-        } else if (norm === 'comments' && t.notesId) {
-          url = 'https://drive.google.com/drive/folders/' + t.notesId + '?usp=sharing';
-        }
-        if (url) {
-          const cell = sh.getRange(r + 1, c + 1);
-          if (typeof cell.setRichTextValue === 'function') {
-            const rt = SpreadsheetApp.newRichTextValue().setText(text).setLinkUrl(url).build();
-            cell.setRichTextValue(rt);
-            linkedCount++;
-          }
-        }
-      }
-    }
+    linkedCount += applyDriveHeaderLinksToSheet_(sh, t.billsId, t.notesId, false);
   });
   return linkedCount;
 }
@@ -556,13 +583,25 @@ function seedIntegrationsSheet_(ss) {
 
 function seedEmailTemplatesSheet_(ss) {
   const sh = ss.getSheetByName(SHEETS.EMAIL_TEMPLATES);
-  if (!sh || sh.getLastRow() > 1) return;
+  if (!sh) return;
+  if (sh.getLastRow() > 1) {
+    // Non-destructive migration: confirmation emails go only to the submitting employee unless Admin customizes otherwise.
+    const existing = sh.getRange(2, 1, sh.getLastRow() - 1, 3).getValues();
+    for (let i = 0; i < existing.length; i++) {
+      if (String(existing[i][0] || '').trim().toUpperCase() === 'SUBMISSION_SYNCED' &&
+          String(existing[i][2] || '').trim().toUpperCase() === 'EMPLOYEE,ADMIN') {
+        sh.getRange(i + 2, 3).setValue('EMPLOYEE');
+        break;
+      }
+    }
+    return;
+  }
 
   const rows = [
     [
       'SUBMISSION_SYNCED',
       true,
-      'EMPLOYEE,ADMIN',
+      'EMPLOYEE',
       '[{{environment}}] {{appName}} ({{organizationName}}) — {{status}} — {{reimbursementId}}',
       'Reimbursement ID: {{reimbursementId}}\nEmployee: {{employeeName}} ({{employeeEmail}})\nAmount: {{amount}}\nAmount Check: {{amountCheck}}\nStatus: {{status}}\nTarget Sheet: {{sheetName}} (Row {{targetRow}})\nBill Link(s):\n{{billUrls}}\n\n{{details}}\n\nSupport: {{supportEmail}}'
     ],

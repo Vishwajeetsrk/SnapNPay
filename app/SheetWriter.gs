@@ -46,6 +46,15 @@ function detectSummaryRow(rowValues, rowFormulas, rt) {
   const vals = rowValues || [];
   const fmls = rowFormulas || [];
 
+  // Completed Saturday batch rows ("Raised on dd/mm/yyyy") carry a SUM formula for that week
+  // and must remain ABOVE subsequent new-week submissions rather than acting as a trailing footer.
+  const isRaisedOnBatch = vals.some(function(v) {
+    return /^\s*raised\s+on\b/i.test(String(v || ''));
+  });
+  if (isRaisedOnBatch) {
+    return { isSummary: false, reason: '' };
+  }
+
   for (let c = 0; c < Math.max(vals.length, fmls.length); c++) {
     const f = String(fmls[c] || '').trim().toUpperCase();
     if (f && (/SUM\s*\(|SUBTOTAL\s*\(/i.test(f))) {

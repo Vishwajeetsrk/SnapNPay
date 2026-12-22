@@ -21,6 +21,7 @@ import { z } from 'zod';
 import { mobileApi } from '../../api/client';
 import { mobileExtendedApi } from '../../api/extendedClient';
 import { Card, PrimaryButton } from '../../components/UiComponents';
+import { GlassCalendarModal } from '../../components/GlassCalendarModal';
 import { LoadingProgress } from '../../components/LoadingProgress';
 import { runWithConcurrency } from '../../services/loadingManager';
 import { DEFAULT_MOBILE_THEME as T } from '../../constants/theme';
@@ -234,6 +235,7 @@ function SearchableDropdownField({
   placeholder,
   required,
   multiSelect,
+  hideLabel = false,
   onSelect,
 }: {
   label: string;
@@ -243,6 +245,7 @@ function SearchableDropdownField({
   placeholder: string;
   required?: boolean;
   multiSelect?: boolean;
+  hideLabel?: boolean;
   onSelect: (val: string) => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -281,10 +284,12 @@ function SearchableDropdownField({
 
   return (
     <View>
-      <Text style={styles.label}>
-        {label} {required ? '*' : '(Optional)'}
-        {multiSelect ? ' • Multiple allowed' : ''}
-      </Text>
+      {!hideLabel ? (
+        <Text style={styles.label}>
+          {label} {required ? '*' : '(Optional)'}
+          {multiSelect ? ' • Multiple allowed' : ''}
+        </Text>
+      ) : null}
 
       <Pressable onPress={() => setOpen(true)} style={styles.dropdownTrigger}>
         <Text style={[styles.dropdownText, !value && { color: T.muted }]} numberOfLines={2}>
@@ -430,118 +435,7 @@ function FileUploadRow({
   );
 }
 
-function CalendarPickerModal({
-  visible,
-  value,
-  allowFutureDates,
-  onSelect,
-  onClose,
-}: {
-  visible: boolean;
-  value: string;
-  allowFutureDates?: boolean;
-  onSelect: (dateStr: string) => void;
-  onClose: () => void;
-}) {
-  const [viewDate, setViewDate] = useState(() => {
-    const d = new Date(value || Date.now());
-    return isNaN(d.getTime()) ? new Date() : d;
-  });
-  const todayIso = getLocalTodayIso();
-
-  const year = viewDate.getFullYear();
-  const month = viewDate.getMonth();
-
-  const monthNames = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
-  const dayNames = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'];
-
-  const daysInMonth = new Date(year, month + 1, 0).getDate();
-  const firstDayIndex = new Date(year, month, 1).getDay();
-
-  const cells: Array<{ day: number | null; dateStr: string }> = [];
-  for (let i = 0; i < firstDayIndex; i++) {
-    cells.push({ day: null, dateStr: '' });
-  }
-  for (let d = 1; d <= daysInMonth; d++) {
-    const mm = String(month + 1).padStart(2, '0');
-    const dd = String(d).padStart(2, '0');
-    cells.push({ day: d, dateStr: `${year}-${mm}-${dd}` });
-  }
-
-  function changeMonth(delta: number) {
-    const next = new Date(viewDate);
-    next.setMonth(next.getMonth() + delta);
-    setViewDate(next);
-  }
-
-  return (
-    <Modal visible={visible} animationType="fade" transparent onRequestClose={onClose}>
-      <Pressable style={styles.modalBackdrop} onPress={onClose}>
-        <Pressable style={styles.calendarCard} onPress={(e) => e.stopPropagation()}>
-          <View style={styles.calHeader}>
-            <Pressable onPress={() => changeMonth(-1)} style={styles.calNavBtn}>
-              <Ionicons name="chevron-back-outline" size={20} color={T.primary} />
-            </Pressable>
-            <Text style={styles.calTitle}>
-              {monthNames[month]} {year}
-            </Text>
-            <Pressable onPress={() => changeMonth(1)} style={styles.calNavBtn}>
-              <Ionicons name="chevron-forward-outline" size={20} color={T.primary} />
-            </Pressable>
-          </View>
-
-          <View style={styles.calDayNameRow}>
-            {dayNames.map((d) => (
-              <Text key={d} style={styles.calDayNameText}>{d}</Text>
-            ))}
-          </View>
-
-          <View style={styles.calGrid}>
-            {cells.map((c, idx) => {
-              if (!c.day) {
-                return <View key={`blank-${idx}`} style={styles.calCell} />;
-              }
-              const active = value === c.dateStr;
-              const isFutureBlocked = !allowFutureDates && c.dateStr > todayIso;
-              return (
-                <Pressable
-                  key={c.dateStr}
-                  disabled={isFutureBlocked}
-                  onPress={() => {
-                    onSelect(c.dateStr);
-                    onClose();
-                  }}
-                  style={[
-                    styles.calCell,
-                    active && { backgroundColor: T.primary, borderRadius: 999 },
-                    isFutureBlocked && { opacity: 0.35 },
-                  ]}
-                >
-                  <Text style={[styles.calCellText, active && { color: '#fff', fontWeight: '800' }]}>{c.day}</Text>
-                </Pressable>
-              );
-            })}
-          </View>
-
-          <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: 14 }}>
-            <Pressable
-              onPress={() => {
-                onSelect(todayIso);
-                onClose();
-              }}
-              style={styles.chip}
-            >
-              <Text style={styles.chipText}>Select Today</Text>
-            </Pressable>
-            <Pressable onPress={onClose} style={[styles.chip, { backgroundColor: T.primary, borderColor: T.primary }]}>
-              <Text style={[styles.chipText, { color: '#fff' }]}>Done</Text>
-            </Pressable>
-          </View>
-        </Pressable>
-      </Pressable>
-    </Modal>
-  );
-}
+// Calendar UI uses shared GlassCalendarModal component for consistent dark-glass visuals across Web, Android, and iOS.
 
 export function NewExpenseScreen() {
   const qc = useQueryClient();
@@ -1194,7 +1088,6 @@ export function NewExpenseScreen() {
       <Card title={`Step ${step} of 11 • ${STAGES[step - 1].title}`}>
         {step === 1 ? (
           <View>
-            <Text style={styles.label}>Date of Expense *</Text>
             <View style={styles.dateInputRow}>
               <Pressable onPress={() => setShowCal(true)} style={{ paddingVertical: 6, paddingRight: 8 }}>
                 <Ionicons name="calendar-outline" size={20} color={T.primary} />
@@ -1252,7 +1145,7 @@ export function NewExpenseScreen() {
                 ? 'Future dates are allowed by organization policy.'
                 : 'Defaults to today. Future dates are restricted unless allowed by Admin.'}
             </Text>
-            <CalendarPickerModal
+            <GlassCalendarModal
               visible={showCal}
               value={expenseDate}
               allowFutureDates={Boolean(boot.data?.branding.allowFutureDates)}
@@ -1265,6 +1158,7 @@ export function NewExpenseScreen() {
         {step === 2 ? (
           <SearchableDropdownField
             label="Type of Expense"
+            hideLabel
             options={getOptionsForFieldMobile(listsByField, 'Type of expense')}
             value={expenseType}
             placeholder="Tap to choose expense type…"
@@ -1276,6 +1170,7 @@ export function NewExpenseScreen() {
         {step === 3 ? (
           <SearchableDropdownField
             label="Location"
+            hideLabel
             options={getOptionsForFieldMobile(listsByField, 'Location')}
             value={location}
             placeholder="Tap to choose location…"
@@ -1287,6 +1182,7 @@ export function NewExpenseScreen() {
         {step === 4 ? (
           <SearchableDropdownField
             label="CCI Name"
+            hideLabel
             options={getOptionsForFieldMobile(listsByField, 'CCI Name')}
             value={cciName}
             placeholder="Tap to search 40+ CCI / Home names…"
@@ -1298,6 +1194,7 @@ export function NewExpenseScreen() {
         {step === 5 ? (
           <SearchableDropdownField
             label="Mode of Transport"
+            hideLabel
             options={getOptionsForFieldMobile(listsByField, 'Mode of transport')}
             value={modeOfTransport}
             placeholder="Search Mode of Transport (Optional)…"
@@ -1307,7 +1204,6 @@ export function NewExpenseScreen() {
 
         {step === 6 ? (
           <View>
-            <Text style={styles.label}>Expense Details *</Text>
             <TextInput
               value={expenseDetails}
               onChangeText={setExpenseDetails}
@@ -1320,9 +1216,6 @@ export function NewExpenseScreen() {
 
         {step === 7 ? (
           <View style={{ gap: 10 }}>
-            <Text style={styles.label}>
-              Bills ({billFiles.length}/{maxBills} max • JPG, PNG, WebP, PDF)
-            </Text>
             <View style={{ flexDirection: 'row', gap: 6 }}>
               <View style={{ flex: 1 }}>
                 <PrimaryButton
@@ -1343,7 +1236,7 @@ export function NewExpenseScreen() {
               </View>
               <View style={{ flex: 1 }}>
                 <PrimaryButton
-                  label="Files / PDF"
+                  label="Files"
                   iconName="document-text-outline"
                   variant="secondary"
                   disabled={billFiles.length >= maxBills}
@@ -1370,7 +1263,6 @@ export function NewExpenseScreen() {
 
         {step === 8 ? (
           <View>
-            <Text style={styles.label}>Amount (INR {sym}) *</Text>
             <TextInput
               value={enteredAmount}
               onChangeText={setEnteredAmount}
@@ -1383,7 +1275,6 @@ export function NewExpenseScreen() {
 
         {step === 9 ? (
           <View style={{ gap: 10 }}>
-            <Text style={styles.label}>Comments (Optional)</Text>
             <TextInput
               value={comments}
               onChangeText={setComments}
@@ -1418,6 +1309,7 @@ export function NewExpenseScreen() {
         {step === 10 ? (
           <SearchableDropdownField
             label="Project / Admin"
+            hideLabel
             options={getOptionsForFieldMobile(listsByField, 'Project/Admin')}
             value={projectAdmin}
             recentValues={recentChoices.recentValues?.['Project/Admin'] || []}
