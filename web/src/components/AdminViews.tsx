@@ -990,31 +990,82 @@ export function AdminConsole({
           <div className="card">
             <div className="toolbar-row" style={{ marginBottom: 10 }}>
               <h3 className="card-title" style={{ marginBottom: 0 }}>Dropdown Options ({filteredLists.length} of {lists.length})</h3>
-              <button
-                type="button"
-                className="btn btn-secondary"
-                style={{ minHeight: 38, padding: '4px 12px', fontSize: 12.5 }}
-                disabled={busyAction === 'sync-lists'}
-                onClick={async () => {
-                  setErr('');
-                  setMsg('');
-                  setBusyAction('sync-lists');
-                  try {
-                    await extendedWebApi.adminRepairSheets(false);
-                    await refreshTab('LISTS');
-                    onConfigMutated();
-                    setMsg('Dropdowns synced & repaired from Google Sheet.');
-                    showSuccessPopup({ title: 'Lists Synced', message: 'Normalized and imported options from your Google Sheet.' });
-                  } catch (e) {
-                    setErr(e instanceof Error ? e.message : 'Unable to sync dropdowns from Sheet.');
-                  } finally {
-                    setBusyAction('');
-                  }
-                }}
-              >
-                <RefreshCw size={13} className={busyAction === 'sync-lists' ? 'snp-spin' : ''} />
-                {busyAction === 'sync-lists' ? 'Syncing…' : 'Sync & Repair from Sheet'}
-              </button>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                {lists.filter((x) => x.active).length === 0 ? (
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    style={{ minHeight: 38, padding: '4px 12px', fontSize: 12.5 }}
+                    disabled={busyAction === 'seed-starter-lists'}
+                    onClick={async () => {
+                      setErr('');
+                      setMsg('');
+                      setBusyAction('seed-starter-lists');
+                      try {
+                        const starter: Array<[string, string]> = [
+                          ['Type of expense', 'Accommodation'],
+                          ['Type of expense', 'Food Allowance'],
+                          ['Type of expense', 'Intercity Travel'],
+                          ['Type of expense', 'Intracity Travel'],
+                          ['Type of expense', 'Worshop / Trainings'],
+                          ['Location', 'BLR'],
+                          ['Location', 'CHN'],
+                          ['Location', 'COK'],
+                          ['Location', 'DEL'],
+                          ['Location', 'HYD'],
+                          ['Location', 'KOL'],
+                          ['Location', 'MUM'],
+                          ['Mode of transport', 'App-based'],
+                          ['Mode of transport', 'Local'],
+                          ['Mode of transport', 'Scooter'],
+                          ['Project/Admin', 'CAP (all direct & indirect CAP expenses)'],
+                          ['Project/Admin', 'Project Ops (Scholastic, Financial Aid, Ops Lite)'],
+                          ['Project/Admin', "COO's Office (Office Admin, Finance, Facilities)"],
+                          ['Project/Admin', 'Fundraising & Partnerships'],
+                        ];
+                        for (const [f, v] of starter) {
+                          await webApi.adminSaveDropdown({ field: f, value: v, displayLabel: v, active: true });
+                        }
+                        await refreshTab('LISTS');
+                        onConfigMutated();
+                        setMsg(`Loaded ${starter.length} starter dropdown options and synced across Web, Android, iOS, and Sheet.`);
+                        showSuccessPopup({ title: 'Starter Options Loaded', message: `${starter.length} options saved to SnapNPay_Lists.` });
+                      } catch (e) {
+                        setErr(e instanceof Error ? e.message : 'Unable to load starter options.');
+                      } finally {
+                        setBusyAction('');
+                      }
+                    }}
+                  >
+                    {busyAction === 'seed-starter-lists' ? 'Loading…' : 'Load Starter Options'}
+                  </button>
+                ) : null}
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  style={{ minHeight: 38, padding: '4px 12px', fontSize: 12.5 }}
+                  disabled={busyAction === 'sync-lists'}
+                  onClick={async () => {
+                    setErr('');
+                    setMsg('');
+                    setBusyAction('sync-lists');
+                    try {
+                      await extendedWebApi.adminRepairSheets(false);
+                      await refreshTab('LISTS');
+                      onConfigMutated();
+                      setMsg('Dropdowns synced & repaired from Google Sheet.');
+                      showSuccessPopup({ title: 'Lists Synced', message: 'Normalized and imported options from your Google Sheet.' });
+                    } catch (e) {
+                      setErr(e instanceof Error ? e.message : 'Unable to sync dropdowns from Sheet.');
+                    } finally {
+                      setBusyAction('');
+                    }
+                  }}
+                >
+                  <RefreshCw size={13} className={busyAction === 'sync-lists' ? 'snp-spin' : ''} />
+                  {busyAction === 'sync-lists' ? 'Syncing…' : 'Sync & Repair from Sheet'}
+                </button>
+              </div>
             </div>
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 12 }}>
               <select className="select" style={{ flex: '1 1 170px' }} value={listFilterField} onChange={(e) => setListFilterField(e.target.value)}>

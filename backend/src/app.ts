@@ -314,6 +314,30 @@ export function createAppServer(
         return;
       }
 
+      if (method === 'GET' && path === '/api/auth/config') {
+        const candidateIds = (env.googleClientId || '')
+          .split(',')
+          .map((s) => s.trim())
+          .filter(Boolean);
+        const webClientId =
+          candidateIds.find((id) => /\.apps\.googleusercontent\.com$/i.test(id)) || candidateIds[0] || '';
+        const passwordAdminReady = Boolean(
+          env.firebaseProjectId &&
+            ((env.firebaseClientEmail && env.firebasePrivateKey) || process.env.GOOGLE_APPLICATION_CREDENTIALS)
+        );
+        respond(
+          200,
+          {
+            ok: true,
+            googleClientId: webClientId,
+            firebaseProjectId: env.firebaseProjectId,
+            passwordAdminReady,
+          },
+          'no-store'
+        );
+        return;
+      }
+
       // Only /api/* and protected /admin/health require Auth below.
       if (!path.startsWith('/api/') && path !== '/admin/health') {
         respond(404, { ok: false, errorCode: 'SNP-NOT-FOUND', message: 'Endpoint not found.', requestId });

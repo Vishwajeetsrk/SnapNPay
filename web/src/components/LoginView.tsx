@@ -3,7 +3,9 @@ import { Eye, EyeOff, KeyRound, LogIn } from 'lucide-react';
 import { setWebToken, webApi } from '../api';
 import {
   consumeWebGoogleRedirectResult,
+  exchangeGoogleIdTokenViaFirebase,
   isGoogleRedirectPending,
+  loadGoogleIdentityScript,
   resendWebVerification,
   sendWebPasswordReset,
   signInWebEmailPassword,
@@ -21,8 +23,90 @@ export function LoginView({ onSuccess }: { onSuccess: () => void }) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [gsiClientId, setGsiClientId] = useState<string>(() => ((import.meta.env.VITE_GOOGLE_CLIENT_ID || '').trim()));
+  const gsiBtnRef = useRef<HTMLDivElement | null>(null);
   const onSuccessRef = useRef(onSuccess);
   onSuccessRef.current = onSuccess;
+
+  useEffect(() => {
+    let alive = true;
+    webApi
+      .getAuthConfig()
+      .then((cfg) => {
+        if (alive && cfg?.googleClientId) {
+          setGsiClientId((prev) => prev || cfg.googleClientId);
+        }
+      })
+      .catch(() => {
+        // Optional progressive enhancement for inline Google Identity button
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!gsiClientId || mode !== 'LOGIN' || !gsiBtnRef.current) return;
+    let cancelled = false;
+    loadGoogleIdentityScript()
+      .then(() => {
+        if (cancelled || !gsiBtnRef.current) return;
+        const g = (
+          window as unknown as {
+            google?: {
+              accounts?: {
+                id?: {
+                  initialize(cfg: Record<string, unknown>): void;
+                  renderButton(el: HTMLElement, opts: Record<string, unknown>): void;
+                };
+              };
+            };
+          }
+        ).google;
+        const idApi = g?.accounts?.id;
+        if (!idApi) return;
+        idApi.initialize({
+          client_id: gsiClientId,
+          callback: async (response: { credential?: string }) => {
+            const rawCredential = String(response?.credential || '').trim();
+            if (!rawCredential) return;
+            setError('');
+            setNotice('Verifying Google account…');
+            setLoading(true);
+            try {
+              const tokens = await exchangeGoogleIdTokenViaFirebase(rawCredential);
+              const res = await webApi.login(
+                tokens.firebaseIdToken ? { firebaseIdToken: tokens.firebaseIdToken } : { idToken: tokens.idToken }
+              );
+              setWebToken(res.token);
+              setNotice('Signed in successfully.');
+              onSuccessRef.current();
+            } catch (err) {
+              setNotice('');
+              const msg = err instanceof Error ? err.message : 'Google sign-in failed.';
+              setError(msg.includes('AUTH_') ? msg : `AUTH_BACKEND_REJECTED: ${msg}`);
+            } finally {
+              setLoading(false);
+            }
+          },
+        });
+        gsiBtnRef.current.innerHTML = '';
+        idApi.renderButton(gsiBtnRef.current, {
+          theme: 'outline',
+          size: 'large',
+          type: 'standard',
+          shape: 'rectangular',
+          text: 'continue_with',
+          width: Math.min(340, gsiBtnRef.current.clientWidth || 320),
+        });
+      })
+      .catch(() => {
+        // Keep standard Continue with Google popup button cleanly
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [gsiClientId, mode]);
 
   useEffect(() => {
     let active = true;
@@ -316,6 +400,17 @@ export function LoginView({ onSuccess }: { onSuccess: () => void }) {
             >
               <GoogleGLogo size={18} /> Continue with Google
             </button>
+            {gsiClientId ? (
+              <div
+                ref={gsiBtnRef}
+                style={{
+                  marginTop: 10,
+                  display: 'flex',
+                  justifyContent: 'center',
+                  minHeight: 42,
+                }}
+              />
+            ) : null}
           </form>
         ) : null}
 

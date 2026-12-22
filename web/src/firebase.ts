@@ -11,6 +11,7 @@ import {
   onAuthStateChanged,
   sendEmailVerification,
   sendPasswordResetEmail,
+  signInWithCredential,
   signInWithEmailAndPassword,
   signInWithPopup,
   signInWithRedirect,
@@ -115,7 +116,50 @@ export async function signInWebGooglePopupOnly(): Promise<{ firebaseIdToken: str
   }
 }
 
-export async function signInWebGoogle(): Promise<{ firebaseIdToken: string } | null> {
+export async function exchangeGoogleIdTokenViaFirebase(googleIdToken: string): Promise<{ firebaseIdToken?: string; idToken: string }> {
+  if (!isFirebaseWebConfigured()) {
+    return { idToken: googleIdToken };
+  }
+  try {
+    const auth = getFirebaseAuthInstance();
+    const credential = GoogleAuthProvider.credential(googleIdToken);
+    const cred = await signInWithCredential(auth, credential);
+    const firebaseIdToken = await cred.user.getIdToken(true);
+    return { firebaseIdToken, idToken: googleIdToken };
+  } catch {
+    return { idToken: googleIdToken };
+  }
+}
+
+let gsiScriptPromise: Promise<void> | null = null;
+
+export function loadGoogleIdentityScript(): Promise<void> {
+  if (typeof window === 'undefined') return Promise.reject(new Error('No browser window.'));
+  const g = (window as unknown as { google?: { accounts?: { id?: unknown } } }).google;
+  if (g?.accounts?.id) return Promise.resolve();
+  if (gsiScriptPromise) return gsiScriptPromise;
+  gsiScriptPromise = new Promise<void>((resolve, reject) => {
+    const existing = document.querySelector('script[data-snapnpay-gsi="1"]') as HTMLScriptElement | null;
+    if (existing) {
+      existing.addEventListener('load', () => resolve(), { once: true });
+      existing.addEventListener('error', () => reject(new Error('Failed to load Google Sign-In script.')), { once: true });
+      return;
+    }
+    const script = document.createElement('script');
+    script.src = 'https://accounts.google.com/gsi/client';
+    script.async = true;
+    script.defer = true;
+    script.dataset.snapnpayGsi = '1';
+    script.onload = () => resolve();
+    script.onerror = () => reject(new Error('Failed to load Google Sign-In script.'));
+    document.head.appendChild(script);
+  });
+  return gsiScriptPromise;
+}
+
+export async function signInWebGoogle(options?: {
+  allowCrossOriginRedirect?: boolean;
+}): Promise<{ firebaseIdToken: string } | null> {
   const auth = getFirebaseAuthInstance();
   const provider = createGoogleProvider();
   try {
@@ -126,7 +170,13 @@ export async function signInWebGoogle(): Promise<{ firebaseIdToken: string } | n
     return { firebaseIdToken };
   } catch (err) {
     const code = (err as { code?: string })?.code || '';
-    if (code === 'auth/popup-blocked' || code === 'auth/operation-not-supported-in-this-environment') {
+    const isSameOriginAuth =
+      typeof window !== 'undefined' &&
+      firebaseConfig.authDomain.toLowerCase() === window.location.hostname.toLowerCase();
+    if (
+      (code === 'auth/popup-blocked' || code === 'auth/operation-not-supported-in-this-environment') &&
+      (isSameOriginAuth || options?.allowCrossOriginRedirect)
+    ) {
       try {
         try { window.sessionStorage.setItem(GOOGLE_REDIRECT_PENDING_KEY, '1'); } catch { /* ignore */ }
         redirectConsumePromise = null;

@@ -215,7 +215,21 @@ function validateSubmission_(payload, user, runtime, ss, opts) {
     }
   }
 
-  if (!user || !user.sheetName || !user.driveFolderId) {
+  if (!user) {
+    throw new Error('User is not authorized.');
+  }
+  if (options.skipFilesCheck) {
+    if (!user.sheetName) {
+      user.sheetName = String(user.name || (user.email ? user.email.split('@')[0] : '')).trim();
+    }
+    if (!user.driveFolderId && typeof resolveTargetDriveFolderId_ === 'function') {
+      try {
+        const resolvedDrive = resolveTargetDriveFolderId_(user, 'BILL', rt);
+        if (resolvedDrive) user.driveFolderId = resolvedDrive;
+      } catch (ignoreResolveErr) {}
+    }
+  }
+  if (!user.sheetName || !user.driveFolderId) {
     throw new Error('User is authorized but SheetName or DriveFolderId is not configured.');
   }
 

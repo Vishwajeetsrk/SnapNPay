@@ -111,11 +111,36 @@ export function buildOfflineOutcome(clientRequestId: string): SubmissionOutcomeO
   };
 }
 
+export function humanizeSyncError(rawError?: string): string {
+  const s = String(rawError || '').trim();
+  if (!s) return 'Could not finish saving to Google Sheet. Tap Retry Sync to try again.';
+  if (/Upstream workspace sync error\.?$/i.test(s)) {
+    return 'Google Sheet could not save this row right now. Most often this happens when the user Sheet tab or Drive folder is missing after a Sheet switch, or a summary row is in the way. Tap Retry Sync — or ask Admin to check Users & System Health.';
+  }
+  if (/SAFE_WRITE_BLOCKED|summary|total|protected row/i.test(s)) {
+    return 'A Summary/Total or protected row is blocking new entries in your Google Sheet tab. Ask Admin to inspect your Sheet tab layout.';
+  }
+  if (/DriveFolderId|SNP-DRIVE-|folder/i.test(s)) {
+    return 'Your Google Drive bills folder is missing or not shared cleanly. Ask Admin to check your Drive Folder in Users.';
+  }
+  if (/SheetName|does not exist/i.test(s)) {
+    return 'Your Google Sheet tab is missing. Ask Admin to click Repair All Sheets or check your Sheet Tab Name in Users.';
+  }
+  if (/Invalid |Unsupported |required/i.test(s)) {
+    return `${s} Please edit this claim and pick from the dropdown list.`;
+  }
+  if (/timeout|longer than|504|502|503|aborted/i.test(s)) {
+    return 'Google Workspace took too long to reply. Your bills are safe — wait a few seconds and tap Retry Sync.';
+  }
+  return s;
+}
+
 export function buildFailureOutcome(
   clientRequestId: string,
   detail?: string,
   billsAlreadyUploaded = false
 ): SubmissionOutcomeFailure {
+  const friendlyDetail = humanizeSyncError(detail);
   return {
     kind: 'SUBMISSION_FAILED',
     clientRequestId,
@@ -123,9 +148,9 @@ export function buildFailureOutcome(
     whatHappened: billsAlreadyUploaded
       ? 'Your bills were uploaded, but the expense could not yet be added to the reimbursement sheet.'
       : 'SnapNPay could not finish submitting your expense.',
-    detail: detail ? String(detail) : 'Workspace sync did not complete.',
+    detail: friendlyDetail,
     impact: 'Your expense is still safe on this device.',
-    whatYouCanDo: 'Retry now or continue. We will not create a duplicate submission.',
+    whatYouCanDo: 'Tap Retry Now (or check Admin -> System Health if every user is blocked). We will not create a duplicate submission.',
     errorCode: 'SNP-SUBMIT-001',
     billsAlreadyUploaded,
   };

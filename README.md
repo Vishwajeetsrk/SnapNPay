@@ -11,7 +11,7 @@
 </p>
 
 <p>
-  <a href="https://github.com/Vishwajeetsrk/SnapNPay/releases"><img src="https://img.shields.io/badge/Release-v3.4.5-142847?style=for-the-badge&logo=github" alt="Release v3.4.5"></a>
+  <a href="https://github.com/Vishwajeetsrk/SnapNPay/releases"><img src="https://img.shields.io/badge/Release-v3.4.6-142847?style=for-the-badge&logo=github" alt="Release v3.4.6"></a>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-1C3150?style=for-the-badge" alt="MIT License"></a>
   <img src="https://img.shields.io/badge/React_Native_0.76-Bare_CLI-142847?style=for-the-badge&logo=react&logoColor=white" alt="Bare React Native 0.76">
   <img src="https://img.shields.io/badge/React_+_Vite-Independent_Web-142847?style=for-the-badge&logo=vite&logoColor=white" alt="Independent React Web">
@@ -33,7 +33,15 @@
 
 ---
 
-## Recent Highlights (v3.4.4)
+## Recent Highlights (v3.4.6)
+
+- **Seamless Google Sheet & Root Drive Switching:** Changing **Main Google Sheet ID** or **Root Drive Folder ID** in **Admin → Org & Rules** now automatically initializes all system tabs (`SnapNPay_*`), copies active staff users & dropdown lists from the previous sheet (if missing on the new sheet), provisions Drive folders under the new root (`bills/<User>`, `Gpay-Proofs_Notes/<User>`), and persists resolved `driveFolderId`s back to `SnapNPay_Users` so multi-user submissions never break after switching sheets or folders.
+- **Much Faster Single-Scan Sheet Sync & Vercel 60s Timeout:** Reduced `bridgeCreateRecordForUser_` from 5 redundant full-sheet `SnapNPay_Registry` scans down to 1 single-lock scan, reused `FAILED_RETRYABLE` Registry rows on retry without creating duplicates, added `"maxDuration": 60` in `web/vercel.json`, and prevented blind double-retries on deterministic errors (`SAFE_WRITE_BLOCKED`, `SNP-SHEET-VERIFY-001`).
+- **Google Sign-In & Firebase Password Fix:** Added `FIREBASE_SERVICE_ACCOUNT_JSON` (raw or base64 JSON) parsing in `backend/src/config/env.ts` so Admins can set/change user and admin passwords directly once configured in Vercel, exposed public `/api/auth/config` (`googleClientId`), and fixed `AUTH_FIREBASE_SESSION_MISSING` by eliminating automatic cross-origin `signInWithRedirect` loops and adding inline Google Identity Services sign-in fallback.
+- **Smarter Dropdown List Sync & 1-Click Starter Options:** `importDropdownsSheetIntoLists_` now scans up to 25 sheets (prioritizing `Dropdowns` / `Lists` / `New Template`) and **Admin → Dropdown Lists** provides a 1-click **Load Starter Options** button whenever a new spreadsheet starts with `0 active options`.
+- **Plain-Language Error Diagnostics (Web, Android & iOS):** Replaced generic `Upstream workspace sync error` banners with clear explanations (**What happened**, **Why it paused**, and exact next steps), while preserving uploaded Drive bill URLs on retry.
+
+## Recent Highlights (v3.4.5 / v3.4.4)
 
 - **Plated Chrome Navigation Bar (`Web, Android & iOS`):** Replaced the navigation pill bar and bottom capsule with the **Plated Tab Bar** (`web/src/components/ui/plated-tab-bar.tsx`, `mobile/src/navigation/RootNavigator.tsx`) featuring a dark anodised capsule tray (`#0D0F13`), dual-edge spring-stretched polished chrome active plate, spectral travel shimmer, unread `Alerts` dot, and responsive thumb-zone bottom docking on mobile web (`< 768px`).
 - **Dark Glass Living-Scene Date Calendar (`Web, Android & iOS`):** Replaced plain native date inputs on **Date of Expense** and **Edit & Resubmit** with the dark frosted-glass calendar (`web/src/components/ui/glass-calendar.tsx`, `mobile/src/components/GlassCalendarModal.tsx`) featuring a live canvas/SVG ambient ribbon & seasonal holiday scene (`Dec 25`, `Dec 31`, `Feb 6`), `MON–SUN` Monday-first grid, Saturday `Raised on` marker dots, glowing gradient day selection pill, future-date policy enforcement, and `Today`/`Yesterday` shortcuts without altering any backend date handling.

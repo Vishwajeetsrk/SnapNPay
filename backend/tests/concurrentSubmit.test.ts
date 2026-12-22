@@ -390,3 +390,48 @@ test('Backend Bridge Resilience: createRecord exposes SAFE_WRITE_BLOCKED in PROD
   assert.equal(recJson.record.reimbursementId, 'RNP-RECOVERED-1');
   assert.equal(recJson.record.status, 'SYNCED');
 });
+
+test('Backend Auth Config & Firebase Service Account JSON: parses raw and base64 FIREBASE_SERVICE_ACCOUNT_JSON and exposes /api/auth/config', async (t) => {
+  const prevJson = process.env.FIREBASE_SERVICE_ACCOUNT_JSON;
+  const prevClient = process.env.FIREBASE_CLIENT_EMAIL;
+  const prevKey = process.env.FIREBASE_PRIVATE_KEY;
+  const prevGoogle = process.env.GOOGLE_CLIENT_ID;
+
+  t.after(() => {
+    if (prevJson === undefined) delete process.env.FIREBASE_SERVICE_ACCOUNT_JSON;
+    else process.env.FIREBASE_SERVICE_ACCOUNT_JSON = prevJson;
+    if (prevClient === undefined) delete process.env.FIREBASE_CLIENT_EMAIL;
+    else process.env.FIREBASE_CLIENT_EMAIL = prevClient;
+    if (prevKey === undefined) delete process.env.FIREBASE_PRIVATE_KEY;
+    else process.env.FIREBASE_PRIVATE_KEY = prevKey;
+    if (prevGoogle === undefined) delete process.env.GOOGLE_CLIENT_ID;
+    else process.env.GOOGLE_CLIENT_ID = prevGoogle;
+  });
+
+  delete process.env.FIREBASE_CLIENT_EMAIL;
+  delete process.env.FIREBASE_PRIVATE_KEY;
+  const svcPayload = {
+    project_id: 'snapnpay-test-proj',
+    client_email: 'firebase-adminsdk@snapnpay-test-proj.iam.gserviceaccount.com',
+    private_key: '-----BEGIN PRIVATE KEY-----\\nMOCKKEY\\n-----END PRIVATE KEY-----',
+  };
+  process.env.FIREBASE_SERVICE_ACCOUNT_JSON = Buffer.from(JSON.stringify(svcPayload), 'utf8').toString('base64');
+  process.env.GOOGLE_CLIENT_ID = 'web-123.apps.googleusercontent.com,android-456';
+
+  const loaded = loadEnv();
+  assert.equal(loaded.firebaseProjectId, 'snapnpay-test-proj');
+  assert.equal(loaded.firebaseClientEmail, svcPayload.client_email);
+  assert.match(loaded.firebasePrivateKey, /-----BEGIN PRIVATE KEY-----\nMOCKKEY\n-----END PRIVATE KEY-----/);
+
+  const repo = new MemoryRepository();
+  const server = createAppServer(loaded, repo);
+  await new Promise<void>((resolve) => server.listen(0, resolve));
+  const addr = server.address() as { port: number };
+  t.after(() => new Promise<void>((resolve) => server.close(() => resolve())));
+
+  const res = await fetch(`http://127.0.0.1:${addr.port}/api/auth/config`);
+  assert.equal(res.status, 200);
+  const cfg = (await res.json()) as { googleClientId: string; passwordAdminReady: boolean };
+  assert.equal(cfg.googleClientId, 'web-123.apps.googleusercontent.com');
+  assert.equal(cfg.passwordAdminReady, true);
+});

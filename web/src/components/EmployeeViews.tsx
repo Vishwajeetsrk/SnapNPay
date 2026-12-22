@@ -1370,9 +1370,26 @@ export function NewExpenseView({
           // Proceed to failure outcome card cleanly
         }
       }
-      const detail = /signal is aborted|aborted without reason/i.test(rawDetail)
-        ? 'Request timed out waiting for Google Workspace sync. Your draft is saved — tap Retry Now.'
-        : rawDetail;
+      const humanizeWebSyncError = (msg: string): string => {
+        const s = String(msg || '').trim();
+        if (!s || /signal is aborted|aborted without reason|timeout|longer than|504|502|503/i.test(s)) {
+          return 'Google Sheet took too long to reply. Your bills are safe — tap Retry Now.';
+        }
+        if (/Upstream workspace sync error\.?$/i.test(s)) {
+          return 'Google Sheet could not save this row right now (often caused by missing Sheet tab / Drive folder after a Sheet switch, or a blocking summary row). Tap Retry Now or ask Admin to check Users & System Health.';
+        }
+        if (/SAFE_WRITE_BLOCKED|summary|protected row/i.test(s)) {
+          return 'A Summary/Total or protected row is blocking new entries in your Google Sheet tab. Ask Admin to inspect the tab.';
+        }
+        if (/DriveFolderId|SNP-DRIVE-|folder/i.test(s)) {
+          return 'Your Google Drive bills folder is missing or inaccessible. Ask Admin to check Users -> Drive Folder.';
+        }
+        if (/SheetName|does not exist/i.test(s)) {
+          return 'Your Google Sheet tab is missing. Ask Admin to run Repair All Sheets.';
+        }
+        return s;
+      };
+      const detail = humanizeWebSyncError(rawDetail);
       const latestBills = bills.map((b, idx) =>
         payload.driveFileId && !b.driveFileId
           ? {
@@ -2231,7 +2248,12 @@ export function SubmissionsView({ user, lists = [] }: { user?: WebUserFull; list
               </div>
             </div>
             {qItem.lastError ? (
-              <div className="badge badge-err" style={{ marginTop: 8 }}>[SNP-SUBMIT-001] {String(qItem.lastError)}</div>
+              <div className="badge badge-err" style={{ marginTop: 8, whiteSpace: 'normal', lineHeight: 1.45 }}>
+                <strong>Why it paused:</strong>{' '}
+                {/Upstream workspace sync error\.?$/i.test(String(qItem.lastError))
+                  ? 'Google Sheet could not save this row right now (check Users -> Sheet Tab / Drive Folder or blocking summary row). Tap Retry Now.'
+                  : String(qItem.lastError)}
+              </div>
             ) : null}
             <div style={{ marginTop: 10, display: 'flex', gap: 8, flexWrap: 'wrap' }}>
               <button

@@ -237,15 +237,17 @@ function collectSheetDropdownFallbackOptions_(ss) {
   if (!ss || typeof ss.getSheets !== 'function') return collected;
 
   const sheets = ss.getSheets();
-  const candidates = [];
+  const priorityCandidates = [];
+  const otherCandidates = [];
   for (let i = 0; i < sheets.length; i++) {
     const name = String(sheets[i].getName() || '');
     if (name.indexOf('SnapNPay_') === 0) continue;
-    if (/template/i.test(name)) candidates.unshift(sheets[i]);
-    else candidates.push(sheets[i]);
+    if (/dropdown|list|master|template/i.test(name)) priorityCandidates.push(sheets[i]);
+    else otherCandidates.push(sheets[i]);
   }
+  const candidates = priorityCandidates.concat(otherCandidates);
 
-  for (let sIdx = 0; sIdx < Math.min(candidates.length, 6); sIdx++) {
+  for (let sIdx = 0; sIdx < Math.min(candidates.length, 25); sIdx++) {
     const sh = candidates[sIdx];
     const lastRow = sh.getLastRow();
     const lastCol = Math.max(1, sh.getLastColumn());
@@ -358,7 +360,21 @@ function importDropdownsSheetIntoLists_(ss) {
     ]);
   };
 
-  const ddSh = ss.getSheetByName('SnapNPay_Dropdowns');
+  const findDropdownSourceSheet_ = function() {
+    const exact = ss.getSheetByName('SnapNPay_Dropdowns');
+    if (exact) return exact;
+    const wanted = ['snapnpay_dropdowns', 'dropdowns', 'dropdown lists', 'lists'];
+    const allSheets = typeof ss.getSheets === 'function' ? ss.getSheets() : [];
+    for (let i = 0; i < wanted.length; i++) {
+      for (let s = 0; s < allSheets.length; s++) {
+        if (String(allSheets[s].getName() || '').trim().toLowerCase() === wanted[i]) {
+          return allSheets[s];
+        }
+      }
+    }
+    return null;
+  };
+  const ddSh = findDropdownSourceSheet_();
   if (ddSh && ddSh.getLastRow() >= 2) {
     const lastCol = Math.max(1, ddSh.getLastColumn());
     const headers = ddSh.getRange(1, 1, 1, lastCol).getValues()[0];

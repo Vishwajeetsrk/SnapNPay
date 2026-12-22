@@ -2568,3 +2568,72 @@ test('Test 68: bridgeCreateRecordForUser_ handles CRLF comments, FAILED_RETRYABL
   assert.equal(blockedReg.status, 'FAILED_RETRYABLE');
   assert.equal(blockedReg.errorCode, 'SAFE_WRITE_BLOCKED');
 });
+
+test('Test 69: switching Main Google Sheet & Root Drive Folder migrates users and lists, and auto-resolves blank user Drive folder IDs', () => {
+  const h = setupStandardEnvironment();
+  const oldSs = h.mainSs;
+
+  // Create a brand new blank destination spreadsheet (simulates Admin switching to a fresh sheet)
+  const newSs = new oldSs.constructor('NEW_MASTER_SS_ID');
+  oldSs.getId = oldSs.getId || (() => oldSs.id);
+  newSs.getId = () => newSs.id;
+  const origOpenById = h.api.SpreadsheetApp.openById;
+  h.api.SpreadsheetApp.openById = (id) => (id === 'NEW_MASTER_SS_ID' ? newSs : origOpenById(id));
+  const newTpl = oldSs.getSheetByName('Alice').copyTo(newSs);
+  newTpl.setName('New Template');
+  const newRoot = h.ensureFolder('NEW_CUSTOM_ROOT', 'New Custom Root Drive');
+
+  const sign = (action, payload, actorEmail) => {
+    const ts = Date.now();
+    const nonce = 'n-' + Math.random().toString(36).slice(2);
+    const payloadString = JSON.stringify(payload || {});
+    const canonical = `${ts}:${nonce}:${action}:${payloadString}:${actorEmail}`;
+    const crypto = require('node:crypto');
+    const sig = crypto.createHmac('sha256', 'bridge-test-secret-60').update(canonical).digest('hex');
+    return {
+      postData: { contents: JSON.stringify({ action, payload, payloadString, actorEmail, ts, nonce, sig }) }
+    };
+  };
+
+  h.api.PropertiesService.getScriptProperties().setProperty('BRIDGE_SHARED_SECRET', 'bridge-test-secret-60');
+  const swRes = JSON.parse(h.api.doPost(sign('updateBranding', {
+    patch: {
+      workspaceSpreadsheetId: newSs.getId(),
+      workspaceDriveFolderId: newRoot.getId()
+    }
+  }, 'admin@example.org')).getContent());
+  assert.equal(swRes.ok, true, swRes.error);
+
+  // Active users & active dropdown lists are preserved/carried into the new sheet
+  const newUsers = h.api.getAllUsers_(newSs);
+  assert.ok(newUsers.some((u) => u.email === 'alice@example.org'));
+  const newLists = h.api.readListRowsWithMeta_(newSs, false).filter((x) => x.active);
+  assert.ok(newLists.length > 0);
+
+  // New user with blank driveFolderId gets auto-provisioned under the NEW custom Root Drive folder instead of failing Validation
+  h.api.upsertUserRecord_('admin@example.org', {
+    email: 'freshuser@example.org',
+    name: 'Fresh User',
+    sheetName: 'Fresh User',
+    driveFolderId: '',
+    role: 'EMPLOYEE',
+    active: true
+  }, newSs);
+  const freshUser = h.api.getUserRecordByEmail_('freshuser@example.org', newSs);
+  const createdRec = h.api.bridgeCreateRecordForUser_(
+    freshUser,
+    {
+      clientRequestId: 'EXP-NEWROOT-001',
+      expenseDate: '2026-12-20',
+      expenseType: 'Food Allowance',
+      location: 'BLR',
+      expenseDetails: 'Coffee after switching sheet',
+      enteredAmount: 180
+    },
+    h.api.getRuntimeSettings_(newSs, true),
+    newSs
+  );
+  assert.equal(createdRec.status, 'SYNCED');
+  const refreshedFresh = h.api.getUserRecordByEmail_('freshuser@example.org', newSs);
+  assert.ok(refreshedFresh.driveFolderId);
+});

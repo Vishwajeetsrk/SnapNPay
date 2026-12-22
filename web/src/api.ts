@@ -162,6 +162,8 @@ async function request<T>(path: string, init: RequestInit = {}, timeoutMs = 50_0
 }
 
 export const webApi = {
+  getAuthConfig: () =>
+    request<{ googleClientId: string; firebaseProjectId: string; passwordAdminReady: boolean }>('/api/auth/config'),
   login: (payload: { firebaseIdToken?: string; idToken?: string }) =>
     request<{ token: string; user: WebUser }>('/api/auth/login', {
       method: 'POST',

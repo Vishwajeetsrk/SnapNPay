@@ -12,7 +12,7 @@ import { DEFAULT_MOBILE_THEME as T } from '../../constants/theme';
 import { formatIsoToDmyNumeric } from '../../utils/dateFormat';
 import type { MainStackParamList } from '../../navigation/types';
 import { type QueuedExpenseSubmission } from '../../services/offlineQueue';
-import { getTimelineStepsForLocalQueueItem } from '../../services/submissionState';
+import { getTimelineStepsForLocalQueueItem, humanizeSyncError } from '../../services/submissionState';
 import {
   flushOfflineQueue,
   loadOfflineQueue,
@@ -273,7 +273,7 @@ export function SubmissionsScreen() {
                           Draft ID: {qItem.clientRequestId}
                         </Text>
                         {qItem.lastError ? (
-                          <Text style={styles.errLine}>[SNP-SUBMIT-001] {qItem.lastError}</Text>
+                          <Text style={styles.errLine}>Why it paused: {humanizeSyncError(qItem.lastError)}</Text>
                         ) : null}
                         <View style={{ flexDirection: 'row', gap: 8, marginTop: 10 }}>
                           <Pressable

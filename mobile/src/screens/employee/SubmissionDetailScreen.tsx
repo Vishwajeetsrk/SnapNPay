@@ -16,7 +16,7 @@ import { SuccessPopup } from '../../components/SuccessPopup';
 import { DEFAULT_MOBILE_THEME as T } from '../../constants/theme';
 import type { MainStackParamList } from '../../navigation/types';
 import { flushOfflineQueue, loadOfflineQueue, type QueuedExpenseSubmission } from '../../services/offlineQueue';
-import { getTimelineStepsForLocalQueueItem } from '../../services/submissionState';
+import { getTimelineStepsForLocalQueueItem, humanizeSyncError } from '../../services/submissionState';
 import { formatIsoToDmyNamed, formatIsoToDmyNumeric, parseFlexibleDateToIso } from '../../utils/dateFormat';
 import { readLocalFileSafe } from './syncHelpers';
 
@@ -249,7 +249,7 @@ export function SubmissionDetailScreen({ route, navigation }: Props) {
             <Text style={styles.line}>Attachments Saved: {localItem.attachments.length} file(s)</Text>
             {localItem.lastError ? (
               <View style={styles.errBox}>
-                <Text style={styles.errText}>[SNP-SUBMIT-001] {localItem.lastError}</Text>
+                <Text style={styles.errText}>Why it paused: {humanizeSyncError(localItem.lastError)}</Text>
               </View>
             ) : null}
             <View style={{ marginTop: 12 }}>

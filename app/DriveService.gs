@@ -74,32 +74,32 @@ function resolveNotesDriveFolderId_(user, rt) {
     const knownStored = resolveKnownDriveFolder_(storedNotesId);
     if (knownStored && knownStored.id) return knownStored.id;
   }
+  const configuredRootId = extractDriveId_((rt && rt.properties && rt.properties.rootDriveFolderId) || getConfig_().rootDriveFolderId || '', false);
+  const defaultCanonicalRootId = '1omPiyNcZZcgRXAAgxbY7kP_gO-AeRzoT';
+  const isCustomRoot = Boolean(configuredRootId && configuredRootId !== defaultCanonicalRootId);
   const gpayRootId = rt.integrations && rt.integrations.gpay_root_folder_id
     ? extractDriveId_(rt.integrations.gpay_root_folder_id)
     : '';
   const userLabel = String((user && (user.name || (user.email ? user.email.split('@')[0] : ''))) || '').trim();
   const userKey = userLabel.toLowerCase();
-  if (!gpayRootId && userKey && CANONICAL_NOTES_FOLDERS_[userKey]) {
+  if (!isCustomRoot && !gpayRootId && userKey && CANONICAL_NOTES_FOLDERS_[userKey]) {
     const knownUserNotes = resolveKnownDriveFolder_(CANONICAL_NOTES_FOLDERS_[userKey]);
     if (knownUserNotes && knownUserNotes.id) return knownUserNotes.id;
   }
   try {
     let notesParent = null;
-    if (gpayRootId) {
+    if (gpayRootId && !isCustomRoot) {
       notesParent = getValidatedDriveFolder_(gpayRootId);
+    } else if (configuredRootId) {
+      const rootFolder = getValidatedDriveFolder_(configuredRootId);
+      const notesRes = ensureChildFolderSafe_(rootFolder, 'Gpay-Proofs_Notes', false);
+      if (notesRes && notesRes.id) {
+        notesParent = getValidatedDriveFolder_(notesRes.id);
+      }
     } else {
       const knownNotesTop = resolveKnownDriveFolder_(CANONICAL_TOP_FOLDERS_['Gpay-Proofs_Notes']);
       if (knownNotesTop && knownNotesTop.id) {
         notesParent = getValidatedDriveFolder_(knownNotesTop.id);
-      } else {
-        const rootId = extractDriveId_((rt.properties && rt.properties.rootDriveFolderId) || getConfig_().rootDriveFolderId || '', false);
-        if (rootId) {
-          const rootFolder = getValidatedDriveFolder_(rootId);
-          const notesRes = ensureChildFolderSafe_(rootFolder, 'Gpay-Proofs_Notes', false);
-          if (notesRes && notesRes.id) {
-            notesParent = getValidatedDriveFolder_(notesRes.id);
-          }
-        }
       }
     }
     if (notesParent && userLabel) {
@@ -123,14 +123,34 @@ function resolveTargetDriveFolderId_(user, kind, runtime) {
     if (notesFolderId) return notesFolderId;
   }
 
+  const configuredRootId = extractDriveId_((rt.properties && rt.properties.rootDriveFolderId) || getConfig_().rootDriveFolderId || '', false);
+  const isCustomRoot = Boolean(configuredRootId && configuredRootId !== '1omPiyNcZZcgRXAAgxbY7kP_gO-AeRzoT');
   let userFolderId = extractDriveId_(user && user.driveFolderId ? user.driveFolderId : '');
-  if (!userFolderId && user && (user.name || user.email)) {
+  const persistResolvedUserDrive_ = function(folderId) {
+    if (!folderId || typeof upsertUserRecord_ !== 'function' || !user || !user.email) return;
+    try {
+      upsertUserRecord_(user.email, {
+        email: user.email,
+        name: user.name || user.email.split('@')[0],
+        sheetName: user.sheetName || user.name || user.email.split('@')[0],
+        driveFolderId: folderId,
+        notesFolderId: user.notesFolderId || '',
+        role: user.role || 'EMPLOYEE',
+        active: user.active !== false,
+        defaultProject: user.defaultProject || ''
+      });
+    } catch (persistErr) {
+      // Non-fatal: still use resolved folder ID for this request.
+    }
+  };
+  if (!userFolderId && !isCustomRoot && user && (user.name || user.email)) {
     const folderLabel = String(user.name || user.email.split('@')[0] || '').trim();
     const knownBillId = folderLabel ? CANONICAL_BILLS_FOLDERS_[folderLabel.toLowerCase()] : '';
     const knownRes = knownBillId ? resolveKnownDriveFolder_(knownBillId) : null;
     if (knownRes && knownRes.id) {
       userFolderId = knownRes.id;
       user.driveFolderId = knownRes.id;
+      persistResolvedUserDrive_(knownRes.id);
     }
   }
   if (!userFolderId && user && (user.name || user.email)) {
@@ -141,21 +161,7 @@ function resolveTargetDriveFolderId_(user, kind, runtime) {
         if (created && created.id) {
           userFolderId = created.id;
           user.driveFolderId = created.id;
-          if (typeof upsertUserRecord_ === 'function' && user.email) {
-            try {
-              upsertUserRecord_(user.email, {
-                email: user.email,
-                name: user.name || folderLabel,
-                sheetName: user.sheetName || folderLabel,
-                driveFolderId: created.id,
-                role: user.role || 'EMPLOYEE',
-                active: user.active !== false,
-                defaultProject: user.defaultProject || ''
-              });
-            } catch (persistErr) {
-              // Non-fatal: still use the resolved Drive folder for this upload.
-            }
-          }
+          persistResolvedUserDrive_(created.id);
         }
       }
     } catch (autoErr) {

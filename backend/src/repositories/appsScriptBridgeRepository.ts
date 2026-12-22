@@ -72,20 +72,20 @@ export class AppsScriptBridgeRepository extends MemoryRepository {
   }
 
   private mapBridgeException(code: string | undefined, message: string): Error {
-    const cleanCode = String(code || '').trim();
-    if (/SNP-BRIDGE-AUTH/i.test(cleanCode) || /SNP-BRIDGE-AUTH/i.test(message)) {
-      return new BridgeError(502, cleanCode || 'SNP-BRIDGE-AUTH', message);
+    const cleanMsg = String(message || '').trim();
+    const match = (cleanMsg + ' ' + String(code || '')).match(/(SAFE_WRITE_BLOCKED|SNP-[A-Z0-9-]+)/i);
+    const extractedCode = match ? match[1].toUpperCase() : String(code || '').trim().toUpperCase();
+
+    if (extractedCode === 'SAFE_WRITE_BLOCKED' || /SAFE_WRITE_BLOCKED/i.test(cleanMsg)) {
+      return new BridgeError(409, 'SAFE_WRITE_BLOCKED', cleanMsg);
     }
-    if (/SNP-AUTH-00[12]/i.test(cleanCode) || /SNP-AUTH-00[12]/i.test(message)) {
-      return new AuthError(401, cleanCode || 'SNP-AUTH-001', message);
+    if (extractedCode.startsWith('SNP-AUTH') || /SNP-AUTH/i.test(cleanMsg)) {
+      return new AuthError(extractedCode.endsWith('1') || extractedCode.endsWith('2') ? 401 : 403, extractedCode || 'SNP-AUTH-001', cleanMsg);
     }
-    if (/SNP-AUTH-00[3456]|SNP-MAINT/i.test(cleanCode) || /SNP-AUTH-00[3456]|Administrator/i.test(message)) {
-      return new AuthError(403, cleanCode || 'SNP-AUTH-005', message);
+    if (extractedCode.startsWith('SNP-VALID') || /validation|is required|exceed|unsupported|invalid/i.test(cleanMsg)) {
+      return new ValidationError(cleanMsg);
     }
-    if (/SNP-VALID|Validation|Invalid |required|Unsupported|must be/i.test(cleanCode) || /is required|exceed|Unsupported|Invalid /i.test(message)) {
-      return new ValidationError(message);
-    }
-    return new BridgeError(502, cleanCode || 'SNP-BRIDGE-ERR', message);
+    return new BridgeError(502, extractedCode || 'SNP-BRIDGE-ERR', cleanMsg);
   }
 
   private async callBridge<T>(action: string, payload: Record<string, unknown>, actorEmail = '', overrideTimeoutMs = 60_000): Promise<T> {

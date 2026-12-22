@@ -40,6 +40,46 @@ function validateProductionEnv(env) {
 - ${errors.join("\n- ")}`);
   }
 }
+function parseFirebaseServiceAccountEnv(raw) {
+  const trimmed = String(raw || "").trim();
+  if (!trimmed) return { projectId: "", clientEmail: "", privateKey: "" };
+  const tryParseJson = (candidate) => {
+    try {
+      const parsed = JSON.parse(candidate);
+      if (parsed && typeof parsed === "object") return parsed;
+      if (typeof parsed === "string") {
+        const inner = JSON.parse(parsed);
+        if (inner && typeof inner === "object") return inner;
+      }
+    } catch {
+    }
+    return null;
+  };
+  let obj = tryParseJson(trimmed);
+  if (!obj && (trimmed.startsWith('"') && trimmed.endsWith('"') || trimmed.startsWith("'") && trimmed.endsWith("'"))) {
+    obj = tryParseJson(trimmed.slice(1, -1));
+  }
+  if (!obj && !trimmed.startsWith("{")) {
+    try {
+      const decoded = Buffer.from(trimmed, "base64").toString("utf8").trim();
+      obj = tryParseJson(decoded);
+    } catch {
+    }
+  }
+  if (!obj) return { projectId: "", clientEmail: "", privateKey: "" };
+  return {
+    projectId: String(obj.project_id || "").trim(),
+    clientEmail: String(obj.client_email || "").trim(),
+    privateKey: String(obj.private_key || "").trim()
+  };
+}
+function normalizePrivateKeyEnv(raw) {
+  let clean = String(raw || "").trim();
+  if (clean.startsWith('"') && clean.endsWith('"') || clean.startsWith("'") && clean.endsWith("'")) {
+    clean = clean.slice(1, -1);
+  }
+  return clean.replace(/\\n/g, "\n");
+}
 function loadEnv() {
   const envName = (process.env.ENVIRONMENT || "DEV").toUpperCase();
   const environment = envName === "PRODUCTION" || envName === "STAGING" ? envName : "DEV";
@@ -49,6 +89,10 @@ function loadEnv() {
     const n = Number(raw);
     return Number.isFinite(n) && n > 0 ? Math.floor(n) : fallback;
   };
+  const svcAccount = parseFirebaseServiceAccountEnv(process.env.FIREBASE_SERVICE_ACCOUNT_JSON);
+  const resolvedProjectId = (process.env.FIREBASE_PROJECT_ID || svcAccount.projectId || "snapnpay-30e78").trim();
+  const resolvedClientEmail = (process.env.FIREBASE_CLIENT_EMAIL || svcAccount.clientEmail || "").trim();
+  const resolvedPrivateKey = normalizePrivateKeyEnv(process.env.FIREBASE_PRIVATE_KEY || svcAccount.privateKey || "");
   const env = {
     port: parsePositiveInt(process.env.PORT, 4e3),
     environment,
@@ -60,9 +104,9 @@ function loadEnv() {
     appsScriptBridgeUrl: process.env.APPS_SCRIPT_BRIDGE_URL || "",
     bridgeServiceActorEmail: (process.env.BRIDGE_SERVICE_ACTOR_EMAIL || "").trim().toLowerCase(),
     corsAllowedOrigins: (process.env.CORS_ALLOWED_ORIGINS || "").split(",").map((o) => o.trim().replace(/\/+$/, "")).filter(Boolean),
-    firebaseProjectId: (process.env.FIREBASE_PROJECT_ID || "snapnpay-30e78").trim(),
-    firebaseClientEmail: (process.env.FIREBASE_CLIENT_EMAIL || "").trim(),
-    firebasePrivateKey: process.env.FIREBASE_PRIVATE_KEY || "",
+    firebaseProjectId: resolvedProjectId,
+    firebaseClientEmail: resolvedClientEmail,
+    firebasePrivateKey: resolvedPrivateKey,
     devAdminEmail: (process.env.DEV_ADMIN_EMAIL || "").trim().toLowerCase(),
     googleSpreadsheetId: process.env.GOOGLE_SPREADSHEET_ID || "",
     googleRootDriveFolderId: process.env.GOOGLE_ROOT_DRIVE_FOLDER_ID || "",
@@ -6371,6 +6415,24 @@ function createAppServer(env, repo, googleTokenVerifier, firebaseTokenVerifier) 
           clientTriggerRequired,
           message: "If an authorized account exists for this email, password reset instructions have been sent."
         }, "no-store");
+        return;
+      }
+      if (method === "GET" && path3 === "/api/auth/config") {
+        const candidateIds = (env.googleClientId || "").split(",").map((s) => s.trim()).filter(Boolean);
+        const webClientId = candidateIds.find((id) => /\.apps\.googleusercontent\.com$/i.test(id)) || candidateIds[0] || "";
+        const passwordAdminReady = Boolean(
+          env.firebaseProjectId && (env.firebaseClientEmail && env.firebasePrivateKey || process.env.GOOGLE_APPLICATION_CREDENTIALS)
+        );
+        respond(
+          200,
+          {
+            ok: true,
+            googleClientId: webClientId,
+            firebaseProjectId: env.firebaseProjectId,
+            passwordAdminReady
+          },
+          "no-store"
+        );
         return;
       }
       if (!path3.startsWith("/api/") && path3 !== "/admin/health") {
