@@ -2708,3 +2708,97 @@ test('Test 70: bridge updateRecord syncs edited fields directly into the Employe
   assert.equal(rowVals[9], 'Extra 20 rupee adjusted');
   assert.equal(rowVals[10], 'Project Ops (Scholastic, Financial Aid, Ops Lite)');
 });
+
+test('Test 71: repairEmployeeSheet inserts missing Project/Admin column, preserves Row 3 design/formulas, and resyncs stale Sheet cells from Registry', () => {
+  const h = setupStandardEnvironment();
+  const ss = h.mainSs;
+  const rt = h.api.getRuntimeSettings_(ss, true);
+
+  // Create a canonical New Template WITH all 11 Team columns including Project/Admin at Col 11 (K)
+  const tpl = ss.insertSheet('New Template');
+  tpl.getRange(1, 1, 2, 15).setValues([
+    ['To be filled by the Team', '', '', '', '', '', '', '', '', '', '', 'To be filled by Finance', '', '', ''],
+    [
+      'Date', 'Type of Expense', 'Location', 'CCI Name', 'Mode of Transport',
+      'Expense Details', 'Bills', 'Amount (INR)', 'Total Expense Claim Amount (INR)',
+      'Comments', 'Project/Admin', 'Date of Claim / Reimbursement', 'Claimed / Reimbursed Amount (INR)',
+      'Date of Advance', 'Advance (INR)'
+    ]
+  ]);
+  tpl.getRange(3, 9).setFormula('=SUM(H4:H)');
+
+  // Simulate Vishwajeet tab missing Project/Admin (Col 10 = Comments, Col 11 = Date of Claim / Reimbursement)
+  const vishSh = ss.insertSheet('Vishwajeet');
+  vishSh.getRange(1, 1, 2, 14).setValues([
+    ['To be filled by the Team', '', '', '', '', '', '', '', '', '', 'To be filled by Finance', '', '', ''],
+    [
+      'Date', 'Type of Expense', 'Location', 'CCI Name', 'Mode of Transport',
+      'Expense Details', 'Bills', 'Amount (INR)', 'Total Expense Claim Amount (INR)',
+      'Comments', 'Date of Claim / Reimbursement', 'Claimed / Reimbursed Amount (INR)',
+      'Date of Advance', 'Advance (INR)'
+    ]
+  ]);
+  vishSh.getRange(4, 1, 1, 10).setValues([['2026-12-22', 'Intercity travel', 'KOL', 'Home of Faith Charitable Trust', 'Scooter', 'Home to CCI', 'Bill', 125, '', 'Extra 20 ruppe']]);
+  vishSh.getRange(4, 10).setNote('[SnapNPay RNP-20261222-VISH01]\nUpdated: 2026-12-22');
+
+  h.api.upsertUserRecord_('admin@example.org', {
+    email: 'vish@example.org',
+    name: 'Vishwajeet',
+    sheetName: 'Vishwajeet',
+    driveFolderId: 'DRV_VISH',
+    role: 'ADMIN',
+    active: true
+  }, ss);
+
+  // Simulate Registry already containing edited values (₹180 + Extra 50 ruppe + Project/Admin)
+  h.api.registerSubmissionIfNew_({
+    reimbursementId: 'RNP-20261222-VISH01',
+    clientRequestId: 'CLI-VISH-01',
+    email: 'vish@example.org',
+    name: 'Vishwajeet',
+    sheetName: 'Vishwajeet',
+    targetRow: 4,
+    expenseDate: '2026-12-22',
+    expenseType: 'Intercity travel',
+    location: 'KOL',
+    cciName: 'Home of Faith Charitable Trust',
+    modeOfTransport: 'Scooter',
+    expenseDetails: 'Home to CCI',
+    enteredAmount: 180,
+    comments: 'Extra 50 ruppe',
+    projectAdmin: 'CAP (all direct & indirect CAP expenses)',
+    status: 'SYNCED',
+    amountCheck: 'PENDING',
+    driveUrl: 'https://drive.google.com/open?id=1BILLVISH'
+  }, ss);
+
+  h.setActiveUser('admin@example.org');
+  const repRes = h.api.repairEmployeeSheet('vish@example.org', { dryRun: false });
+  assert.equal(repRes.ok, true);
+  assert.ok(repRes.repairedHeaders.includes('Project/Admin'));
+
+  const headersAfter = vishSh.getRange(2, 1, 1, 15).getValues()[0];
+  assert.equal(headersAfter[9], 'Comments');
+  assert.equal(headersAfter[10], 'Project/Admin');
+  assert.equal(headersAfter[11], 'Date of Claim / Reimbursement');
+
+  const row4After = vishSh.getRange(4, 1, 1, 12).getValues()[0];
+  assert.equal(Number(row4After[7]), 180);
+  assert.equal(row4After[9], 'Extra 50 ruppe');
+  assert.equal(row4After[10], 'CAP (all direct & indirect CAP expenses)');
+
+  // New user created after template detection gets Project/Admin & Row 3 formula automatically
+  h.api.upsertUserRecord_('admin@example.org', {
+    email: 'newstaff@example.org',
+    name: 'New Staff',
+    sheetName: 'New Staff',
+    driveFolderId: 'DRV_NEWSTAFF',
+    role: 'EMPLOYEE',
+    active: true
+  }, ss);
+  const newTabRes = h.api.ensureEmployeeTabReady_(h.api.getUserRecordByEmail_('newstaff@example.org', ss), rt, ss);
+  assert.equal(newTabRes.created, true);
+  const newTabHeaders = newTabRes.sheet.getRange(2, 1, 1, 15).getValues()[0];
+  assert.equal(newTabHeaders[10], 'Project/Admin');
+  assert.equal(newTabRes.sheet.getRange(3, 9).getFormula(), '=SUM(H4:H)');
+});

@@ -610,10 +610,17 @@ function provisionWorkspaceStructure_(actorEmail, opts, runtime, ss) {
     });
     if (existingTab) {
       sheetStatus = 'PASS';
-      if (!dryRun && typeof syncUserDriveHeaderLinksIfConfigured_ === 'function') {
-        try {
-          syncUserDriveHeaderLinksIfConfigured_(existingTab, resolvedUser, spreadsheet, true);
-        } catch (ignoreSync) {}
+      if (!dryRun) {
+        if (typeof ensureSheetStructure === 'function') {
+          try {
+            ensureSheetStructure(existingTab, null, { dryRun: false, ss: spreadsheet, runtime: rt });
+          } catch (ignoreRepair) {}
+        }
+        if (typeof syncUserDriveHeaderLinksIfConfigured_ === 'function') {
+          try {
+            syncUserDriveHeaderLinksIfConfigured_(existingTab, resolvedUser, spreadsheet, true);
+          } catch (ignoreSync) {}
+        }
       }
     } else if (!dryRun && typeof ensureEmployeeTabReady_ === 'function') {
       try {

@@ -2147,6 +2147,10 @@ function bridgeRepairAllSheets_(actor, options, runtime, ss) {
   });
 
   if (!dryRun) {
+    try { SpreadsheetApp.flush(); } catch (ignore) {}
+    if (typeof clearReadCaches_ === 'function') {
+      try { clearReadCaches_(ss); } catch (ignore) {}
+    }
     appendAudit_('SYSTEM-REPAIR', actor.email, 'SHEET_REPAIRED', '', 'ALL_ACTIVE', 'Checked/repaired ' + results.length + ' sheet(s)', ss);
   }
   return {

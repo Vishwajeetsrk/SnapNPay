@@ -189,6 +189,7 @@ class MockRange {
   clearDataValidations() {
     return this.clearDataValidation();
   }
+  getBackground() { return '#FFFFFF'; }
   setBackground() { return this; }
   setFontColor() { return this; }
   setFontWeight() { return this; }
@@ -290,6 +291,25 @@ class MockSheet {
     this.formulas = shiftMap(this.formulas);
     this.richText = shiftMap(this.richText);
     this.validations = shiftMap(this.validations);
+    return this;
+  }
+
+  insertColumnAfter(colIndex) {
+    const shiftRight = m => {
+      const next = new Map();
+      for (const [k, v] of m.entries()) {
+        const parts = k.split(':');
+        const r = Number(parts[0]);
+        const c = Number(parts[1]);
+        next.set(r + ':' + (c > colIndex ? c + 1 : c), v);
+      }
+      return next;
+    };
+    this.cells = shiftRight(this.cells);
+    this.formulas = shiftRight(this.formulas);
+    this.richText = shiftRight(this.richText);
+    this.validations = shiftRight(this.validations);
+    this.notes = shiftRight(this.notes);
     return this;
   }
 
