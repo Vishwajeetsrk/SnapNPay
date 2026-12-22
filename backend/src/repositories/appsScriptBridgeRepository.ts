@@ -528,7 +528,7 @@ export class AppsScriptBridgeRepository extends MemoryRepository {
     };
 
     for (let attempt = 1; attempt <= 2; attempt++) {
-      const attemptTimeoutMs = attempt === 1 ? 32_000 : 20_000;
+      const attemptTimeoutMs = attempt === 1 ? 45_000 : 12_000;
       try {
         raw = await this.callBridge<Record<string, unknown>>('createRecord', { record }, record.email, attemptTimeoutMs);
         if (raw) break;

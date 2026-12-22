@@ -38,6 +38,7 @@ mobile/ios/*.xcworkspace/xcuserdata/
 .DS_Store
 Thumbs.db
 *.log
+.vscode/settings.json
 tmp/
 temp/
 

@@ -163,7 +163,7 @@ export function SubmissionsScreen() {
     setSyncing(true);
     try {
       const res = await flushOfflineQueue(
-        async (att) => {
+        async (att, clientRequestId) => {
           if (att.driveFileId && att.driveUrl) {
             return { driveFileId: att.driveFileId, driveUrl: att.driveUrl };
           }
@@ -173,6 +173,7 @@ export function SubmissionsScreen() {
             mimeType: att.mimeType,
             base64Content: base64,
             kind: att.kind,
+            recordId: clientRequestId,
           });
           return { driveFileId: up.document.driveFileId, driveUrl: up.document.driveUrl };
         },

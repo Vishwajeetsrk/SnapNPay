@@ -1508,7 +1508,7 @@ var AppsScriptBridgeRepository = class extends MemoryRepository {
       return /timeout|timed out|lock|busy|unreachable|ECONNRESET|ETIMEDOUT|502|503|504/i.test(err.message);
     };
     for (let attempt = 1; attempt <= 2; attempt++) {
-      const attemptTimeoutMs = attempt === 1 ? 32e3 : 2e4;
+      const attemptTimeoutMs = attempt === 1 ? 45e3 : 12e3;
       try {
         raw = await this.callBridge("createRecord", { record }, record.email, attemptTimeoutMs);
         if (raw) break;
@@ -2766,9 +2766,10 @@ var RecordService = class {
     if (!isPrivilegedRole(user.role)) {
       throw new AuthError(403, "SNP-AUTH-005", "Only Admin or Finance can delete expense claims.");
     }
-    const cur = await this.getById(user, reimbursementId);
+    const isAppsScript = this.repo.driverName === "apps_script";
+    const cur = isAppsScript ? null : await this.getById(user, reimbursementId);
     const ok = await this.repo.deleteRecord(reimbursementId, user.email);
-    if (ok && this.repo.driverName !== "apps_script") {
+    if (ok && !isAppsScript && cur) {
       try {
         await this.repo.appendAudit({
           logId: newUuid(),

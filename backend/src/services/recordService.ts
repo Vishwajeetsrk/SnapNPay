@@ -327,9 +327,10 @@ export class RecordService {
     if (!isPrivilegedRole(user.role)) {
       throw new AuthError(403, 'SNP-AUTH-005', 'Only Admin or Finance can delete expense claims.');
     }
-    const cur = await this.getById(user, reimbursementId);
+    const isAppsScript = this.repo.driverName === 'apps_script';
+    const cur = isAppsScript ? null : await this.getById(user, reimbursementId);
     const ok = await this.repo.deleteRecord(reimbursementId, user.email);
-    if (ok && this.repo.driverName !== 'apps_script') {
+    if (ok && !isAppsScript && cur) {
       try {
         await this.repo.appendAudit({
           logId: newUuid(),
