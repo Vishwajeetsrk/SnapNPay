@@ -11,7 +11,7 @@
 </p>
 
 <p>
-  <a href="https://github.com/Vishwajeetsrk/SnapNPay/releases"><img src="https://img.shields.io/badge/Release-v3.4.12-142847?style=for-the-badge&logo=github" alt="Release v3.4.12"></a>
+  <a href="https://github.com/Vishwajeetsrk/SnapNPay/releases"><img src="https://img.shields.io/badge/Release-v3.4.13-142847?style=for-the-badge&logo=github" alt="Release v3.4.13"></a>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-1C3150?style=for-the-badge" alt="MIT License"></a>
   <img src="https://img.shields.io/badge/React_Native_0.76-Bare_CLI-142847?style=for-the-badge&logo=react&logoColor=white" alt="Bare React Native 0.76">
   <img src="https://img.shields.io/badge/React_+_Vite-Independent_Web-142847?style=for-the-badge&logo=vite&logoColor=white" alt="Independent React Web">
@@ -33,7 +33,9 @@
 
 ---
 
-## Recent Highlights (v3.4.12 / v3.4.11 / v3.4.10)
+## Recent Highlights (v3.4.13 / v3.4.12 / v3.4.11)
+
+- **Strict Edit Lock After Approval + Comment Photo Hyperlink Preservation (`v3.4.13`):** Once Admin marks an expense **Approved (`MATCH`)**, editing is strictly locked across **Mobile, Web, Backend (`recordService.ts`), and Apps Script (`bridge.gs`)** for all roles (both Employees and Admins). Hardened `bridge.gs` `updateRecord` with `[SnapNPay RNP-...]` row-note fallback lookup if `TargetRow` is missing, preserves `Comments` Comment-Photo hyperlinks across edits, flushes `SpreadsheetApp.flush()` immediately, and clears read caches.
 
 - **Sheet Cell Sync on Edit + Dropdowns + Live Timer (`v3.4.12`):** Fixed `apps-script/bridge.gs` (`updateRecord`) so editing an expense updates the actual **Employee Sheet row cells** (`Date`, `Type of Expense`, `Location`, `CCI Name`, `Mode of Transport`, `Expense Details`, `Amount (INR)`, `Project/Admin`, `Comments` + Note) safely on Row `>= 4` while preserving formula cells; increased `updateRecord` timeouts (`60s`) on Mobile & Web; replaced free-text boxes in Mobile **Edit Full Expense Details** (`SubmissionDetailScreen`) with labeled searchable dropdown pickers (`Type`, `Location`, `CCI Name`, `Transport`, `Project`); added live elapsed timers (`Updating Registry & Google Sheet… (Ns) • Usually 4–12s`); widened `DriveAttachmentStrip` comment tiles (`Comment`); and eliminated narrow-screen badge overflow in `SubmissionsScreen`.
 

@@ -2652,7 +2652,7 @@ export function SubmissionsView({ user, lists = [] }: { user?: WebUserFull; list
                   Explain Amount Difference
                 </button>
               ) : null}
-              {canAdminReview || String(r.amountCheck || 'PENDING').toUpperCase() !== 'MATCH' ? (
+              {String(r.amountCheck || 'PENDING').toUpperCase() !== 'MATCH' ? (
                 <button
                   type="button"
                   className="btn btn-secondary"
@@ -2790,7 +2790,7 @@ export function SubmissionsView({ user, lists = [] }: { user?: WebUserFull; list
                 </button>
               ) : null}
             </div>
-            {editingId === r.reimbursementId ? (
+            {editingId === r.reimbursementId && String(r.amountCheck || 'PENDING').toUpperCase() !== 'MATCH' ? (
               <div style={{ marginTop: 12, paddingTop: 12, borderTop: '1px solid var(--border)', display: 'grid', gap: 10 }}>
                 <div style={{ fontWeight: 700, fontSize: 13 }}>Edit &amp; Resubmit Expense (Full Details)</div>
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 8 }}>
@@ -2915,6 +2915,12 @@ export function SubmissionsView({ user, lists = [] }: { user?: WebUserFull; list
                       setEditSaving(true);
                       setErr('');
                       try {
+                        const photoTags = extractCommentPhotoUrls(r.comments);
+                        const preservedComments =
+                          editComments.trim() +
+                          (!r.commentUrl && photoTags.length
+                            ? `${editComments.trim() ? '\n' : ''}[Photo: ${photoTags[0]}]`
+                            : '');
                         const res = await webApi.updateRecord(r.reimbursementId, {
                           expenseDate: editDate || undefined,
                           expenseType: editType || undefined,
@@ -2924,7 +2930,7 @@ export function SubmissionsView({ user, lists = [] }: { user?: WebUserFull; list
                           projectAdmin: editProject,
                           enteredAmount: Number(editAmount),
                           expenseDetails: editDetails,
-                          comments: editComments,
+                          comments: preservedComments,
                         });
                         const elapsedSec = ((Date.now() - started) / 1000).toFixed(1);
                         const rowLabel = res?.record?.targetRow ? `Row ${res.record.targetRow}` : 'Google Sheet';

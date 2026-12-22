@@ -2366,13 +2366,20 @@ test('Test 65: confirmation emails go ONLY to submitting employee (never Admin),
   }, 'admin@example.org')).getContent());
   assert.equal(approveRes.ok, true, approveRes.error);
 
-  // After approval: employee edit must be rejected
+  // After approval: both employee and admin edits to expense content fields must be rejected
   const blockedEdit = JSON.parse(h.api.doPost(signCall('updateRecord', {
     reimbursementId: submitted.reimbursementId,
     patch: { expenseDetails: 'Try edit after approval' }
   }, 'alice@example.org')).getContent());
   assert.equal(blockedEdit.ok, false);
   assert.match(blockedEdit.error, /SNP-RECORD-LOCKED|Approved expenses/i);
+
+  const blockedAdminEdit = JSON.parse(h.api.doPost(signCall('updateRecord', {
+    reimbursementId: submitted.reimbursementId,
+    patch: { enteredAmount: 999, comments: 'Admin try edit' }
+  }, 'admin@example.org')).getContent());
+  assert.equal(blockedAdminEdit.ok, false);
+  assert.match(blockedAdminEdit.error, /SNP-RECORD-LOCKED|Approved expenses/i);
 });
 
 test('Test 66: Saturday Raised-on weekly summary skips empty tabs, sums unclosed rows, and next week writes below Raised-on', () => {

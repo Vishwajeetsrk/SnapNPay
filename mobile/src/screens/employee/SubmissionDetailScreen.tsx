@@ -197,6 +197,7 @@ export function SubmissionDetailScreen({ route, navigation }: Props) {
       return;
     }
     await runAction(`review-${decision}`, async () => {
+      if (decision === 'APPROVE') setEditing(false);
       const res = await mobileApi.adminReviewRecord(r.reimbursementId, {
         decision,
         issueNote: decision === 'MISMATCH' ? note.trim() : undefined,
@@ -279,6 +280,12 @@ export function SubmissionDetailScreen({ route, navigation }: Props) {
     }
     await runAction('save-edit', async () => {
       const started = Date.now();
+      const photoTags = extractCommentPhotoUrls(r.comments);
+      const preservedCommentText =
+        editComments.trim() +
+        (!(r as { commentUrl?: string }).commentUrl && photoTags.length
+          ? `${editComments.trim() ? '\n' : ''}[Photo: ${photoTags[0]}]`
+          : '');
       const res = await mobileApi.updateRecord(r.reimbursementId, {
         expenseDate: parsedIsoDate,
         expenseType: editType.trim() || r.expenseType,
@@ -288,7 +295,7 @@ export function SubmissionDetailScreen({ route, navigation }: Props) {
         projectAdmin: editProject.trim(),
         enteredAmount: amt,
         expenseDetails: editDetails.trim() || r.expenseDetails,
-        comments: editComments.trim(),
+        comments: preservedCommentText,
       });
       const elapsedSec = ((Date.now() - started) / 1000).toFixed(1);
       const updatedRec = res?.record || {
@@ -497,7 +504,7 @@ export function SubmissionDetailScreen({ route, navigation }: Props) {
               ) : null}
             </View>
           ) : null}
-          {(isAdminOrFinance || String(r.amountCheck || 'PENDING').toUpperCase() !== 'MATCH') ? (
+          {String(r.amountCheck || 'PENDING').toUpperCase() !== 'MATCH' ? (
             <>
               <TextInput
                 value={note}
@@ -558,7 +565,7 @@ export function SubmissionDetailScreen({ route, navigation }: Props) {
               </Text>
             </View>
           )}
-            {editing && (isAdminOrFinance || String(r.amountCheck || 'PENDING').toUpperCase() !== 'MATCH') ? (
+            {editing && String(r.amountCheck || 'PENDING').toUpperCase() !== 'MATCH' ? (
               <View style={styles.editCard}>
                 <Text style={styles.editSectionTitle}>Edit Full Expense Details</Text>
 

@@ -972,7 +972,15 @@ function resolveListRowNumberBridge_(ss, payload) {
         throw new Error('SNP-AUTH-005: Viewer accounts are read-only.');
       }
       const checkStatus = String(rec.amountCheck || 'PENDING').toUpperCase();
-      if (!adminActor && checkStatus === 'MATCH') {
+      const contentFieldKeys = {
+        comments: true, expensedetails: true, enteredamount: true, expensedate: true,
+        expensetype: true, location: true, cciname: true, modeoftransport: true, projectadmin: true,
+        drivefileid: true, driveurl: true, gpayfileid: true, gpayurl: true
+      };
+      const touchesContent = Object.keys(patch).some(function(key) {
+        return Boolean(contentFieldKeys[normalizeHeader_(key)]);
+      });
+      if (checkStatus === 'MATCH' && touchesContent) {
         throw new Error('SNP-RECORD-LOCKED: Approved expenses cannot be edited. Only unapproved expenses can be modified.');
       }
       const allowedKeys = adminActor
@@ -993,12 +1001,49 @@ function resolveListRowNumberBridge_(ss, payload) {
       Object.keys(patch).forEach(function(key) {
         if (allowedKeys[normalizeHeader_(key)]) cleanPatch[key] = patch[key];
       });
+      const prevCommentUrl = String(
+        rec.commentUrl ||
+        (typeof extractCommentPhotoUrl_ === 'function' ? extractCommentPhotoUrl_(rec.comments) : '') ||
+        ''
+      ).trim();
+      if (
+        cleanPatch.comments !== undefined &&
+        prevCommentUrl &&
+        String(cleanPatch.comments || '').indexOf('[Photo:') === -1 &&
+        !rec.commentUrl
+      ) {
+        cleanPatch.comments = (String(cleanPatch.comments || '').trim()
+          ? String(cleanPatch.comments || '').trim() + '\n'
+          : '') + '[Photo: ' + prevCommentUrl + ']';
+      }
       if (!Object.keys(cleanPatch).length) {
         return bridgeJsonResponse_({ ok: true, data: normalizeBridgeRecord_(rec, ss, runtime) });
       }
       return withScriptLock_(function() {
         updateRegistryById_(id, cleanPatch, ss);
         const updated = findRegistryById_(id, ss);
+        let resolvedRowNum = Number((updated && updated.targetRow) || (rec && rec.targetRow) || 0);
+        const targetSheetName = String((updated && updated.sheetName) || (rec && rec.sheetName) || '').trim();
+        let empSh = targetSheetName && typeof findSheetByNameCompat_ === 'function'
+          ? findSheetByNameCompat_(ss, targetSheetName)
+          : null;
+        if (empSh && resolvedRowNum < 4 && empSh.getLastRow() >= 4 && typeof normalizeHeaderMap_ === 'function' && typeof firstColumn_ === 'function') {
+          const hInf = normalizeHeaderMap_(empSh);
+          const scanCol = firstColumn_(hInf.map || {}, ['Comments']) || firstColumn_(hInf.map || {}, ['Amount (INR)']) || 1;
+          const totalRowsScan = empSh.getLastRow() - 3;
+          if (totalRowsScan > 0) {
+            const notesColRange = empSh.getRange(4, scanCol, totalRowsScan, 1);
+            const notesArr = typeof notesColRange.getNotes === 'function' ? notesColRange.getNotes() : [];
+            const idTag = '[SnapNPay ' + id + ']';
+            for (let nIdx = 0; nIdx < notesArr.length; nIdx++) {
+              if (String(notesArr[nIdx][0] || '').indexOf(idTag) !== -1) {
+                resolvedRowNum = nIdx + 4;
+                updateRegistryById_(id, { TargetRow: resolvedRowNum }, ss);
+                break;
+              }
+            }
+          }
+        }
 
         // Sync edited fields directly into the mapped Employee Sheet row (Row >= 4 only; never overwrite formulas or Row 1-3)
         const editedSheetFields = Boolean(
@@ -1015,15 +1060,12 @@ function resolveListRowNumberBridge_(ss, payload) {
         );
         if (
           editedSheetFields &&
-          updated &&
-          updated.sheetName &&
-          Number(updated.targetRow || 0) >= 4 &&
-          typeof findSheetByNameCompat_ === 'function' &&
+          empSh &&
+          resolvedRowNum >= 4 &&
           typeof normalizeHeaderMap_ === 'function' &&
           typeof firstColumn_ === 'function'
         ) {
-          const empSh = findSheetByNameCompat_(ss, updated.sheetName);
-          const rowNum = Number(updated.targetRow);
+          const rowNum = resolvedRowNum;
           if (empSh && rowNum <= empSh.getLastRow()) {
             const headerInfo = normalizeHeaderMap_(empSh);
             const map = headerInfo.map || {};
@@ -1126,7 +1168,7 @@ function resolveListRowNumberBridge_(ss, payload) {
                 const rawCmt = String(cleanPatch.comments || '');
                 const cleanCmt = sanitizeEditText_(rawCmt.replace(/\[Photo:\s*https?:\/\/[^\]\s]+\]/gi, '').replace(/\s{2,}/g, ' '));
                 const photoMatchEdit = rawCmt.match(/\[Photo:\s*(https?:\/\/[^\]\s]+)\]/i);
-                const cmtUrl = String(updated.commentUrl || (photoMatchEdit ? photoMatchEdit[1] : '') || '').trim();
+                const cmtUrl = String((updated && updated.commentUrl) || prevCommentUrl || (photoMatchEdit ? photoMatchEdit[1] : '') || '').trim();
                 const displayCmt = cleanCmt || (cmtUrl ? 'Comment Photo Attached' : '');
                 const commentsCell = empSh.getRange(rowNum, commentsCol);
                 if (typeof commentsCell.clearDataValidation === 'function') {
@@ -1157,15 +1199,12 @@ function resolveListRowNumberBridge_(ss, payload) {
         );
         if (
           touchedNoteFields &&
-          updated &&
-          updated.sheetName &&
-          Number(updated.targetRow || 0) >= 3 &&
-          typeof buildEmployeeRowNote_ === 'function' &&
-          typeof findSheetByNameCompat_ === 'function'
+          empSh &&
+          resolvedRowNum >= 3 &&
+          typeof buildEmployeeRowNote_ === 'function'
         ) {
           try {
-            const empSh = findSheetByNameCompat_(ss, updated.sheetName);
-            const rowNum = Number(updated.targetRow);
+            const rowNum = resolvedRowNum;
             if (empSh && rowNum <= empSh.getLastRow()) {
               const headerInfo = typeof normalizeHeaderMap_ === 'function' ? normalizeHeaderMap_(empSh) : { map: {} };
               const map = headerInfo.map || {};
@@ -1174,39 +1213,39 @@ function resolveListRowNumberBridge_(ss, payload) {
               const noteCol = commentsCol || amtCol;
               if (noteCol > 0) {
                 const symbol = (runtime && runtime.organization && runtime.organization.currency_symbol) || '₹';
-                const checkUp = String(updated.amountCheck || 'PENDING').trim().toUpperCase();
+                const checkUp = String((updated && updated.amountCheck) || 'PENDING').trim().toUpperCase();
                 const statusLabel = checkUp === 'MATCH' ? 'APPROVED (MATCH)' : checkUp;
-                const billCount = String(updated.driveUrl || '').split(/\n+/).map(function(s) { return s.trim(); }).filter(Boolean).length;
+                const billCount = String((updated && updated.driveUrl) || '').split(/\n+/).map(function(s) { return s.trim(); }).filter(Boolean).length;
                 const billFilePart = billCount > 0
                   ? 'Bill File: ' + (billCount === 1 ? 'Attached' : billCount + ' attached')
                   : 'Bill File: None';
-                const enteredAmtNum = Number(updated.enteredAmount || 0);
-                const hasOcrAmt = updated.ocrAmount !== '' && updated.ocrAmount !== null && updated.ocrAmount !== undefined;
+                const enteredAmtNum = Number((updated && updated.enteredAmount) || 0);
+                const hasOcrAmt = updated && updated.ocrAmount !== '' && updated.ocrAmount !== null && updated.ocrAmount !== undefined;
                 const ocrAmtNum = hasOcrAmt ? Number(updated.ocrAmount) : enteredAmtNum;
                 const ocrDetailPart = checkUp === 'MATCH'
                   ? 'Approved: ' + formatMoney_(ocrAmtNum, symbol) + ' (Checked by ' + actor.email + ')'
                   : hasOcrAmt
                     ? 'OCR Bill: ' + formatMoney_(ocrAmtNum, symbol) + (updated.difference !== '' && updated.difference !== null && updated.difference !== undefined ? ' | Diff: ' + formatMoney_(Number(updated.difference), symbol) : '')
                     : 'OCR Amount: Manual Review';
-                const rawComments = String(updated.comments || '');
+                const rawComments = String((updated && updated.comments) || '');
                 const photoMatch = rawComments.match(/\[Photo:\s*(https?:\/\/[^\]\s]+)\]/i);
-                const commentUrlVal = String(updated.commentUrl || (photoMatch ? photoMatch[1] : '') || '').trim();
+                const commentUrlVal = String((updated && updated.commentUrl) || prevCommentUrl || (photoMatch ? photoMatch[1] : '') || '').trim();
                 const noteText = buildEmployeeRowNote_({
-                  reimbursementId: updated.reimbursementId || id,
+                  reimbursementId: (updated && updated.reimbursementId) || id,
                   statusLabel: statusLabel,
                   enteredLabel: formatMoney_(enteredAmtNum, symbol),
                   billFilePart: billFilePart,
                   ocrDetailPart: ocrDetailPart,
-                  gpayUrl: String(updated.gpayUrl || ''),
+                  gpayUrl: String((updated && updated.gpayUrl) || ''),
                   commentUrl: commentUrlVal,
                   amountResult: {
-                    provider: updated.ocrProvider || (checkUp === 'MATCH' ? 'ADMIN_APPROVED' : 'MANUAL'),
+                    provider: (updated && updated.ocrProvider) || (checkUp === 'MATCH' ? 'ADMIN_APPROVED' : 'MANUAL'),
                     reason: checkUp === 'MATCH'
                       ? 'APPROVED_BY_ADMIN (' + actor.email + ')'
                       : checkUp === 'MISMATCH'
                         ? 'FLAGGED_BY_ADMIN (' + actor.email + ')'
                         : '',
-                    errorDetail: checkUp === 'MISMATCH' ? String(updated.errorMessage || '') : ''
+                    errorDetail: checkUp === 'MISMATCH' ? String((updated && updated.errorMessage) || '') : ''
                   }
                 });
                 empSh.getRange(rowNum, noteCol).setNote(noteText);
@@ -1215,6 +1254,12 @@ function resolveListRowNumberBridge_(ss, payload) {
           } catch (noteSyncErr) {
             // Non-fatal: Registry row is updated safely.
           }
+        }
+        if (typeof SpreadsheetApp !== 'undefined' && typeof SpreadsheetApp.flush === 'function') {
+          try { SpreadsheetApp.flush(); } catch (ignore) {}
+        }
+        if (typeof clearReadCaches_ === 'function') {
+          try { clearReadCaches_(); } catch (ignore) {}
         }
         if (adminActor && String(cleanPatch.amountCheck || '').toUpperCase() === 'MISMATCH' && typeof sendTemplatedNotification_ === 'function') {
           try {
