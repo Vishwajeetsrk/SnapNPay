@@ -618,6 +618,10 @@ function appendToEmployeeSheet_(user, payload, reimbursementId, billUrls, amount
   };
   const expenseDate = payload.parsedDate || parseLocalDate_(payload.date);
   write(['Date', 'Date of Expense'], expenseDate);
+  const writtenDateCol = firstColumn_(map, ['Date', 'Date of Expense']);
+  if (writtenDateCol && typeof sheet.getRange(targetRow, writtenDateCol).setNumberFormat === 'function') {
+    try { sheet.getRange(targetRow, writtenDateCol).setNumberFormat('MMM d, yyyy'); } catch (ignoreFmt) {}
+  }
   write(['Type of Expense'], payload.expenseType, 'Type of Expense');
   write(['Location'], payload.location, 'Location');
   if (payload.cciName) write(['CCI Name'], payload.cciName, 'CCI Name');
@@ -630,7 +634,11 @@ function appendToEmployeeSheet_(user, payload, reimbursementId, billUrls, amount
   }
 
   write(['Amount (INR)'], payload.amount);
-  if (payload.projectAdmin) write(['Project/Admin'], payload.projectAdmin, 'Project/Admin');
+  const safeUserDefaultProj = user && user.defaultProject && !/^https?:\/\//i.test(String(user.defaultProject))
+    ? String(user.defaultProject).trim()
+    : '';
+  const finalProjectAdmin = String(payload.projectAdmin || safeUserDefaultProj || '').trim();
+  if (finalProjectAdmin) write(['Project/Admin'], finalProjectAdmin, 'Project/Admin');
   if (firstColumn_(map, ['Name'])) write(['Name'], user.name);
 
   const symbol = rt.organization.currency_symbol || '₹';

@@ -11,7 +11,7 @@
 </p>
 
 <p>
-  <a href="https://github.com/Vishwajeetsrk/SnapNPay/releases"><img src="https://img.shields.io/badge/Release-v3.4.13-142847?style=for-the-badge&logo=github" alt="Release v3.4.13"></a>
+  <a href="https://github.com/Vishwajeetsrk/SnapNPay/releases"><img src="https://img.shields.io/badge/Release-v3.4.14-142847?style=for-the-badge&logo=github" alt="Release v3.4.14"></a>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-1C3150?style=for-the-badge" alt="MIT License"></a>
   <img src="https://img.shields.io/badge/React_Native_0.76-Bare_CLI-142847?style=for-the-badge&logo=react&logoColor=white" alt="Bare React Native 0.76">
   <img src="https://img.shields.io/badge/React_+_Vite-Independent_Web-142847?style=for-the-badge&logo=vite&logoColor=white" alt="Independent React Web">
@@ -33,7 +33,9 @@
 
 ---
 
-## Recent Highlights (v3.4.13 / v3.4.12 / v3.4.11)
+## Recent Highlights (v3.4.14 / v3.4.13 / v3.4.12)
+
+- **`Project/Admin` Submission Preservation + Excel `MMM d, yyyy` Date Formatting + New-User Tab Parity (`v3.4.14`):** Fixed `resolveCanonicalMobileProject` (`MobileDropdownField.tsx` / `NewExpenseScreen.tsx`) and `resolveCanonicalSingleValue` (`EmployeeViews.tsx`) so selecting `Project/Admin` on Mobile or Web never clears to `""` when fallback/aliased dropdown lists are used; updated Google Sheet & Excel date formatting (`applyConsistentNumberFormats_`, `appendToEmployeeSheet_`, `updateRecord`, `resyncRegistryRowsToEmployeeSheet_`) to **`MMM d, yyyy`** (e.g., `Apr 1, 2026`); hardened `ensureEmployeeTabReady_` with protection-stripping + canonical sibling cloning fallback + full Row 1–3 visual/header/validation sync; and formatted weekly Saturday `"Raised on dd/mm/yyyy"` `=SUM(H...:H...)` cells with currency formatting.
 
 - **Canonical Template Parity, `Project/Admin` Column Repair & Registry-to-Sheet Resync (`app/SheetAnalyzer.gs`, `app/DriveService.gs`, `apps-script/bridge.gs`):** Added `repairSheets: true` to `BRIDGE_ALLOWED_ACTIONS_`, prioritized modern `New Template` over legacy hidden `Template`, batched header/validation/number-format RPCs so **Repair All Sheets** completes well inside bridge timeouts, upgraded newly created or existing employee tabs with **`Project/Admin`** (Column `K` before Finance `Date of Claim / Reimbursement`, keeping Summary in `Q:S` with dynamic `=SUM(M:M)` formulas and chip dropdowns copied from canonical tabs even when `New Template` is range-protected), cleared stray `N3:P3` fallback formulas, and resynced stale Sheet rows safely from `SnapNPay_Registry` without touching formula cells (`=...`) or Finance columns.
 

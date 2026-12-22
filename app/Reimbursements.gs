@@ -3570,6 +3570,8 @@ function runWeeklySaturdayReimbursementSummary(options) {
       const totalCell = sheet.getRange(targetRow, totalClaimCol);
       detailCell.setValue(raisedLabel);
       totalCell.setFormula(sumFormula);
+      const moneyFmtWeekly = ((rt.organization && rt.organization.currency_symbol) || '₹') + '#,##0.00';
+      if (typeof totalCell.setNumberFormat === 'function') totalCell.setNumberFormat(moneyFmtWeekly);
       if (typeof detailCell.setFontWeight === 'function') detailCell.setFontWeight('bold');
       if (typeof totalCell.setFontWeight === 'function') totalCell.setFontWeight('bold');
 

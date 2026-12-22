@@ -1,6 +1,6 @@
 {
   "name": "snapnpay-web",
-  "version": "3.4.13",
+  "version": "3.4.14",
   "private": true,
   "type": "module",
   "scripts": {

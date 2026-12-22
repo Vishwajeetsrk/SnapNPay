@@ -1131,6 +1131,10 @@ function resolveListRowNumberBridge_(ss, payload) {
                 ? parseLocalDate_(cleanPatch.expenseDate)
                 : cleanPatch.expenseDate;
               writeEditCell_(['Date', 'Date of Expense'], parsedDt, 'Date');
+              const editDateCol = firstColumn_(map, ['Date', 'Date of Expense']);
+              if (editDateCol && typeof empSh.getRange(rowNum, editDateCol).setNumberFormat === 'function') {
+                try { empSh.getRange(rowNum, editDateCol).setNumberFormat('MMM d, yyyy'); } catch (ignoreFmt) {}
+              }
             }
             if (cleanPatch.expenseType !== undefined) {
               writeEditCell_(['Type of Expense'], cleanPatch.expenseType, 'Type of Expense');

@@ -2956,3 +2956,65 @@ test('Test 72: repairAllConfiguredSheets / provisionWorkspace upgrades New Templ
   assert.equal(bridgeRes.ok, true, JSON.stringify(bridgeRes));
   assert.equal(bridgeRes.data.ok, true);
 });
+
+test('Test 73: new expense writes Project/Admin to Col K and formats Excel Date as MMM d, yyyy across submit and new user tab', () => {
+  const h = setupStandardEnvironment({ properties: { TEMPLATE_SHEET_NAME: 'New Template' } });
+  const ss = h.mainSs;
+  const rt = h.api.getRuntimeSettings_(ss, true);
+
+  // Create canonical New Template with Project/Admin + Q:S formulas
+  const nt = ss.insertSheet('New Template');
+  nt.getRange(1, 1, 2, 19).setValues([
+    ['To be filled by the Team', '', '', '', '', '', '', '', '', '', '', 'To be filled by Finance', '', '', '', '', '', '', ''],
+    [
+      'Date', 'Type of Expense', 'Location', 'CCI Name', 'Mode of Transport',
+      'Expense Details', 'Bills', 'Amount (INR)', 'Total Expense Claim Amount (INR)',
+      'Comments', 'Project/Admin', 'Date of Claim / Reimbursement', 'Claimed / Reimbursed Amount (INR)',
+      'Date of Advance', 'Advance (INR)', '', 'Total Expense Claim', 'Total Claimed Amount', 'Difference'
+    ]
+  ]);
+  nt.getRange(3, 17).setFormula('=SUM(I:I)');
+  nt.getRange(3, 18).setFormula('=SUM(M:M)');
+  nt.getRange(3, 19).setFormula('=Q3-R3');
+
+  // Provision brand-new employee
+  h.ensureFolder('DRV_PROVA', 'Prova');
+  h.api.upsertUserRecord_('admin@example.org', {
+    email: 'prova@example.org',
+    name: 'Prova',
+    sheetName: 'Prova',
+    driveFolderId: 'DRV_PROVA',
+    role: 'EMPLOYEE',
+    active: true
+  }, ss);
+  const provaUser = h.api.getUserRecordByEmail_('prova@example.org', ss);
+  const tabRes = h.api.ensureEmployeeTabReady_(provaUser, rt, ss);
+  assert.equal(tabRes.created, true);
+
+  const provaSh = ss.getSheetByName('Prova');
+  assert.equal(provaSh.getRange(4, 1, 1, 1).getNumberFormats()[0][0], 'MMM d, yyyy');
+  assert.equal(provaSh.getRange(3, 17).getFormula(), '=SUM(I:I)');
+  assert.equal(provaSh.getRange(3, 18).getFormula(), '=SUM(M:M)');
+  assert.equal(provaSh.getRange(3, 19).getFormula(), '=Q3-R3');
+
+  // Submit a new expense WITH Project/Admin selected
+  const created = h.api.bridgeCreateRecordForUser_(provaUser, {
+    clientRequestId: 'CLI-PROJ-MMM-73',
+    expenseDate: '2026-04-01',
+    expenseType: 'Food Allowance',
+    location: 'BLR',
+    cciName: 'Aarons Nest',
+    modeOfTransport: 'Local',
+    expenseDetails: 'Lunch with Project Admin selected',
+    projectAdmin: 'CAP (all direct & indirect CAP expenses)',
+    enteredAmount: 220,
+    driveFileId: 'FILE_73',
+    driveUrl: 'https://drive.google.com/open?id=FILE_73'
+  }, rt, ss);
+
+  assert.equal(created.status, 'SYNCED');
+  assert.equal(created.projectAdmin, 'CAP (all direct & indirect CAP expenses)');
+  const rowVals = provaSh.getRange(Number(created.targetRow), 1, 1, 12).getValues()[0];
+  assert.equal(rowVals[10], 'CAP (all direct & indirect CAP expenses)');
+  assert.equal(provaSh.getRange(Number(created.targetRow), 1, 1, 1).getNumberFormats()[0][0], 'MMM d, yyyy');
+});

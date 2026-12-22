@@ -203,11 +203,24 @@ class MockRange {
   getNumberFormats() {
     const out = [];
     for (let r = 0; r < this.numRows; r++) {
-      out.push(new Array(this.numCols).fill('General'));
+      const rowArr = [];
+      for (let c = 0; c < this.numCols; c++) {
+        rowArr.push((this.sheet.numberFormats && this.sheet.numberFormats.get(this.sheet._key(this.startRow + r, this.startCol + c))) || 'General');
+      }
+      out.push(rowArr);
     }
     return out;
   }
-  setNumberFormat() { return this; }
+  setNumberFormat(fmt) {
+    if (this.sheet.numberFormats) {
+      for (let r = 0; r < this.numRows; r++) {
+        for (let c = 0; c < this.numCols; c++) {
+          this.sheet.numberFormats.set(this.sheet._key(this.startRow + r, this.startCol + c), fmt);
+        }
+      }
+    }
+    return this;
+  }
   breakApart() { return this; }
   merge() { return this; }
   mergeAcross() { return this; }
@@ -231,6 +244,7 @@ class MockSheet {
     this.richText = new Map();
     this.validations = new Map();
     this.notes = new Map();
+    this.numberFormats = new Map();
     this.frozenRows = 0;
     this.throwOnWrite = false;
   }

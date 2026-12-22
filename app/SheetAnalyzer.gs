@@ -379,8 +379,8 @@ function applyConsistentNumberFormats_(sheet, headerMap, startRow, numRows, curr
   const dateCol = firstColumn_(headerMap, ['Date', 'Date of Expense']);
   if (dateCol && typeof sheet.getRange(startRow, dateCol, numRows, 1).setNumberFormat === 'function') {
     const curDateFmt = existingFmts ? String(existingFmts[dateCol - 1] || '') : '';
-    if (!curDateFmt || (curDateFmt.indexOf('dd') === -1 && curDateFmt.indexOf('MM') === -1)) {
-      sheet.getRange(startRow, dateCol, numRows, 1).setNumberFormat('dd-MM-yyyy');
+    if (curDateFmt.toLowerCase() !== 'mmm d, yyyy') {
+      sheet.getRange(startRow, dateCol, numRows, 1).setNumberFormat('MMM d, yyyy');
     }
   }
 
@@ -765,7 +765,7 @@ function repairTemplateSheetIfPresent_(ss, rt, listsData) {
   };
 }
 
-function syncRow3AndFormattingFromTemplate_(sheet, tplSheet, rt, ss) {
+function syncRow3AndFormattingFromTemplate_(sheet, tplSheet, rt, ss, syncFull) {
   let ref = tplSheet;
   if (ref && ref.getName() !== sheet.getName()) {
     const rMap = normalizeHeaderMap_(ref).map || {};
@@ -781,6 +781,20 @@ function syncRow3AndFormattingFromTemplate_(sheet, tplSheet, rt, ss) {
   const refCols = Math.min(19, Math.max(1, ref.getLastColumn()));
   const shCols = Math.min(19, Math.max(1, sheet.getLastColumn()));
   const commonCols = Math.min(refCols, shCols);
+  // Sync Row 1 & Row 2 visual format (background, fonts, borders, alignments — preserving sheet's own text) on new/repaired tabs
+  if (syncFull && ref.getLastRow() >= 2 && sheet.getLastRow() >= 2) {
+    const refHdr = ref.getRange(1, 1, 2, commonCols);
+    const shHdr = sheet.getRange(1, 1, 2, commonCols);
+    if (typeof refHdr.copyTo === 'function') {
+      try { refHdr.copyTo(shHdr, { formatOnly: true }); } catch (ignore) {}
+    }
+    if (typeof ref.getRowHeight === 'function' && typeof sheet.setRowHeight === 'function') {
+      try {
+        sheet.setRowHeight(1, ref.getRowHeight(1));
+        sheet.setRowHeight(2, ref.getRowHeight(2));
+      } catch (ignore) {}
+    }
+  }
   // Sync Row 3 visual format (borders, background, number formats) without overwriting existing data or valid formulas
   if (ref.getLastRow() >= 3 && sheet.getLastRow() >= 3) {
     const refR3 = ref.getRange(3, 1, 1, commonCols);
@@ -791,6 +805,27 @@ function syncRow3AndFormattingFromTemplate_(sheet, tplSheet, rt, ss) {
     if (typeof ref.getRowHeight === 'function' && typeof sheet.setRowHeight === 'function') {
       try { sheet.setRowHeight(3, ref.getRowHeight(3)); } catch (ignore) {}
     }
+  }
+  // Sync Row 4+ cell styling & missing chip DataValidations on newly created/full-sync tabs
+  if (syncFull && ref.getLastRow() >= 4) {
+    try {
+      const refR4 = ref.getRange(4, 1, 1, commonCols);
+      const dstRows = Math.max(25, sheet.getLastRow() - 3);
+      if (typeof refR4.copyTo === 'function') {
+        refR4.copyTo(sheet.getRange(4, 1, dstRows, commonCols), { formatOnly: true });
+      }
+      if (typeof refR4.getDataValidations === 'function') {
+        const refDvs = refR4.getDataValidations()[0] || [];
+        const curShDvs = typeof sheet.getRange(4, 1, 1, commonCols).getDataValidations === 'function'
+          ? (sheet.getRange(4, 1, 1, commonCols).getDataValidations()[0] || [])
+          : [];
+        for (let c = 0; c < commonCols; c++) {
+          if (refDvs[c] && !curShDvs[c]) {
+            try { sheet.getRange(4, c + 1, Math.max(50, sheet.getLastRow(), 497), 1).setDataValidation(refDvs[c]); } catch (ignoreDv) {}
+          }
+        }
+      }
+    } catch (ignoreR4) {}
   }
   // Sync column widths cleanly from reference sheet so long dropdown values & headers never look cramped
   if (typeof ref.getColumnWidth === 'function' && typeof sheet.setColumnWidth === 'function') {
@@ -858,7 +893,13 @@ function resyncRegistryRowsToEmployeeSheet_(sheet, ss, runtime) {
     };
 
     if (rec.expenseDate && typeof parseLocalDate_ === 'function') {
-      try { safeWrite(['Date', 'Date of Expense'], parseLocalDate_(rec.expenseDate)); } catch (ignore) {}
+      try {
+        safeWrite(['Date', 'Date of Expense'], parseLocalDate_(rec.expenseDate));
+        const dColR = firstColumn_(map, ['Date', 'Date of Expense']);
+        if (dColR && typeof sheet.getRange(rowNum, dColR).setNumberFormat === 'function') {
+          sheet.getRange(rowNum, dColR).setNumberFormat('MMM d, yyyy');
+        }
+      } catch (ignore) {}
     }
     safeWrite(['Type of Expense'], rec.expenseType);
     safeWrite(['Location'], rec.location);
@@ -999,8 +1040,8 @@ function ensureSheetStructure(sheet, templateSheet, options) {
   }
 
   if (!dryRun) {
-    if (projRepair.inserted || opts.forceFormulaRepair) {
-      syncRow3AndFormattingFromTemplate_(sheet, tplSheetObj, rt, ss);
+    if (projRepair.inserted || opts.forceFormulaRepair || opts.syncFormatting) {
+      syncRow3AndFormattingFromTemplate_(sheet, tplSheetObj, rt, ss, Boolean(opts.syncFormatting || opts.forceFormulaRepair));
     }
     applyTeamHeaderFormatting(sheet, templateMeta.teamColumns || FALLBACK_TEMPLATE_SCHEMA_.teamColumns, rt);
     applyFinanceHeaderFormatting(sheet, templateMeta.financeColumns || FALLBACK_TEMPLATE_SCHEMA_.financeColumns, rt);
@@ -1187,6 +1228,20 @@ function ensureEmployeeTabReady_(user, runtime, ss) {
 
     let createdSheet;
     let tplSheet = findCanonicalTemplateSheetObj_(spreadsheet, rt, templateMeta.templateName);
+    const styleRef = typeof findStyleReferenceSheetObj_ === 'function'
+      ? (findStyleReferenceSheetObj_(spreadsheet, rt) || tplSheet)
+      : tplSheet;
+    const stripProtectionsOnCopy_ = function(shCopy) {
+      if (!shCopy || typeof shCopy.getProtections !== 'function' || typeof SpreadsheetApp === 'undefined' || !SpreadsheetApp.ProtectionType) return;
+      [SpreadsheetApp.ProtectionType.RANGE, SpreadsheetApp.ProtectionType.SHEET].forEach(function(pType) {
+        try {
+          (shCopy.getProtections(pType) || []).forEach(function(p) {
+            try { if (typeof p.canEdit !== 'function' || p.canEdit()) p.remove(); } catch (ignoreRem) {}
+          });
+        } catch (ignoreGetP) {}
+      });
+    };
+    const minDataRow = (rt.app && rt.app.minEmployeeDataRow) || 4;
     if (tplSheet && typeof tplSheet.copyTo === 'function') {
       if (typeof repairTemplateSheetIfPresent_ === 'function') {
         try {
@@ -1196,21 +1251,33 @@ function ensureEmployeeTabReady_(user, runtime, ss) {
       }
       createdSheet = tplSheet.copyTo(spreadsheet);
       createdSheet.setName(user.sheetName);
-      const minDataRow = (rt.app && rt.app.minEmployeeDataRow) || 4;
-      clearNonFormulaSampleRowsOnNewTab_(createdSheet, templateMeta.headerRow || 2, minDataRow);
+      stripProtectionsOnCopy_(createdSheet);
+      try {
+        clearNonFormulaSampleRowsOnNewTab_(createdSheet, templateMeta.headerRow || 2, minDataRow);
+      } catch (copyProtErr) {
+        // If cloned template carried an unremovable protection, clone the unlocked canonical sibling styleRef instead.
+        if (styleRef && styleRef !== tplSheet && typeof styleRef.copyTo === 'function') {
+          try { spreadsheet.deleteSheet(createdSheet); } catch (ignoreDel) {}
+          createdSheet = styleRef.copyTo(spreadsheet);
+          createdSheet.setName(user.sheetName);
+          stripProtectionsOnCopy_(createdSheet);
+          clearNonFormulaSampleRowsOnNewTab_(createdSheet, 2, minDataRow);
+          try {
+            createdSheet.getRange(1, 1).setValue('To be filled by the Team');
+          } catch (ignoreHdr) {}
+        }
+      }
       if (typeof createdSheet.setFrozenRows === 'function' && templateMeta.frozenRows) {
         createdSheet.setFrozenRows(templateMeta.frozenRows);
       }
-      // Guarantee new tab has Project/Admin, Row 3 format/formulas, and all active dropdowns without altering template colors
-      const styleRef = typeof findStyleReferenceSheetObj_ === 'function'
-        ? (findStyleReferenceSheetObj_(spreadsheet, rt) || tplSheet)
-        : tplSheet;
+      // Guarantee new tab has Project/Admin, Row 1-3 format/formulas, Date format (MMM d, yyyy), and all dropdowns
       try {
-        ensureSheetStructure(createdSheet, styleRef, {
+        ensureSheetStructure(createdSheet, styleRef || tplSheet, {
           dryRun: false,
           ss: spreadsheet,
           runtime: rt,
-          forceFormulaRepair: true
+          forceFormulaRepair: true,
+          syncFormatting: true
         });
       } catch (ignoreEnsure) {}
     } else {

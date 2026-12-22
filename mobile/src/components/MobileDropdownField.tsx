@@ -31,8 +31,8 @@ export function splitMultiValuesMobile(raw: string): string[] {
 
 export function resolveCanonicalMobileProject(raw: string, opts: Array<{ value: string }>): string {
   const clean = String(raw || '').trim();
-  if (!clean || /Dec 2026|2026|GMT|Standard Time|\d{4}-\d{2}-\d{2}/i.test(clean)) return '';
-  if (!opts || opts.length === 0) return '';
+  if (!clean || /^https?:\/\//i.test(clean) || /Dec 2026|2026|GMT|Standard Time|\d{4}-\d{2}-\d{2}/i.test(clean)) return '';
+  if (!opts || opts.length === 0) return clean;
   const exact = opts.find((o) => o.value === clean);
   if (exact) return exact.value;
   const lower = clean.toLowerCase();
@@ -40,7 +40,7 @@ export function resolveCanonicalMobileProject(raw: string, opts: Array<{ value: 
   if (ci) return ci.value;
   const pref = opts.filter((o) => o.value.toLowerCase().startsWith(`${lower} (`));
   if (pref.length === 1) return pref[0].value;
-  return '';
+  return clean;
 }
 
 export function buildMobileFieldOptionMap(

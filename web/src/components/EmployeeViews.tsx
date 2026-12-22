@@ -569,8 +569,8 @@ function splitMultiValuesUi(raw: string): string[] {
 
 function resolveCanonicalSingleValue(raw: string, options: WebDropdownOption[]): string {
   const clean = String(raw || '').trim();
-  if (!clean || /Dec 2026|2026|GMT|Standard Time|\d{4}-\d{2}-\d{2}/i.test(clean)) return '';
-  if (!options || options.length === 0) return '';
+  if (!clean || /^https?:\/\//i.test(clean) || /Dec 2026|2026|GMT|Standard Time|\d{4}-\d{2}-\d{2}/i.test(clean)) return '';
+  if (!options || options.length === 0) return clean;
   const exact = options.find((o) => o.value === clean);
   if (exact) return exact.value;
   const lower = clean.toLowerCase();
@@ -578,7 +578,7 @@ function resolveCanonicalSingleValue(raw: string, options: WebDropdownOption[]):
   if (ci) return ci.value;
   const prefixMatches = options.filter((o) => o.value.toLowerCase().startsWith(`${lower} (`));
   if (prefixMatches.length === 1) return prefixMatches[0].value;
-  return '';
+  return clean;
 }
 
 function isImageEntry(mimeType?: string, filename?: string): boolean {
@@ -1272,7 +1272,7 @@ export function NewExpenseView({
       ...parsed.data,
       cciName,
       modeOfTransport,
-      projectAdmin: resolveCanonicalSingleValue(projectAdmin, byField['Project/Admin'] || []),
+      projectAdmin: resolveCanonicalSingleValue(projectAdmin, getOptionsForFieldWeb(byField, 'Project/Admin')),
       comments,
     };
 

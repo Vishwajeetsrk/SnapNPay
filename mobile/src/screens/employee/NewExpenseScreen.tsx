@@ -604,7 +604,7 @@ export function NewExpenseScreen() {
         ...parsed.data,
         cciName,
         modeOfTransport,
-        projectAdmin: resolveCanonicalMobileProject(projectAdmin, listsByField['Project/Admin'] || []),
+        projectAdmin: resolveCanonicalMobileProject(projectAdmin, getOptionsForFieldMobile(listsByField, 'Project/Admin')),
         comments,
       };
       const attachments = toAttachmentDrafts();
