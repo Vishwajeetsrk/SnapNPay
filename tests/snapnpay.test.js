@@ -2425,3 +2425,63 @@ test('Test 66: Saturday Raised-on weekly summary skips empty tabs, sums unclosed
   assert.equal(alice2.formula, '=SUM(H8:H8)');
   assert.equal(aliceSh.getRange(9, 6).getValue(), 'Raised on 02/01/2027');
 });
+
+test('Test 67: repair/provision cleans sample Row 3 data & replaces Liya link on empty existing tab while preserving tabs with real data', () => {
+  const h = setupStandardEnvironment({
+    properties: { TEMPLATE_SHEET_NAME: 'New Template' }
+  });
+  const ss = h.mainSs;
+  const tpl = ss.getSheetByName('Alice').copyTo(ss);
+  tpl.setName('New Template');
+
+  // Simulate Vishwajeet tab created earlier from New Template (has Liya link + sample "Apr 7, 2026 | 8000" in Row 3, 0 expenses in Row 4+)
+  const vishSh = tpl.copyTo(ss);
+  vishSh.setName('Vishwajeet');
+  vishSh.getRange(4, 1, 1, 15).clearContent();
+  vishSh.getRange(3, 13).setValue('Apr 7, 2026');
+  vishSh.getRange(3, 14).setValue(8000);
+  vishSh._setFormula(3, 17, '=SUM(I:I)', 0);
+  const liyaRt = h.api.SpreadsheetApp.newRichTextValue()
+    .setText('Bills')
+    .setLinkUrl('https://drive.google.com/drive/folders/FOREIGN_LIYA_OLD_LINK')
+    .build();
+  vishSh.getRange(2, 7).setRichTextValue(liyaRt);
+
+  h.ensureFolder('VISH_BILLS_ID', 'Vishwajeet');
+  h.ensureFolder('VISH_NOTES_ID', 'Vishwajeet Notes');
+  h.api.upsertUserRecord_('admin@example.org', {
+    email: 'vishwajeet@example.org',
+    name: 'Vishwajeet',
+    sheetName: 'Vishwajeet',
+    driveFolderId: 'VISH_BILLS_ID',
+    notesFolderId: 'VISH_NOTES_ID',
+    role: 'EMPLOYEE',
+    active: true
+  });
+
+  // 1. Repair / ensure tab ready on existing empty Vishwajeet tab cleans sample Row 3 & sets Vishwajeet's own Drive links
+  const vishUser = h.api.getUserRecordByEmail_('vishwajeet@example.org', ss);
+  h.api.ensureEmployeeTabReady_(vishUser, h.api.getRuntimeSettings_(ss), ss);
+  assert.equal(vishSh.getRange(3, 13).getValue(), '');
+  assert.equal(vishSh.getRange(3, 14).getValue(), '');
+  assert.equal(vishSh.getRange(3, 17).getFormulas()[0][0], '=SUM(I:I)');
+  assert.match(vishSh.getRange(2, 7).getRichTextValue().getLinkUrl(), /VISH_BILLS_ID/);
+  assert.match(vishSh.getRange(2, 10).getRichTextValue().getLinkUrl(), /VISH_NOTES_ID/);
+
+  // 2. Existing tab WITH real data (Alice Row 4 = 'Old trip', 500) NEVER gets Row 3 or Row 4+ cleared!
+  const aliceSh = ss.getSheetByName('Alice');
+  aliceSh.getRange(3, 13).setValue('Keep-Note');
+  h.ensureFolder('ALICE_BILLS_2', 'Alice');
+  h.api.upsertUserRecord_('admin@example.org', {
+    email: 'alice@example.org',
+    name: 'Alice',
+    sheetName: 'Alice',
+    driveFolderId: 'ALICE_BILLS_2',
+    role: 'EMPLOYEE',
+    active: true
+  });
+  h.api.ensureEmployeeTabReady_(h.api.getUserRecordByEmail_('alice@example.org', ss), h.api.getRuntimeSettings_(ss), ss);
+  assert.equal(aliceSh.getRange(3, 13).getValue(), 'Keep-Note');
+  assert.equal(aliceSh.getRange(4, 6).getValue(), 'Old trip');
+  assert.match(aliceSh.getRange(2, 7).getRichTextValue().getLinkUrl(), /ALICE_BILLS_2/);
+});

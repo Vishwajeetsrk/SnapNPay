@@ -555,47 +555,67 @@ function provisionWorkspaceStructure_(actorEmail, opts, runtime, ss) {
   scopedUsers.forEach(function(u) {
     const label = String(u.name || u.email.split('@')[0] || '').trim();
     const tabName = String(u.sheetName || label).trim();
-    let sheetStatus = 'MISSING';
-    let sheetCreated = false;
-    if (typeof findSheetByNameCompat_ === 'function' && findSheetByNameCompat_(spreadsheet, tabName)) {
-      sheetStatus = 'PASS';
-    } else if (!dryRun && typeof ensureEmployeeTabReady_ === 'function') {
-      try {
-        const tabRes = ensureEmployeeTabReady_(Object.assign({}, u, { sheetName: tabName }), rt, spreadsheet);
-        sheetStatus = tabRes && tabRes.created ? 'CREATED' : 'PASS';
-        sheetCreated = Boolean(tabRes && tabRes.created);
-      } catch (tabErr) {
-        sheetStatus = 'ERROR';
-      }
-    }
-
     const labelKey = label.toLowerCase();
+    const tabKey = tabName.toLowerCase();
+
+    // 1. Resolve or create user's Bills and Notes Drive folders FIRST so new/repaired Sheet headers get exact folder links.
     const userBillsRes =
       (u.driveFolderId ? resolveKnownDriveFolder_(u.driveFolderId) : null) ||
+      (CANONICAL_BILLS_FOLDERS_[tabKey] ? resolveKnownDriveFolder_(CANONICAL_BILLS_FOLDERS_[tabKey]) : null) ||
       (CANONICAL_BILLS_FOLDERS_[labelKey] ? resolveKnownDriveFolder_(CANONICAL_BILLS_FOLDERS_[labelKey]) : null) ||
       (billsParent
         ? ensureChildFolderSafe_(billsParent, label, dryRun)
         : { name: label, status: billsRes.status === 'AMBIGUOUS' ? 'AMBIGUOUS' : 'MISSING', id: '', url: '', count: 0 });
     const userNotesRes =
+      (u.notesFolderId ? resolveKnownDriveFolder_(u.notesFolderId) : null) ||
+      (CANONICAL_NOTES_FOLDERS_[tabKey] ? resolveKnownDriveFolder_(CANONICAL_NOTES_FOLDERS_[tabKey]) : null) ||
       (CANONICAL_NOTES_FOLDERS_[labelKey] ? resolveKnownDriveFolder_(CANONICAL_NOTES_FOLDERS_[labelKey]) : null) ||
       (notesParent
         ? ensureChildFolderSafe_(notesParent, label, dryRun)
         : { name: label, status: gpayNotesRes.status === 'AMBIGUOUS' ? 'AMBIGUOUS' : 'MISSING', id: '', url: '', count: 0 });
 
+    const resolvedBillsId = u.driveFolderId || userBillsRes.id || '';
+    const resolvedNotesId = u.notesFolderId || userNotesRes.id || '';
     if (!dryRun && ((userBillsRes.id && !u.driveFolderId) || (userNotesRes.id && !u.notesFolderId)) && typeof upsertUserRecord_ === 'function') {
       try {
         upsertUserRecord_(actorEmail || u.email, {
           email: u.email,
           name: u.name || label,
           sheetName: tabName,
-          driveFolderId: u.driveFolderId || userBillsRes.id || '',
-          notesFolderId: u.notesFolderId || userNotesRes.id || '',
+          driveFolderId: resolvedBillsId,
+          notesFolderId: resolvedNotesId,
           role: u.role || 'EMPLOYEE',
           active: true,
           defaultProject: u.defaultProject || ''
         }, spreadsheet);
       } catch (persistErr) {
         // Non-fatal
+      }
+    }
+
+    // 2. Ensure Sheet tab exists, clean leftover Row 3 template samples on empty tabs, and sync Bills/Comments Drive links.
+    let sheetStatus = 'MISSING';
+    let sheetCreated = false;
+    const existingTab = typeof findSheetByNameCompat_ === 'function' ? findSheetByNameCompat_(spreadsheet, tabName) : null;
+    const resolvedUser = Object.assign({}, u, {
+      sheetName: tabName,
+      driveFolderId: resolvedBillsId,
+      notesFolderId: resolvedNotesId
+    });
+    if (existingTab) {
+      sheetStatus = 'PASS';
+      if (!dryRun && typeof syncUserDriveHeaderLinksIfConfigured_ === 'function') {
+        try {
+          syncUserDriveHeaderLinksIfConfigured_(existingTab, resolvedUser, spreadsheet, true);
+        } catch (ignoreSync) {}
+      }
+    } else if (!dryRun && typeof ensureEmployeeTabReady_ === 'function') {
+      try {
+        const tabRes = ensureEmployeeTabReady_(resolvedUser, rt, spreadsheet);
+        sheetStatus = tabRes && tabRes.created ? 'CREATED' : 'PASS';
+        sheetCreated = Boolean(tabRes && tabRes.created);
+      } catch (tabErr) {
+        sheetStatus = 'ERROR';
       }
     }
 

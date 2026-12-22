@@ -416,6 +416,12 @@ function applyDriveHeaderLinksToSheet_(sh, billsId, notesId, clearForeignLinks) 
       const cell = sh.getRange(r + 1, c + 1);
       if (typeof cell.setRichTextValue !== 'function') continue;
 
+      // If the template used a =HYPERLINK(...) formula on Bills/Comments, clear formula first so RichText takes over cleanly.
+      let existingFormula = '';
+      if (typeof cell.getFormulas === 'function') {
+        try { existingFormula = String((cell.getFormulas()[0] && cell.getFormulas()[0][0]) || '').trim(); } catch (ignore) {}
+      }
+
       let url = '';
       if (norm === 'bills' && cleanBillsId) {
         url = 'https://drive.google.com/drive/folders/' + cleanBillsId + '?usp=sharing';
@@ -426,12 +432,18 @@ function applyDriveHeaderLinksToSheet_(sh, billsId, notesId, clearForeignLinks) 
       if (url) {
         const currentRt = typeof cell.getRichTextValue === 'function' ? cell.getRichTextValue() : null;
         const currentUrl = currentRt && typeof currentRt.getLinkUrl === 'function' ? String(currentRt.getLinkUrl() || '') : '';
-        if (currentUrl !== url) {
+        if (existingFormula || currentUrl !== url) {
+          if (existingFormula && typeof cell.setValue === 'function') {
+            cell.setValue(text);
+          }
           const rt = SpreadsheetApp.newRichTextValue().setText(text).setLinkUrl(url).build();
           cell.setRichTextValue(rt);
           linkedCount++;
         }
       } else if (clearForeignLinks) {
+        if (existingFormula && typeof cell.setValue === 'function') {
+          cell.setValue(text);
+        }
         const stripped = SpreadsheetApp.newRichTextValue().setText(text).build();
         cell.setRichTextValue(stripped);
       }
@@ -474,7 +486,13 @@ function linkEmployeeTabDriveHeaders_(ss) {
     const t = targetsByKey[key];
     const sh = findSheetByNameCompat_(spreadsheet, t.sheetName);
     if (!sh || sh.getLastRow() < 1) return;
-    linkedCount += applyDriveHeaderLinksToSheet_(sh, t.billsId, t.notesId, false);
+    const isEmptyTab = typeof isTabWithoutSubmittedExpenses_ === 'function'
+      ? isTabWithoutSubmittedExpenses_(spreadsheet, sh, 4)
+      : false;
+    if (isEmptyTab && typeof clearNonFormulaSampleRowsOnNewTab_ === 'function') {
+      clearNonFormulaSampleRowsOnNewTab_(sh, 2, 4);
+    }
+    linkedCount += applyDriveHeaderLinksToSheet_(sh, t.billsId, t.notesId, isEmptyTab);
   });
   return linkedCount;
 }
@@ -942,16 +960,22 @@ function createEmployeeTabFromTemplate_(tabName, templateName, ss) {
     return { ok: true, created: false, sheetName: existing.getName(), message: 'Tab already exists.' };
   }
 
+  let createdSheet;
   const tplName = String(templateName || 'New Template').trim();
   const tpl = findSheetByNameCompat_(spreadsheet, tplName);
-  let createdSheet;
   if (tpl && typeof tpl.copyTo === 'function') {
     createdSheet = tpl.copyTo(spreadsheet);
     createdSheet.setName(cleanName);
-    if (createdSheet.getLastRow() >= 4) {
+    if (typeof clearNonFormulaSampleRowsOnNewTab_ === 'function') {
+      clearNonFormulaSampleRowsOnNewTab_(createdSheet, 2, 4);
+    } else if (createdSheet.getLastRow() >= 4) {
       const clearCols = Math.max(1, createdSheet.getLastColumn());
       createdSheet.getRange(4, 1, createdSheet.getLastRow() - 3, clearCols).clearContent();
     }
+    const key = cleanName.toLowerCase();
+    const billsId = (typeof CANONICAL_BILLS_FOLDERS_ !== 'undefined' && CANONICAL_BILLS_FOLDERS_[key]) || '';
+    const notesId = (typeof CANONICAL_NOTES_FOLDERS_ !== 'undefined' && CANONICAL_NOTES_FOLDERS_[key]) || '';
+    applyDriveHeaderLinksToSheet_(createdSheet, billsId, notesId, true);
   } else if (typeof buildSheetFromFallbackSchema_ === 'function') {
     createdSheet = buildSheetFromFallbackSchema_(spreadsheet, cleanName, getRuntimeSettings_(spreadsheet));
   } else {

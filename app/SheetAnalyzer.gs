@@ -513,7 +513,52 @@ function buildSheetFromFallbackSchema_(ss, cleanName, rt) {
   return sh;
 }
 
-function syncUserDriveHeaderLinksIfConfigured_(sheet, user) {
+function isTabWithoutSubmittedExpenses_(ss, sheet, minDataRow) {
+  if (!sheet) return false;
+  const name = String(sheet.getName() || '').trim();
+  if (!name || name.indexOf('SnapNPay_') === 0 || /template/i.test(name)) return false;
+
+  const dataFloor = Math.max(3, Number(minDataRow || 4));
+  const lastRow = sheet.getLastRow();
+  const lastCol = Math.max(1, sheet.getLastColumn());
+  if (lastRow >= dataFloor) {
+    const vals = sheet.getRange(dataFloor, 1, lastRow - dataFloor + 1, lastCol).getValues();
+    for (let r = 0; r < vals.length; r++) {
+      for (let c = 0; c < vals[r].length; c++) {
+        const v = vals[r][c];
+        if (v !== '' && v !== null && v !== undefined) {
+          return false;
+        }
+      }
+    }
+  }
+
+  if (ss && typeof ss.getSheetByName === 'function') {
+    const regSh = ss.getSheetByName(typeof SHEETS !== 'undefined' ? SHEETS.REGISTRY : 'SnapNPay_Registry');
+    if (regSh && regSh.getLastRow() >= 2) {
+      const regLastCol = Math.max(1, regSh.getLastColumn());
+      const regHeaders = regSh.getRange(1, 1, 1, regLastCol).getValues()[0];
+      const regMap = typeof buildHeaderIndexMap_ === 'function' ? buildHeaderIndexMap_(regHeaders) : {};
+      const sheetCol = regMap['sheetname'];
+      const statusCol = regMap['status'];
+      if (sheetCol !== undefined) {
+        const regRows = regSh.getRange(2, 1, regSh.getLastRow() - 1, regLastCol).getValues();
+        const normTarget = name.toLowerCase();
+        for (let i = 0; i < regRows.length; i++) {
+          const rowSheet = String(regRows[i][sheetCol] || '').trim().toLowerCase();
+          const rowStatus = statusCol !== undefined ? String(regRows[i][statusCol] || '').trim().toUpperCase() : '';
+          if (rowSheet === normTarget && rowStatus !== 'DELETED_BY_ADMIN') {
+            return false;
+          }
+        }
+      }
+    }
+  }
+
+  return true;
+}
+
+function syncUserDriveHeaderLinksIfConfigured_(sheet, user, ss, clearForeignWhenEmptyTab) {
   if (!sheet || !user || typeof applyDriveHeaderLinksToSheet_ !== 'function') return 0;
   const keyName = String(user.name || user.sheetName || '').trim().toLowerCase();
   const sheetKey = String(user.sheetName || '').trim().toLowerCase();
@@ -525,7 +570,11 @@ function syncUserDriveHeaderLinksIfConfigured_(sheet, user) {
     : '';
   const billsId = user.driveFolderId || billsFallback || '';
   const notesId = user.notesFolderId || notesFallback || '';
-  return applyDriveHeaderLinksToSheet_(sheet, billsId, notesId, false);
+  const isEmpty = ss ? isTabWithoutSubmittedExpenses_(ss, sheet, 4) : false;
+  if (isEmpty) {
+    clearNonFormulaSampleRowsOnNewTab_(sheet, 2, 4);
+  }
+  return applyDriveHeaderLinksToSheet_(sheet, billsId, notesId, Boolean(clearForeignWhenEmptyTab || isEmpty));
 }
 
 function clearNonFormulaSampleRowsOnNewTab_(createdSheet, headerRow, minDataRow) {
@@ -572,8 +621,8 @@ function ensureEmployeeTabReady_(user, runtime, ss) {
 
   const existingQuick = findSheetByNameCompat_(spreadsheet, user.sheetName);
   if (existingQuick) {
-    // Existing tab: NEVER clear or overwrite rows; only repair empty/template Drive header links if needed.
-    syncUserDriveHeaderLinksIfConfigured_(existingQuick, user);
+    // Existing tab: never clear existing expense rows; repair empty-tab template artifacts & header Drive links.
+    syncUserDriveHeaderLinksIfConfigured_(existingQuick, user, spreadsheet, false);
     return { sheet: existingQuick, created: false, sheetName: existingQuick.getName() };
   }
 
@@ -584,7 +633,7 @@ function ensureEmployeeTabReady_(user, runtime, ss) {
   return withScriptLock_(function() {
     const existingLocked = findSheetByNameCompat_(spreadsheet, user.sheetName);
     if (existingLocked) {
-      syncUserDriveHeaderLinksIfConfigured_(existingLocked, user);
+      syncUserDriveHeaderLinksIfConfigured_(existingLocked, user, spreadsheet, false);
       return { sheet: existingLocked, created: false, sheetName: existingLocked.getName() };
     }
 

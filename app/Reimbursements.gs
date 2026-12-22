@@ -2079,6 +2079,10 @@ function repairEmployeeSheet(employeeEmail, options) {
     forceFormulaRepair: Boolean(opts.forceFormulaRepair)
   });
 
+  if (!dryRun && typeof syncUserDriveHeaderLinksIfConfigured_ === 'function') {
+    syncUserDriveHeaderLinksIfConfigured_(sheet, targetUser, ss, false);
+  }
+
   if (!dryRun) {
     const env = rt.environment.environment || 'DEV';
     if (typeof resolveNotesBySheetCategory_ === 'function') {
