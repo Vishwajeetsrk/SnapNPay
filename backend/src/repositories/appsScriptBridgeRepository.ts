@@ -595,20 +595,52 @@ export class AppsScriptBridgeRepository extends MemoryRepository {
     return this.callBridge<{ ok: boolean; resolvedCount: number }>('resolveNotes', options, actorEmail);
   }
 
-  async getConfigVersion(actorEmail?: string): Promise<{ version: string; appVersion?: string; maintenanceMode?: boolean }> {
-    return this.callBridge<{ version: string; appVersion?: string; maintenanceMode?: boolean }>(
+  private lastSeenSyncSignature = '';
+
+  async getConfigVersion(actorEmail?: string): Promise<{
+    version: string;
+    spreadsheetId?: string;
+    driveFolderId?: string;
+    syncSignature?: string;
+    appVersion?: string;
+    maintenanceMode?: boolean;
+  }> {
+    const cv = await this.callBridge<{
+      version: string;
+      spreadsheetId?: string;
+      driveFolderId?: string;
+      syncSignature?: string;
+      appVersion?: string;
+      maintenanceMode?: boolean;
+    }>(
       'getConfigVersion',
       {},
       this.getServiceActor(actorEmail)
     );
+    const sig = String(cv.syncSignature || `${cv.version}:${cv.spreadsheetId || ''}`);
+    if (this.lastSeenSyncSignature && sig !== this.lastSeenSyncSignature) {
+      this.bootstrapCache.clear();
+      this.brandingCache = null;
+      this.dropdownCache.clear();
+      this.usersCache = null;
+      this.userCache.clear();
+      this.recordsCache.clear();
+      this.auditsCache.clear();
+      this.healthCache = null;
+    }
+    this.lastSeenSyncSignature = sig;
+    return cv;
   }
 
   private bootstrapCache = new Map<string, { data: { user?: UserRecord; branding: OrganizationBranding; lists: DropdownOption[] }; expiresAt: number }>();
 
-  async getBootstrapForUser(actorEmail: string): Promise<{ user?: UserRecord; branding: OrganizationBranding; lists: DropdownOption[] }> {
+  async getBootstrapForUser(
+    actorEmail: string,
+    forceRefresh = false
+  ): Promise<{ user?: UserRecord; branding: OrganizationBranding; lists: DropdownOption[] }> {
     const cleanActor = String(actorEmail || '').trim().toLowerCase();
     const cached = this.bootstrapCache.get(cleanActor);
-    if (cached && Date.now() < cached.expiresAt) {
+    if (!forceRefresh && cached && Date.now() < cached.expiresAt) {
       return cached.data;
     }
 

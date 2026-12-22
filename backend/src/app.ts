@@ -389,8 +389,9 @@ export function createAppServer(
       }
 
       if (method === 'GET' && path === '/api/bootstrap') {
+        const refresh = url.searchParams.get('refresh') === '1';
         const bridgeCapable = repo as unknown as {
-          getBootstrapForUser?: (actorEmail: string) => Promise<{
+          getBootstrapForUser?: (actorEmail: string, forceRefresh?: boolean) => Promise<{
             user?: typeof user;
             branding: Awaited<ReturnType<typeof repo.getBranding>>;
             lists: Awaited<ReturnType<typeof repo.listDropdowns>>;
@@ -400,7 +401,7 @@ export function createAppServer(
         let branding: Awaited<ReturnType<typeof repo.getBranding>>;
         let lists: Awaited<ReturnType<typeof repo.listDropdowns>>;
         if (typeof bridgeCapable.getBootstrapForUser === 'function') {
-          const boot = await bridgeCapable.getBootstrapForUser(user.email);
+          const boot = await bridgeCapable.getBootstrapForUser(user.email, refresh);
           resolvedUser = boot.user || user;
           branding = boot.branding;
           lists = boot.lists;

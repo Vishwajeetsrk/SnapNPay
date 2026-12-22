@@ -145,14 +145,22 @@ export const mobileApi = {
       body: JSON.stringify({ email }),
     }),
   getConfigVersion: () =>
-    apiRequest<{ version: string; updatedAt?: string; appName?: string; maintenanceMode?: boolean }>(
+    apiRequest<{
+      version: string;
+      spreadsheetId?: string;
+      driveFolderId?: string;
+      syncSignature?: string;
+      updatedAt?: string;
+      appName?: string;
+      maintenanceMode?: boolean;
+    }>(
       '/api/config/version',
       {},
       6000
     ),
-  getBootstrap: (timeoutMs = 35000) =>
+  getBootstrap: (timeoutMs = 35000, refresh = false) =>
     apiRequest<{ user: MobileUser; branding: MobileBranding; lists: MobileDropdownOption[] }>(
-      '/api/bootstrap',
+      `/api/bootstrap${refresh ? '?refresh=1' : ''}`,
       {},
       timeoutMs
     ),

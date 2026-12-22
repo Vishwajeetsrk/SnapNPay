@@ -48,6 +48,12 @@ import {
 import { readLocalFileSafe } from './syncHelpers';
 import { SuccessPopup } from '../../components/SuccessPopup';
 import {
+  formatIsoToDmyNamed,
+  formatIsoToDmyNumeric,
+  getLocalTodayIso,
+  parseFlexibleDateToIso,
+} from '../../utils/dateFormat';
+import {
   buildFailureOutcome,
   buildOfflineOutcome,
   buildOnlineSuccessOutcome,
@@ -57,15 +63,6 @@ import {
 } from '../../services/submissionState';
 
 const RECENT_KEY = 'snapnpay_mobile_recent_choices_v1';
-
-function formatDisplayDate(isoDate: string): string {
-  if (!isoDate || !/^\d{4}-\d{2}-\d{2}$/.test(isoDate)) return isoDate || '—';
-  const [y, m, d] = isoDate.split('-');
-  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-  const monthIdx = Number(m) - 1;
-  const monthStr = months[monthIdx] || m;
-  return `${d}-${monthStr}-${y}`;
-}
 
 interface RecentMobileChoices {
   expenseType?: string;
@@ -399,11 +396,13 @@ function FileUploadRow({
 function CalendarPickerModal({
   visible,
   value,
+  allowFutureDates,
   onSelect,
   onClose,
 }: {
   visible: boolean;
   value: string;
+  allowFutureDates?: boolean;
   onSelect: (dateStr: string) => void;
   onClose: () => void;
 }) {
@@ -411,6 +410,7 @@ function CalendarPickerModal({
     const d = new Date(value || Date.now());
     return isNaN(d.getTime()) ? new Date() : d;
   });
+  const todayIso = getLocalTodayIso();
 
   const year = viewDate.getFullYear();
   const month = viewDate.getMonth();
@@ -465,14 +465,20 @@ function CalendarPickerModal({
                 return <View key={`blank-${idx}`} style={styles.calCell} />;
               }
               const active = value === c.dateStr;
+              const isFutureBlocked = !allowFutureDates && c.dateStr > todayIso;
               return (
                 <Pressable
                   key={c.dateStr}
+                  disabled={isFutureBlocked}
                   onPress={() => {
                     onSelect(c.dateStr);
                     onClose();
                   }}
-                  style={[styles.calCell, active && { backgroundColor: T.primary, borderRadius: 999 }]}
+                  style={[
+                    styles.calCell,
+                    active && { backgroundColor: T.primary, borderRadius: 999 },
+                    isFutureBlocked && { opacity: 0.35 },
+                  ]}
                 >
                   <Text style={[styles.calCellText, active && { color: '#fff', fontWeight: '800' }]}>{c.day}</Text>
                 </Pressable>
@@ -483,8 +489,7 @@ function CalendarPickerModal({
           <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: 14 }}>
             <Pressable
               onPress={() => {
-                const today = new Date().toISOString().slice(0, 10);
-                onSelect(today);
+                onSelect(todayIso);
                 onClose();
               }}
               style={styles.chip}
@@ -508,8 +513,15 @@ export function NewExpenseScreen() {
   const boot = useQuery({ queryKey: ['bootstrap'], queryFn: () => mobileApi.getBootstrap() });
 
   const [step, setStep] = useState<number>(1);
-  const [expenseDate, setExpenseDate] = useState(new Date().toISOString().slice(0, 10));
+  const [expenseDate, setExpenseDate] = useState(() => getLocalTodayIso());
+  const [dateInputText, setDateInputText] = useState(() => formatIsoToDmyNumeric(getLocalTodayIso()));
   const [showCal, setShowCal] = useState(false);
+
+  const applyCanonicalDate = (iso: string) => {
+    const clean = String(iso || '').trim();
+    setExpenseDate(clean);
+    setDateInputText(formatIsoToDmyNumeric(clean));
+  };
   const [expenseType, setExpenseType] = useState('');
   const [location, setLocation] = useState('');
   const [cciName, setCciName] = useState('');
@@ -619,7 +631,7 @@ export function NewExpenseScreen() {
       if (!saved) return;
       const d = saved.data;
       if (saved.step) setStep(saved.step);
-      if (typeof d.expenseDate === 'string') setExpenseDate(d.expenseDate);
+      if (typeof d.expenseDate === 'string') applyCanonicalDate(d.expenseDate);
       if (typeof d.expenseType === 'string') setExpenseType(d.expenseType);
       if (typeof d.location === 'string') setLocation(d.location);
       if (typeof d.cciName === 'string') setCciName(d.cciName);
@@ -834,7 +846,7 @@ export function NewExpenseScreen() {
   async function resetDraftForm() {
     activeClientRequestIdRef.current = null;
     setStep(1);
-    setExpenseDate(new Date().toISOString().slice(0, 10));
+    applyCanonicalDate(getLocalTodayIso());
     setExpenseType('');
     setLocation('');
     setCciName('');
@@ -1145,42 +1157,69 @@ export function NewExpenseScreen() {
       <Card title={`Step ${step} of 11 • ${STAGES[step - 1].title}`}>
         {step === 1 ? (
           <View>
-            <Text style={styles.label}>Expense Date *</Text>
-            <Pressable onPress={() => setShowCal(true)} style={styles.dateInputRow}>
-              <Ionicons name="calendar-outline" size={20} color={T.primary} style={{ marginRight: 8 }} />
+            <Text style={styles.label}>Date of Expense *</Text>
+            <View style={styles.dateInputRow}>
+              <Pressable onPress={() => setShowCal(true)} style={{ paddingVertical: 6, paddingRight: 8 }}>
+                <Ionicons name="calendar-outline" size={20} color={T.primary} />
+              </Pressable>
               <TextInput
-                value={expenseDate}
-                onChangeText={setExpenseDate}
-                placeholder="YYYY-MM-DD"
+                value={dateInputText}
+                onChangeText={(txt) => {
+                  setDateInputText(txt);
+                  const parsedIso = parseFlexibleDateToIso(txt);
+                  if (parsedIso) {
+                    setExpenseDate(parsedIso);
+                  }
+                }}
+                onBlur={() => {
+                  const parsedIso = parseFlexibleDateToIso(dateInputText);
+                  if (parsedIso) {
+                    applyCanonicalDate(parsedIso);
+                  } else {
+                    setDateInputText(formatIsoToDmyNumeric(expenseDate));
+                  }
+                }}
+                placeholder="DD-MM-YYYY"
+                keyboardType="numbers-and-punctuation"
                 style={[styles.input, { flex: 1, borderWidth: 0, paddingHorizontal: 0 }]}
               />
-              <Ionicons name="calendar" size={18} color={T.primary} />
-            </Pressable>
-            <View style={{ flexDirection: 'row', gap: 8, marginTop: 10 }}>
-              <Pressable
-                onPress={() => setExpenseDate(new Date().toISOString().slice(0, 10))}
-                style={[styles.chip, expenseDate === new Date().toISOString().slice(0, 10) && { backgroundColor: T.primary, borderColor: T.primary }]}
-              >
-                <Text style={[styles.chipText, expenseDate === new Date().toISOString().slice(0, 10) && { color: '#fff' }]}>Today</Text>
-              </Pressable>
-              <Pressable
-                onPress={() => {
-                  const y = new Date();
-                  y.setDate(y.getDate() - 1);
-                  setExpenseDate(y.toISOString().slice(0, 10));
-                }}
-                style={styles.chip}
-              >
-                <Text style={styles.chipText}>Yesterday</Text>
+              <Pressable onPress={() => setShowCal(true)} style={{ paddingVertical: 6, paddingLeft: 8 }}>
+                <Ionicons name="calendar" size={18} color={T.primary} />
               </Pressable>
             </View>
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 10, gap: 8, flexWrap: 'wrap' }}>
+              <View style={{ flexDirection: 'row', gap: 8 }}>
+                <Pressable
+                  onPress={() => applyCanonicalDate(getLocalTodayIso())}
+                  style={[styles.chip, expenseDate === getLocalTodayIso() && { backgroundColor: T.primary, borderColor: T.primary }]}
+                >
+                  <Text style={[styles.chipText, expenseDate === getLocalTodayIso() && { color: '#fff' }]}>Today</Text>
+                </Pressable>
+                <Pressable
+                  onPress={() => {
+                    const y = new Date();
+                    y.setDate(y.getDate() - 1);
+                    applyCanonicalDate(getLocalTodayIso(y));
+                  }}
+                  style={styles.chip}
+                >
+                  <Text style={styles.chipText}>Yesterday</Text>
+                </Pressable>
+              </View>
+              <Text style={[styles.muted, { fontWeight: '700', color: T.deepGreen }]}>
+                {formatIsoToDmyNamed(expenseDate)}
+              </Text>
+            </View>
             <Text style={[styles.muted, { marginTop: 8 }]}>
-              Formatted Date: {formatDisplayDate(expenseDate)}
+              {boot.data?.branding.allowFutureDates
+                ? 'Future dates are allowed by organization policy.'
+                : 'Defaults to today. Future dates are restricted unless allowed by Admin.'}
             </Text>
             <CalendarPickerModal
               visible={showCal}
               value={expenseDate}
-              onSelect={setExpenseDate}
+              allowFutureDates={Boolean(boot.data?.branding.allowFutureDates)}
+              onSelect={applyCanonicalDate}
               onClose={() => setShowCal(false)}
             />
           </View>
@@ -1368,7 +1407,7 @@ export function NewExpenseScreen() {
 
             <View style={styles.revSection}>
               <Text style={styles.revSectionTitle}>Expense</Text>
-              <Text style={styles.revRow}>Date: {formatDisplayDate(expenseDate)}</Text>
+              <Text style={styles.revRow}>Date: {formatIsoToDmyNamed(expenseDate)} ({formatIsoToDmyNumeric(expenseDate)})</Text>
               <Text style={styles.revRow}>Category: {expenseType || '—'} • {location || '—'}</Text>
               {cciName ? <Text style={styles.revRow}>CCI Name: {cciName}</Text> : null}
               {modeOfTransport ? <Text style={styles.revRow}>Transport: {modeOfTransport}</Text> : null}

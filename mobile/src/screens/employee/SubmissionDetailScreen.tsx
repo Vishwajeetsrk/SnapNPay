@@ -15,6 +15,7 @@ import { DEFAULT_MOBILE_THEME as T } from '../../constants/theme';
 import type { MainStackParamList } from '../../navigation/types';
 import { flushOfflineQueue, loadOfflineQueue, type QueuedExpenseSubmission } from '../../services/offlineQueue';
 import { getTimelineStepsForLocalQueueItem } from '../../services/submissionState';
+import { formatIsoToDmyNamed, formatIsoToDmyNumeric, parseFlexibleDateToIso } from '../../utils/dateFormat';
 import { readLocalFileSafe } from './syncHelpers';
 
 type Props = NativeStackScreenProps<MainStackParamList, 'SubmissionDetail'>;
@@ -195,9 +196,14 @@ export function SubmissionDetailScreen({ route, navigation }: Props) {
       Alert.alert('Invalid Amount', 'Enter a valid expense amount greater than 0.');
       return;
     }
+    const parsedIsoDate = parseFlexibleDateToIso(editDate) || r.expenseDate;
+    if (editDate.trim() && !parseFlexibleDateToIso(editDate)) {
+      Alert.alert('Invalid Date', 'Enter date as DD-MM-YYYY (e.g. 22-12-2026).');
+      return;
+    }
     await runAction('save-edit', async () => {
       await mobileApi.updateRecord(r.reimbursementId, {
-        expenseDate: editDate.trim() || r.expenseDate,
+        expenseDate: parsedIsoDate,
         expenseType: editType.trim() || r.expenseType,
         location: editLocation.trim() || r.location,
         cciName: editCci.trim() || r.cciName,
@@ -229,7 +235,7 @@ export function SubmissionDetailScreen({ route, navigation }: Props) {
               Timeline: {getTimelineStepsForLocalQueueItem(localItem.syncStatus).join(' → ')}
             </Text>
             <Text style={styles.line}>Draft ID: {localItem.clientRequestId}</Text>
-            <Text style={styles.line}>Date: {String(localItem.payload.expenseDate || '—')}</Text>
+            <Text style={styles.line}>Date: {formatIsoToDmyNamed(String(localItem.payload.expenseDate || ''))} ({formatIsoToDmyNumeric(String(localItem.payload.expenseDate || ''))})</Text>
             <Text style={styles.line}>
               Type: {String(localItem.payload.expenseType || '—')} • {String(localItem.payload.location || '—')}
             </Text>
@@ -263,7 +269,7 @@ export function SubmissionDetailScreen({ route, navigation }: Props) {
       ) : r ? (
         <Card title={r.reimbursementId}>
           <StatusBadge status={r.status} />
-          <Text style={styles.line}>Date: {r.expenseDate}</Text>
+          <Text style={styles.line}>Date: {formatIsoToDmyNamed(r.expenseDate)} ({formatIsoToDmyNumeric(r.expenseDate)})</Text>
           <Text style={styles.line}>Type: {r.expenseType} • {r.location}</Text>
           <Text style={styles.line}>Amount: ₹{r.enteredAmount.toFixed(2)} ({r.amountCheck})</Text>
           <Text style={styles.line}>Details: {r.expenseDetails}</Text>
@@ -362,7 +368,7 @@ export function SubmissionDetailScreen({ route, navigation }: Props) {
                 iconName="create-outline"
                 onPress={() => {
                   if (!editing) {
-                    setEditDate(r.expenseDate || '');
+                    setEditDate(formatIsoToDmyNumeric(r.expenseDate || ''));
                     setEditType(r.expenseType || '');
                     setEditLocation(r.location || '');
                     setEditCci(r.cciName || '');
@@ -382,7 +388,7 @@ export function SubmissionDetailScreen({ route, navigation }: Props) {
                 <TextInput
                   value={editDate}
                   onChangeText={setEditDate}
-                  placeholder="Date (YYYY-MM-DD)"
+                  placeholder="Date (DD-MM-YYYY)"
                   style={[styles.input, { minHeight: 44, marginTop: 0, marginBottom: 0 }]}
                 />
                 <TextInput

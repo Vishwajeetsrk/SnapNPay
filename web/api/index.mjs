@@ -1503,18 +1503,32 @@ var AppsScriptBridgeRepository = class extends MemoryRepository {
   async resolveHealthNotes(actorEmail, options) {
     return this.callBridge("resolveNotes", options, actorEmail);
   }
+  lastSeenSyncSignature = "";
   async getConfigVersion(actorEmail) {
-    return this.callBridge(
+    const cv = await this.callBridge(
       "getConfigVersion",
       {},
       this.getServiceActor(actorEmail)
     );
+    const sig = String(cv.syncSignature || `${cv.version}:${cv.spreadsheetId || ""}`);
+    if (this.lastSeenSyncSignature && sig !== this.lastSeenSyncSignature) {
+      this.bootstrapCache.clear();
+      this.brandingCache = null;
+      this.dropdownCache.clear();
+      this.usersCache = null;
+      this.userCache.clear();
+      this.recordsCache.clear();
+      this.auditsCache.clear();
+      this.healthCache = null;
+    }
+    this.lastSeenSyncSignature = sig;
+    return cv;
   }
   bootstrapCache = /* @__PURE__ */ new Map();
-  async getBootstrapForUser(actorEmail) {
+  async getBootstrapForUser(actorEmail, forceRefresh = false) {
     const cleanActor = String(actorEmail || "").trim().toLowerCase();
     const cached = this.bootstrapCache.get(cleanActor);
-    if (cached && Date.now() < cached.expiresAt) {
+    if (!forceRefresh && cached && Date.now() < cached.expiresAt) {
       return cached.data;
     }
     try {
@@ -6387,12 +6401,13 @@ function createAppServer(env, repo, googleTokenVerifier, firebaseTokenVerifier) 
         return;
       }
       if (method === "GET" && path3 === "/api/bootstrap") {
+        const refresh = url.searchParams.get("refresh") === "1";
         const bridgeCapable = repo;
         let resolvedUser = user;
         let branding;
         let lists;
         if (typeof bridgeCapable.getBootstrapForUser === "function") {
-          const boot = await bridgeCapable.getBootstrapForUser(user.email);
+          const boot = await bridgeCapable.getBootstrapForUser(user.email, refresh);
           resolvedUser = boot.user || user;
           branding = boot.branding;
           lists = boot.lists;

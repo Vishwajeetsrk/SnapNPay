@@ -10,8 +10,9 @@ import { Card, PrimaryButton, ProfileBadge, SkeletonCard, StatusBadge } from '..
 import { DEFAULT_MOBILE_THEME as T } from '../../constants/theme';
 import type { EmployeeTabParamList, MainStackParamList } from '../../navigation/types';
 import { loadOfflineQueue, flushOfflineQueue, readLocalFileSafe, reconcileOfflineQueueWithRecords } from './syncHelpers';
-import { cacheDashboardData, loadCachedDashboardData } from '../../services/offlineQueue';
+import { cacheBootstrapConfig, cacheDashboardData, loadCachedDashboardData } from '../../services/offlineQueue';
 import type { MobileExpenseRecord } from '../../types/models';
+import { formatIsoToDmyNumeric } from '../../utils/dateFormat';
 
 type CachedDashboardSummary = {
   totalCount: number;
@@ -68,12 +69,19 @@ export function HomeScreen() {
     if (retrying) return;
     setRetrying(true);
     try {
-      const [_, freshDash, __, freshRecs] = await Promise.all([
-        boot.refetch(),
+      const [freshBoot, freshDash, __, freshRecs] = await Promise.all([
+        mobileApi.getBootstrap(35000, true).catch(() => null),
         mobileApi.getDashboard(true).catch(() => null),
         reports.refetch(),
         mobileApi.listRecords({ page: 1, pageSize: 50, refresh: 1 }).catch(() => null),
       ]);
+      if (freshBoot?.branding) {
+        qc.setQueryData(['bootstrap'], freshBoot);
+        const sig = `${freshBoot.branding.configVersion || '1'}:${freshBoot.branding.workspaceSpreadsheetId || ''}:${freshBoot.branding.workspaceDriveFolderId || ''}`;
+        void cacheBootstrapConfig(freshBoot, sig);
+      } else {
+        await boot.refetch();
+      }
       if (freshDash?.summary) {
         qc.setQueryData(['dashboard'], freshDash);
         setCachedSummary(freshDash.summary);
@@ -353,7 +361,7 @@ export function HomeScreen() {
             <View style={{ flex: 1 }}>
               <Text style={styles.recTitle}>{r.reimbursementId}</Text>
               <Text style={styles.meta}>
-                {r.expenseDate} • {r.expenseType} • {sym}
+                {formatIsoToDmyNumeric(r.expenseDate)} • {r.expenseType} • {sym}
                 {r.enteredAmount.toFixed(2)}
               </Text>
             </View>

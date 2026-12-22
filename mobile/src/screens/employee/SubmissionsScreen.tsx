@@ -9,6 +9,7 @@ import { mobileExtendedApi } from '../../api/extendedClient';
 import { DriveAttachmentStrip, stripCommentPhotoTag } from '../../components/DriveAttachmentStrip';
 import { Card, EmptyState, PrimaryButton, SkeletonCard, StatusBadge } from '../../components/UiComponents';
 import { DEFAULT_MOBILE_THEME as T } from '../../constants/theme';
+import { formatIsoToDmyNumeric } from '../../utils/dateFormat';
 import type { MainStackParamList } from '../../navigation/types';
 import { type QueuedExpenseSubmission } from '../../services/offlineQueue';
 import { getTimelineStepsForLocalQueueItem } from '../../services/submissionState';
@@ -263,7 +264,7 @@ export function SubmissionsScreen() {
                           <StatusBadge status={qItem.syncStatus} />
                         </View>
                         <Text style={styles.meta}>
-                          {String(p.expenseDate || '')} • {String(p.expenseType || 'Expense')} •{' '}
+                          {formatIsoToDmyNumeric(String(p.expenseDate || ''))} • {String(p.expenseType || 'Expense')} •{' '}
                           {String(p.location || '')}
                         </Text>
                         <Text style={styles.amount}>₹{Number.isFinite(amt) ? amt.toFixed(2) : '0.00'}</Text>
@@ -312,7 +313,7 @@ export function SubmissionsScreen() {
                     <StatusBadge status={item.status} />
                   </View>
                   <Text style={styles.meta}>
-                    {item.name || item.email} • {item.expenseDate} • {item.expenseType} • {item.location}
+                    {item.name || item.email} • {formatIsoToDmyNumeric(item.expenseDate)} • {item.expenseType} • {item.location}
                     {item.targetRow ? ` • Row ${item.targetRow}` : ''}
                   </Text>
                   <Text style={styles.amount}>₹{item.enteredAmount.toFixed(2)}</Text>

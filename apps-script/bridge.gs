@@ -638,10 +638,16 @@ function resolveListRowNumberBridge_(ss, payload) {
     }
 
     if (action === 'getConfigVersion') {
+      const envVer = runtime.environment.configVersion || '1';
+      const activeSsId = typeof ss.getId === 'function' ? ss.getId() : '';
+      const rootDriveId = (typeof getConfig_ === 'function' && getConfig_().rootDriveFolderId) || '';
       return bridgeJsonResponse_({
         ok: true,
         data: {
-          version: runtime.environment.configVersion || '1',
+          version: envVer,
+          spreadsheetId: activeSsId,
+          driveFolderId: rootDriveId,
+          syncSignature: envVer + ':' + activeSsId + ':' + rootDriveId,
           appVersion: runtime.environment.appVersion || '1.0.0',
           maintenanceMode: Boolean(runtime.environment.maintenanceMode)
         }

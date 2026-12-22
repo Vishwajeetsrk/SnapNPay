@@ -307,10 +307,19 @@ function EmployeeTabs({
   );
 }
 
+function buildMobileSyncSignature(branding?: MobileBranding): string {
+  if (!branding) return '';
+  const ver = branding.configVersion || '1';
+  const ssId = branding.workspaceSpreadsheetId || '';
+  const drvId = branding.workspaceDriveFolderId || '';
+  return `${ver}:${ssId}:${drvId}`;
+}
+
 export function RootNavigator() {
   const qc = useQueryClient();
   const [booting, setBooting] = useState(true);
   const [authenticated, setAuthenticated] = useState(false);
+  const forceBootstrapRefreshRef = useRef(false);
   const managerRef = useState(() => new LoadingManager('cold'))[0];
   const [loadState, setLoadState] = useState<LoadingSnapshot>(() => managerRef.getState());
 
@@ -329,16 +338,18 @@ export function RootNavigator() {
 
         activeStage = 'LOADING_CONFIG';
         mgr.startStage('LOADING_CONFIG');
+        const forceRefresh = forceBootstrapRefreshRef.current;
+        forceBootstrapRefreshRef.current = false;
         let fresh;
         try {
-          fresh = await mobileApi.getBootstrap();
+          fresh = await mobileApi.getBootstrap(35000, forceRefresh);
         } catch (err) {
           if (err instanceof ApiError && err.status === 401) {
             const fbTok = await getFreshFirebaseIdToken(true).catch(() => null);
             if (fbTok) {
               const refreshed = await mobileApi.login({ firebaseIdToken: fbTok });
               await saveSessionToken(refreshed.token);
-              fresh = await mobileApi.getBootstrap();
+              fresh = await mobileApi.getBootstrap(35000, forceRefresh);
             } else {
               await clearSessionToken();
               setAuthenticated(false);
@@ -381,7 +392,7 @@ export function RootNavigator() {
 
         activeStage = 'SYNCING_WORKSPACE';
         mgr.startStage('SYNCING_WORKSPACE');
-        await cacheBootstrapConfig(fresh, fresh.branding.configVersion || '');
+        await cacheBootstrapConfig(fresh, buildMobileSyncSignature(fresh.branding));
         mgr.completeStage('SYNCING_WORKSPACE');
 
         activeStage = 'VERIFYING';
@@ -565,8 +576,14 @@ export function RootNavigator() {
       try {
         const ver = await mobileApi.getConfigVersion();
         const cached = await loadCachedBootstrapConfig<{ branding: MobileBranding }>();
-        if (ver.version && cached?.version !== ver.version) {
+        const remoteSig = ver.syncSignature || `${ver.version || '1'}:${ver.spreadsheetId || ''}:${ver.driveFolderId || ''}`;
+        const localSig = cached?.version || buildMobileSyncSignature(cached?.value?.branding);
+        if (!localSig || (remoteSig && localSig !== remoteSig)) {
+          forceBootstrapRefreshRef.current = true;
           void qc.invalidateQueries({ queryKey: ['bootstrap'] });
+          void qc.invalidateQueries({ queryKey: ['records'] });
+          void qc.invalidateQueries({ queryKey: ['dashboard'] });
+          void qc.invalidateQueries({ queryKey: ['reports'] });
         }
         if (includeLists) {
           void qc.invalidateQueries({ queryKey: ['records'] });
@@ -577,6 +594,9 @@ export function RootNavigator() {
         // Offline or transient network pause
       }
     };
+
+    // Check immediately when session becomes active so new Sheets/Rules/Dropdowns apply right away.
+    void performRealtimeRefresh(true);
 
     const fgTimer = setInterval(() => {
       if (AppState.currentState === 'active') {
