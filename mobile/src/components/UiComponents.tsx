@@ -57,7 +57,7 @@ export function PrimaryButton({
 
 export function StatusBadge({ status }: { status: string }) {
   const s = (status || 'PENDING').toUpperCase();
-  const isOk = s === 'SYNCED' || s === 'MATCH' || s === 'UPLOADED' || s === 'PASS';
+  const isOk = s === 'SYNCED' || s === 'MATCH' || s === 'UPLOADED' || s === 'PASS' || s === 'ACTIVE' || s === 'CONNECTED';
   const isWarn =
     s === 'NEEDS_JUSTIFICATION' ||
     s === 'MISMATCH' ||
@@ -72,8 +72,8 @@ export function StatusBadge({ status }: { status: string }) {
       : s === 'FAILED_RETRYABLE' || s === 'RETRYABLE'
         ? 'Retry Needed'
         : s;
-  const bg = isOk ? '#ECFDF5' : isWarn ? '#FEF3C7' : isErr ? '#FEE2E2' : '#F3F4F6';
-  const fg = isOk ? '#047857' : isWarn ? '#92400E' : isErr ? '#991B1B' : '#374151';
+  const bg = isOk ? '#DCFCE7' : isWarn ? '#FEF3C7' : isErr ? '#FEE2E2' : '#F3F4F6';
+  const fg = isOk ? '#166534' : isWarn ? '#92400E' : isErr ? '#991B1B' : '#374151';
   const icon = isOk
     ? 'checkmark-circle'
     : isWarn

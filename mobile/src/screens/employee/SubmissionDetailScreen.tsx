@@ -10,6 +10,7 @@ import {
   stripCommentPhotoTag,
 } from '../../components/DriveAttachmentStrip';
 import { Card, PrimaryButton, SkeletonCard, StatusBadge } from '../../components/UiComponents';
+import { SuccessPopup } from '../../components/SuccessPopup';
 import { DEFAULT_MOBILE_THEME as T } from '../../constants/theme';
 import type { MainStackParamList } from '../../navigation/types';
 import { flushOfflineQueue, loadOfflineQueue, type QueuedExpenseSubmission } from '../../services/offlineQueue';
@@ -31,9 +32,16 @@ export function SubmissionDetailScreen({ route, navigation }: Props) {
   const [note, setNote] = useState('');
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
+  const [editDate, setEditDate] = useState('');
+  const [editType, setEditType] = useState('');
+  const [editLocation, setEditLocation] = useState('');
+  const [editCci, setEditCci] = useState('');
+  const [editTransport, setEditTransport] = useState('');
+  const [editProject, setEditProject] = useState('');
   const [editAmount, setEditAmount] = useState('');
   const [editDetails, setEditDetails] = useState('');
   const [editComments, setEditComments] = useState('');
+  const [popup, setPopup] = useState<{ visible: boolean; title: string; message?: string }>({ visible: false, title: '' });
   const r = q.data?.record;
   const boot = qc.getQueryData<{ user?: { role?: string } }>(['bootstrap']);
   const isAdminOrFinance = boot?.user?.role === 'ADMIN' || boot?.user?.role === 'FINANCE';
@@ -137,12 +145,11 @@ export function SubmissionDetailScreen({ route, navigation }: Props) {
       qc.invalidateQueries({ queryKey: ['record', id] });
       qc.invalidateQueries({ queryKey: ['records'] });
       qc.invalidateQueries({ queryKey: ['dashboard'] });
-      Alert.alert(
-        decision === 'APPROVE' ? 'Approved (Matched)' : 'Mismatch Sent',
-        decision === 'APPROVE'
-          ? 'Expense marked as Matched.'
-          : 'Issue flagged and sent to the employee via email & in-app alert.'
-      );
+      setPopup({
+        visible: true,
+        title: decision === 'APPROVE' ? 'Approved (Matched)' : 'Mismatch Flagged',
+        message: decision === 'APPROVE' ? 'Expense marked as Matched.' : 'Issue flagged and sent to employee via email.',
+      });
     });
   }
 
@@ -160,16 +167,16 @@ export function SubmissionDetailScreen({ route, navigation }: Props) {
             setBusyAction('delete');
             try {
               await mobileExtendedApi.deleteRecord(id);
-              Alert.alert('Expense Deleted', `Claim ${id} and its linked Drive uploads were deleted. The audit log was retained.`, [
-                {
-                  text: 'OK',
-                  onPress: () => {
-                    qc.invalidateQueries({ queryKey: ['records'] });
-                    qc.invalidateQueries({ queryKey: ['dashboard'] });
-                    navigation.goBack();
-                  },
-                },
-              ]);
+              qc.invalidateQueries({ queryKey: ['records'] });
+              qc.invalidateQueries({ queryKey: ['dashboard'] });
+              setPopup({
+                visible: true,
+                title: 'Expense Deleted',
+                message: `Claim ${id} and its linked Drive uploads were deleted.`,
+              });
+              setTimeout(() => {
+                navigation.goBack();
+              }, 1200);
             } catch (err) {
               Alert.alert('Delete Error', err instanceof Error ? err.message : String(err));
             } finally {
@@ -190,6 +197,12 @@ export function SubmissionDetailScreen({ route, navigation }: Props) {
     }
     await runAction('save-edit', async () => {
       await mobileApi.updateRecord(r.reimbursementId, {
+        expenseDate: editDate.trim() || r.expenseDate,
+        expenseType: editType.trim() || r.expenseType,
+        location: editLocation.trim() || r.location,
+        cciName: editCci.trim() || r.cciName,
+        modeOfTransport: editTransport.trim() || r.modeOfTransport,
+        projectAdmin: editProject.trim() || r.projectAdmin,
         enteredAmount: amt,
         expenseDetails: editDetails.trim() || r.expenseDetails,
         comments: editComments.trim(),
@@ -198,7 +211,11 @@ export function SubmissionDetailScreen({ route, navigation }: Props) {
       qc.invalidateQueries({ queryKey: ['record', id] });
       qc.invalidateQueries({ queryKey: ['records'] });
       qc.invalidateQueries({ queryKey: ['dashboard'] });
-      Alert.alert('Saved & Resubmitted', 'Your updated expense is synced.');
+      setPopup({
+        visible: true,
+        title: 'Expense Updated!',
+        message: 'Your changes have been saved and synced directly to Google Sheets.',
+      });
     });
   }
 
@@ -338,13 +355,19 @@ export function SubmissionDetailScreen({ route, navigation }: Props) {
               loading={busyAction === 'comment'}
               disabled={Boolean(busyAction)}
             />
-            {(r.status === 'NEEDS_JUSTIFICATION' || r.amountCheck === 'MISMATCH' || r.amountCheck === 'PENDING') ? (
+            {(r.status === 'NEEDS_JUSTIFICATION' || r.amountCheck === 'MISMATCH' || r.amountCheck === 'PENDING' || isAdminOrFinance) ? (
               <PrimaryButton
                 label={editing ? 'Cancel Edit' : 'Edit & Resubmit Expense'}
                 variant="secondary"
                 iconName="create-outline"
                 onPress={() => {
                   if (!editing) {
+                    setEditDate(r.expenseDate || '');
+                    setEditType(r.expenseType || '');
+                    setEditLocation(r.location || '');
+                    setEditCci(r.cciName || '');
+                    setEditTransport(r.modeOfTransport || '');
+                    setEditProject(r.projectAdmin || '');
                     setEditAmount(String(r.enteredAmount ?? ''));
                     setEditDetails(r.expenseDetails || '');
                     setEditComments(stripCommentPhotoTag(r.comments));
@@ -355,7 +378,43 @@ export function SubmissionDetailScreen({ route, navigation }: Props) {
             ) : null}
             {editing ? (
               <View style={{ gap: 8, marginTop: 6, padding: 10, borderRadius: 12, backgroundColor: '#F8FAFC', borderWidth: 1, borderColor: T.border }}>
-                <Text style={{ fontWeight: '700', fontSize: 13, color: T.deepGreen }}>Edit Expense Details</Text>
+                <Text style={{ fontWeight: '700', fontSize: 13, color: T.deepGreen }}>Edit Full Expense Details</Text>
+                <TextInput
+                  value={editDate}
+                  onChangeText={setEditDate}
+                  placeholder="Date (YYYY-MM-DD)"
+                  style={[styles.input, { minHeight: 44, marginTop: 0, marginBottom: 0 }]}
+                />
+                <TextInput
+                  value={editType}
+                  onChangeText={setEditType}
+                  placeholder="Type of Expense"
+                  style={[styles.input, { minHeight: 44, marginTop: 0, marginBottom: 0 }]}
+                />
+                <TextInput
+                  value={editLocation}
+                  onChangeText={setEditLocation}
+                  placeholder="Location"
+                  style={[styles.input, { minHeight: 44, marginTop: 0, marginBottom: 0 }]}
+                />
+                <TextInput
+                  value={editCci}
+                  onChangeText={setEditCci}
+                  placeholder="CCI Name"
+                  style={[styles.input, { minHeight: 44, marginTop: 0, marginBottom: 0 }]}
+                />
+                <TextInput
+                  value={editTransport}
+                  onChangeText={setEditTransport}
+                  placeholder="Mode of Transport"
+                  style={[styles.input, { minHeight: 44, marginTop: 0, marginBottom: 0 }]}
+                />
+                <TextInput
+                  value={editProject}
+                  onChangeText={setEditProject}
+                  placeholder="Project / Admin"
+                  style={[styles.input, { minHeight: 44, marginTop: 0, marginBottom: 0 }]}
+                />
                 <TextInput
                   value={editAmount}
                   onChangeText={setEditAmount}
@@ -420,6 +479,12 @@ export function SubmissionDetailScreen({ route, navigation }: Props) {
           <Text style={styles.line}>Could not load details for {id}.</Text>
         </Card>
       )}
+      <SuccessPopup
+        visible={popup.visible}
+        title={popup.title}
+        message={popup.message}
+        onClose={() => setPopup({ visible: false, title: '' })}
+      />
     </ScrollView>
   );
 }

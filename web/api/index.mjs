@@ -1157,8 +1157,8 @@ var AppsScriptBridgeRepository = class extends MemoryRepository {
       notesFolderId: String(raw.notesFolderId || "").trim() || void 0,
       defaultProject: String(raw.defaultProject || "").trim(),
       sheetUrl: String(raw.sheetUrl || "").trim() || void 0,
-      driveFolderUrl: String(raw.driveFolderUrl || "").trim() || void 0,
-      notesFolderUrl: String(raw.notesFolderUrl || "").trim() || void 0,
+      driveFolderUrl: String(raw.driveFolderUrl || "").trim() || (String(raw.driveFolderId || "").trim() ? `https://drive.google.com/drive/folders/${encodeURIComponent(String(raw.driveFolderId || "").trim())}` : void 0),
+      notesFolderUrl: String(raw.notesFolderUrl || "").trim() || (String(raw.notesFolderId || "").trim() ? `https://drive.google.com/drive/folders/${encodeURIComponent(String(raw.notesFolderId || "").trim())}` : void 0),
       avatarUrl: String(raw.avatarUrl || "").trim() || void 0,
       createdAt: String(raw.createdAt || now),
       updatedAt: String(raw.updatedAt || now)

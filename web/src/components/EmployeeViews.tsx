@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { LoadingProgress } from './LoadingProgress';
+import { runWithConcurrency } from '../services/loadingManager';
 import { showSuccessPopup } from './ui/SuccessPopup';
 import {
   AlertCircle,
@@ -1152,20 +1154,35 @@ export function NewExpenseView({
         setUploadDoneCount((c) => c + 1);
         return uploaded;
       };
-      const [uploadedBills, uploadedComment] = await Promise.all([
-        Promise.all(
-          bills.map((b, idx) =>
-            b.driveFileId && b.driveUrl
-              ? Promise.resolve({ driveFileId: b.driveFileId, driveUrl: b.driveUrl })
-              : trackUpload(b, idx + 1)
-          )
-        ),
-        commentPhoto
-          ? commentPhoto.driveFileId && commentPhoto.driveUrl
-            ? Promise.resolve({ driveFileId: commentPhoto.driveFileId, driveUrl: commentPhoto.driveUrl })
-            : trackUpload(commentPhoto)
-          : Promise.resolve(null),
-      ]);
+      const uploadTasks: Array<() => Promise<{ kind: 'BILL' | 'COMMENT'; index?: number; doc: { driveFileId: string; driveUrl: string } }>> = [
+        ...bills.map((b, idx) => async () => {
+          if (b.driveFileId && b.driveUrl) {
+            return { kind: 'BILL' as const, index: idx, doc: { driveFileId: b.driveFileId, driveUrl: b.driveUrl } };
+          }
+          const doc = await trackUpload(b, idx + 1);
+          return { kind: 'BILL' as const, index: idx, doc };
+        }),
+        ...(commentPhoto
+          ? [
+              async () => {
+                if (commentPhoto.driveFileId && commentPhoto.driveUrl) {
+                  return {
+                    kind: 'COMMENT' as const,
+                    doc: { driveFileId: commentPhoto.driveFileId, driveUrl: commentPhoto.driveUrl },
+                  };
+                }
+                const doc = await trackUpload(commentPhoto);
+                return { kind: 'COMMENT' as const, doc };
+              },
+            ]
+          : []),
+      ];
+      const taskResults = await runWithConcurrency(uploadTasks, 2);
+      const uploadedBills = taskResults
+        .filter((r): r is { kind: 'BILL'; index: number; doc: { driveFileId: string; driveUrl: string } } => r.kind === 'BILL')
+        .sort((a, b) => a.index - b.index)
+        .map((r) => r.doc);
+      const uploadedComment = taskResults.find((r) => r.kind === 'COMMENT')?.doc || null;
       billsUploadedOk = true;
       if (uploadedBills.length) {
         payload.driveFileId = uploadedBills.map((d) => d.driveFileId).join('\n');
@@ -1661,8 +1678,8 @@ export function NewExpenseView({
           className="card"
           style={{
             marginTop: 14,
-            borderColor: '#FDE047',
-            background: '#FEF9C3',
+            borderColor: outcome.billsCount > 0 ? '#86EFAC' : '#FDE047',
+            background: outcome.billsCount > 0 ? '#ECFDF5' : '#FEF9C3',
           }}
         >
           <div
@@ -1759,43 +1776,52 @@ export function NewExpenseView({
         </div>
       ) : null}
 
-      {busy ? (
-        <div className="card" style={{ marginTop: 12, background: 'var(--warm)', borderColor: 'var(--border)' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 13, fontWeight: 800, color: 'var(--deep-green)' }}>
-            <span>
-              {submitPhase === 'UPLOADING'
-                ? `Step 2/4 • Uploading bills (${uploadDoneCount}/${Math.max(1, uploadTotalCount)})…`
-                : submitPhase === 'SYNCING'
-                  ? 'Step 3/4 • Saving expense to your reimbursement sheet…'
-                  : 'Step 1/4 • Validating expense details…'}
-            </span>
-            <span>{submitElapsedSec}s elapsed</span>
-          </div>
-          <div style={{ fontSize: 12, color: 'var(--secondary)', marginTop: 6, lineHeight: 1.6 }}>
-            <div>✓ Step 1/4 Expense details validated</div>
-            <div>{submitPhase === 'SYNCING' ? '✓' : submitPhase === 'UPLOADING' ? '⏳' : '•'} Step 2/4 Uploading bills ({uploadDoneCount}/{Math.max(0, uploadTotalCount)})</div>
-            <div>{submitPhase === 'SYNCING' ? '⏳' : '•'} Step 3/4 Saving expense to your reimbursement sheet</div>
-            <div>• Step 4/4 Verifying</div>
-          </div>
-          <div className="bar-track" style={{ marginTop: 8, height: 9 }}>
-            <div
-              className="bar-fill"
-              style={{
-                width: `${
-                  submitPhase === 'VALIDATING'
-                    ? 15
-                    : submitPhase === 'SAVING'
-                      ? 25
-                      : submitPhase === 'UPLOADING'
-                        ? Math.min(72, 35 + Math.round((uploadDoneCount / Math.max(1, uploadTotalCount)) * 35))
-                        : 88
-                }%`,
-                transition: 'width 0.35s ease',
-              }}
+      {busy ? (() => {
+        const allFiles = [...bills, ...(commentPhoto ? [commentPhoto] : [])];
+        const avgFilePct = allFiles.length
+          ? Math.round(
+              allFiles.reduce((acc, f) => acc + (f.driveFileId ? 100 : f.progress || 0), 0) /
+                allFiles.length
+            )
+          : 100;
+        const anyVerifying = allFiles.some((f) => f.stage === 'VERIFYING');
+        const realPct =
+          submitPhase === 'VALIDATING'
+            ? 12
+            : submitPhase === 'SAVING'
+              ? 22
+              : submitPhase === 'UPLOADING'
+                ? Math.max(24, Math.min(82, 24 + Math.round(avgFilePct * 0.58)))
+                : 92;
+        const stageSub =
+          submitPhase === 'UPLOADING'
+            ? anyVerifying
+              ? 'Verifying Google Drive...'
+              : `Uploading receipts (${uploadDoneCount} of ${Math.max(1, uploadTotalCount)})...`
+            : submitPhase === 'SYNCING'
+              ? 'Syncing Google Workspace...'
+              : 'Validating expense details...';
+        return (
+          <div className="card" style={{ marginTop: 12, background: 'var(--warm)', borderColor: 'var(--border)' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 13, fontWeight: 800, color: 'var(--deep-green)', marginBottom: 6 }}>
+              <span>{stageSub}</span>
+              <span>{submitElapsedSec}s elapsed</span>
+            </div>
+            <LoadingProgress
+              compact
+              progress={realPct}
+              label=""
+              subtitle={stageSub}
             />
+            <div style={{ fontSize: 12, color: 'var(--secondary)', marginTop: 6, lineHeight: 1.6 }}>
+              <div>✓ Step 1/4 Expense details validated</div>
+              <div>{submitPhase === 'SYNCING' ? '✓' : submitPhase === 'UPLOADING' ? '•' : '•'} Step 2/4 Uploading bills ({uploadDoneCount}/{Math.max(0, uploadTotalCount)})</div>
+              <div>{submitPhase === 'SYNCING' ? '•' : '•'} Step 3/4 Saving expense to Google Sheet</div>
+              <div>• Step 4/4 Verifying workspace</div>
+            </div>
           </div>
-        </div>
-      ) : null}
+        );
+      })() : null}
 
       {previewLightbox ? (
         <div

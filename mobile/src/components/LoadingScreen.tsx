@@ -95,7 +95,10 @@ export function LoadingScreen({
   }, [fadeOpacity, fadeScale, floatY]);
 
   useEffect(() => {
-    if (stage === 'READY' || stage === 'ERROR') return;
+    if (stage === 'READY' || stage === 'ERROR') {
+      setElapsedSec(0);
+      return;
+    }
     const t = setInterval(() => setElapsedSec((s) => s + 1), 1000);
     return () => clearInterval(t);
   }, [stage]);

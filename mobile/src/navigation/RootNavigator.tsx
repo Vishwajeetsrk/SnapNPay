@@ -11,7 +11,8 @@ import { mobileExtendedApi } from '../api/extendedClient';
 import { GuardiansUmbrellaSvg, SnapNPayLogo } from '../components/BrandMark';
 import { PrimaryButton, ProfileBadge } from '../components/UiComponents';
 import { LoadingScreen } from '../components/LoadingScreen';
-import { STAGE_PROGRESS_MAP, type LoadingStage } from '../utils/loadingProgress';
+import { LoadingManager, type LoadingSnapshot } from '../services/loadingManager';
+import { classifyLoadingError, type LoadingStage } from '../utils/loadingProgress';
 import { APP_FONTS, applyMobileBranding, DEFAULT_MOBILE_THEME as T } from '../constants/theme';
 import { IOS_MERRIWEATHER_FAMILY } from '../constants/fontResolver';
 import { ForgotPasswordScreen } from '../screens/auth/ForgotPasswordScreen';
@@ -308,45 +309,92 @@ function EmployeeTabs({
 export function RootNavigator() {
   const qc = useQueryClient();
   const [booting, setBooting] = useState(true);
-  const [bootPct, setBootPct] = useState(14);
   const [authenticated, setAuthenticated] = useState(false);
+  const managerRef = useState(() => new LoadingManager('cold'))[0];
+  const [loadState, setLoadState] = useState<LoadingSnapshot>(() => managerRef.getState());
 
   useEffect(() => {
-    if (!booting) {
-      setBootPct(100);
-      return;
-    }
-    const milestones = [26, 48, 72, 91];
-    let i = 0;
-    const t = setInterval(() => {
-      if (i < milestones.length) {
-        setBootPct(milestones[i]);
-        i += 1;
-      }
-    }, 240);
-    return () => clearInterval(t);
-  }, [booting]);
+    return managerRef.subscribe(setLoadState);
+  }, [managerRef]);
 
   const bootQuery = useQuery({
     queryKey: ['bootstrap'],
     queryFn: async () => {
+      const mgr = managerRef;
+      let activeStage: LoadingStage = 'AUTHENTICATING';
       try {
-        const fresh = await mobileApi.getBootstrap();
+        mgr.startStage('AUTHENTICATING');
+        mgr.completeStage('AUTHENTICATING');
+
+        activeStage = 'LOADING_CONFIG';
+        mgr.startStage('LOADING_CONFIG');
+        let fresh;
+        try {
+          fresh = await mobileApi.getBootstrap();
+        } catch (err) {
+          if (err instanceof ApiError && err.status === 401) {
+            const fbTok = await getFreshFirebaseIdToken(true).catch(() => null);
+            if (fbTok) {
+              const refreshed = await mobileApi.login({ firebaseIdToken: fbTok });
+              await saveSessionToken(refreshed.token);
+              fresh = await mobileApi.getBootstrap();
+            } else {
+              await clearSessionToken();
+              setAuthenticated(false);
+              throw err;
+            }
+          } else {
+            throw err;
+          }
+        }
+        if (!fresh?.branding) {
+          throw new Error('Organization configuration payload is incomplete.');
+        }
+        mgr.completeStage('LOADING_CONFIG');
+
+        activeStage = 'LOADING_PROFILE';
+        mgr.startStage('LOADING_PROFILE');
+        if (!fresh.user?.email) {
+          throw new Error('User profile mapping could not be verified.');
+        }
+        mgr.completeStage('LOADING_PROFILE');
+
+        activeStage = 'LOADING_DROPDOWNS';
+        mgr.startStage('LOADING_DROPDOWNS');
+        if (!Array.isArray(fresh.lists)) {
+          throw new Error('Dropdown configuration failed to load.');
+        }
+        mgr.completeStage('LOADING_DROPDOWNS');
+
+        activeStage = 'LOADING_SUBMISSIONS';
+        mgr.startStage('LOADING_SUBMISSIONS');
+        if (!qc.getQueryData(['records', '', ''])) {
+          try {
+            const rec = await mobileApi.listRecords({ page: 1, pageSize: 10 });
+            qc.setQueryData(['records', '', ''], rec);
+          } catch {
+            // Non-blocking: Submissions screen fetches on mount
+          }
+        }
+        mgr.completeStage('LOADING_SUBMISSIONS');
+
+        activeStage = 'SYNCING_WORKSPACE';
+        mgr.startStage('SYNCING_WORKSPACE');
         await cacheBootstrapConfig(fresh, fresh.branding.configVersion || '');
+        mgr.completeStage('SYNCING_WORKSPACE');
+
+        activeStage = 'VERIFYING';
+        mgr.startStage('VERIFYING');
+        mgr.completeStage('VERIFYING');
+        mgr.completeStage('READY');
+        if (__DEV__ && mgr.getState().totalDurationMs !== undefined) {
+          console.info(
+            `[SnapNPay Mobile Startup] mode=${mgr.getState().startupMode} totalMs=${mgr.getState().totalDurationMs}`
+          );
+        }
         return fresh;
       } catch (err) {
-        if (err instanceof ApiError && err.status === 401) {
-          const fbTok = await getFreshFirebaseIdToken(true).catch(() => null);
-          if (fbTok) {
-            const refreshed = await mobileApi.login({ firebaseIdToken: fbTok });
-            await saveSessionToken(refreshed.token);
-            const retryFresh = await mobileApi.getBootstrap();
-            await cacheBootstrapConfig(retryFresh, retryFresh.branding.configVersion || '');
-            return retryFresh;
-          }
-          await clearSessionToken();
-          setAuthenticated(false);
-        }
+        mgr.failStage(activeStage, err);
         throw err;
       }
     },
@@ -389,19 +437,37 @@ export function RootNavigator() {
   useEffect(() => {
     let mounted = true;
     (async () => {
+      const mgr = managerRef;
+      mgr.reset('cold');
+      mgr.completeStage('INITIALIZING');
       try {
-        const [token, cached] = await Promise.all([
-          getSessionToken().catch(() => null),
-          loadCachedBootstrapConfig<{ user: MobileUser; branding: MobileBranding; lists: MobileDropdownOption[] }>().catch(() => null),
-        ]);
-        if (cached?.value) {
+        mgr.startStage('RESTORING_SESSION');
+        const token = await getSessionToken().catch(() => null);
+        mgr.completeStage('RESTORING_SESSION');
+
+        mgr.startStage('RESTORING_CACHE');
+        const cached = await loadCachedBootstrapConfig<{
+          user: MobileUser;
+          branding: MobileBranding;
+          lists: MobileDropdownOption[];
+        }>().catch(() => null);
+
+        if (cached?.value?.user && cached?.value?.branding) {
           qc.setQueryData(['bootstrap'], cached.value);
+          mgr.reset('cached');
+          mgr.completeStage('INITIALIZING');
+          mgr.completeStage('RESTORING_SESSION');
+          mgr.completeStage('RESTORING_CACHE');
+          mgr.completeStage('READY');
+        } else {
+          mgr.completeStage('RESTORING_CACHE');
         }
         if (mounted) {
           setAuthenticated(Boolean(token));
           setBooting(false);
         }
-      } catch {
+      } catch (err) {
+        mgr.failStage('RESTORING_SESSION', err);
         if (mounted) {
           setAuthenticated(false);
           setBooting(false);
@@ -411,7 +477,7 @@ export function RootNavigator() {
     return () => {
       mounted = false;
     };
-  }, [qc]);
+  }, [qc, managerRef]);
 
   // Keep Firebase ID token synced & refresh server-driven config version on foreground
   useEffect(() => {
@@ -533,20 +599,11 @@ export function RootNavigator() {
   }, [authenticated, qc]);
 
   if (booting) {
-    const bootStage: LoadingStage =
-      bootPct >= 100
-        ? 'READY'
-        : bootPct >= 75
-          ? 'SYNCING_WORKSPACE'
-          : bootPct >= 45
-            ? 'LOADING_DROPDOWNS'
-            : bootPct >= 25
-              ? 'LOADING_CONFIG'
-              : 'AUTHENTICATING';
     return (
       <LoadingScreen
-        stage={bootStage}
-        targetProgress={Math.max(1, bootPct)}
+        stage={loadState.stage}
+        targetProgress={loadState.progress}
+        subtitle={loadState.subtitle}
       />
     );
   }
@@ -554,23 +611,28 @@ export function RootNavigator() {
   if (authenticated && bootQuery.isLoading && !bootQuery.data) {
     return (
       <LoadingScreen
-        stage="SYNCING_WORKSPACE"
-        targetProgress={STAGE_PROGRESS_MAP.SYNCING_WORKSPACE}
+        stage={loadState.stage === 'ERROR' ? 'LOADING_CONFIG' : loadState.stage}
+        targetProgress={loadState.progress}
+        subtitle={loadState.subtitle}
       />
     );
   }
 
   if (authenticated && bootQuery.isError && !bootQuery.data) {
-    const errMsg =
-      bootQuery.error instanceof Error
-        ? bootQuery.error.message
-        : 'Unable to load your SnapNPay profile and workspace rules.';
+    const info = classifyLoadingError(bootQuery.error);
     return (
       <LoadingScreen
         stage="ERROR"
         targetProgress={0}
-        errorMessage={errMsg}
-        onRetry={() => void bootQuery.refetch()}
+        errorCode={loadState.errorCode || info.code}
+        errorMessage={loadState.errorMessage || info.message}
+        onRetry={() => {
+          managerRef.reset('cold');
+          managerRef.completeStage('INITIALIZING');
+          managerRef.completeStage('RESTORING_SESSION');
+          managerRef.completeStage('RESTORING_CACHE');
+          void bootQuery.refetch();
+        }}
         onSignOut={() => void handleSignOut()}
       />
     );

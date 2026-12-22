@@ -5,6 +5,7 @@ interface LoadingProgressProps {
   label?: string;
   subtitle?: string;
   isSlow?: boolean;
+  compact?: boolean;
 }
 
 export function LoadingProgress({
@@ -12,12 +13,20 @@ export function LoadingProgress({
   label = 'LOADING...',
   subtitle,
   isSlow = false,
+  compact = false,
 }: LoadingProgressProps) {
   const safeProgress = clampLoadingProgress(progress);
 
   return (
-    <div className="snp-loader-progress-wrap">
-      <div className="snp-loader-status-label">{label}</div>
+    <div className="snp-loader-progress-wrap" style={compact ? { width: '100%' } : undefined}>
+      {label ? (
+        <div
+          className="snp-loader-status-label"
+          style={compact ? { fontSize: 11.5, letterSpacing: '0.12em', marginBottom: 8, textAlign: 'left' } : undefined}
+        >
+          {label}
+        </div>
+      ) : null}
       <div
         className="snp-loader-track"
         role="progressbar"
@@ -32,7 +41,7 @@ export function LoadingProgress({
         />
       </div>
       <div className="snp-loader-meta-row">
-        <span className="snp-loader-subtitle">{isSlow && subtitle ? subtitle : ''}</span>
+        <span className="snp-loader-subtitle">{(isSlow || compact) && subtitle ? subtitle : ''}</span>
         <span className="snp-loader-pct">{safeProgress}%</span>
       </div>
     </div>

@@ -83,7 +83,7 @@ function mapUserRow_(row, hMap) {
 }
 
 function getAllUsers_(ss, forceRefresh) {
-  const canCache = (typeof isMainSpreadsheetInstance_ === 'function' ? isMainSpreadsheetInstance_(ss) : !ss) && typeof cacheGetJson_ === 'function';
+  const canCache = !ss && typeof cacheGetJson_ === 'function';
   if (!forceRefresh && canCache) {
     const cached = cacheGetJson_(CACHE_KEYS_.USERS);
     if (Array.isArray(cached)) return cached;
@@ -125,6 +125,16 @@ function getUserRecordByEmail_(email, ss) {
   for (let i = 0; i < users.length; i++) {
     if (users[i].email === target) {
       return users[i];
+    }
+  }
+  const prefix = target.split('@')[0].toLowerCase().trim();
+  if (prefix && prefix !== 'user' && prefix !== 'test') {
+    for (let j = 0; j < users.length; j++) {
+      const uEmail = String(users[j].email || '').toLowerCase().trim();
+      const uName = String(users[j].name || '').toLowerCase().trim();
+      if (!uEmail && uName && uName === prefix) {
+        return users[j];
+      }
     }
   }
   return null;

@@ -21,6 +21,8 @@ import { z } from 'zod';
 import { mobileApi } from '../../api/client';
 import { mobileExtendedApi } from '../../api/extendedClient';
 import { Card, PrimaryButton } from '../../components/UiComponents';
+import { LoadingProgress } from '../../components/LoadingProgress';
+import { runWithConcurrency } from '../../services/loadingManager';
 import { DEFAULT_MOBILE_THEME as T } from '../../constants/theme';
 import { sqliteGetCache, sqliteSetCache } from '../../db/sqlite';
 import type { EmployeeTabParamList, MainStackParamList } from '../../navigation/types';
@@ -44,6 +46,7 @@ import {
   type LocalAttachmentDraft,
 } from '../../services/offlineQueue';
 import { readLocalFileSafe } from './syncHelpers';
+import { SuccessPopup } from '../../components/SuccessPopup';
 import {
   buildFailureOutcome,
   buildOfflineOutcome,
@@ -501,6 +504,7 @@ export function NewExpenseScreen() {
   const [isOnline, setIsOnline] = useState(true);
   const [submitPhase, setSubmitPhase] = useState<SubmitButtonPhase>('READY');
   const [outcome, setOutcome] = useState<SubmissionOutcomeState | null>(null);
+  const [showSuccessToast, setShowSuccessToast] = useState(false);
   const activeClientRequestIdRef = useRef<string | null>(null);
   const submitLockRef = useRef(false);
   const submitting =
@@ -916,20 +920,35 @@ export function NewExpenseScreen() {
       }
 
       if (!isRetry) setSubmitPhase('UPLOADING');
-      const [uploadedBills, cdoc] = await Promise.all([
-        Promise.all(
-          billFiles.map((file, idx) =>
-            file.driveFileId && file.driveUrl
-              ? Promise.resolve({ driveFileId: file.driveFileId, driveUrl: file.driveUrl })
-              : uploadSingleFile(file, 'BILL', reqId, idx + 1)
-          )
-        ),
-        commentFile
-          ? commentFile.driveFileId && commentFile.driveUrl
-            ? Promise.resolve(commentFile)
-            : uploadSingleFile(commentFile, 'COMMENT', reqId)
-          : Promise.resolve(null),
-      ]);
+      const uploadTasks: Array<() => Promise<{ kind: 'BILL' | 'COMMENT'; index?: number; doc: { driveFileId: string; driveUrl: string } }>> = [
+        ...billFiles.map((file, idx) => async () => {
+          if (file.driveFileId && file.driveUrl) {
+            return { kind: 'BILL' as const, index: idx, doc: { driveFileId: file.driveFileId, driveUrl: file.driveUrl } };
+          }
+          const doc = await uploadSingleFile(file, 'BILL', reqId, idx + 1);
+          return { kind: 'BILL' as const, index: idx, doc };
+        }),
+        ...(commentFile
+          ? [
+              async () => {
+                if (commentFile.driveFileId && commentFile.driveUrl) {
+                  return {
+                    kind: 'COMMENT' as const,
+                    doc: { driveFileId: commentFile.driveFileId, driveUrl: commentFile.driveUrl },
+                  };
+                }
+                const doc = await uploadSingleFile(commentFile, 'COMMENT', reqId);
+                return { kind: 'COMMENT' as const, doc };
+              },
+            ]
+          : []),
+      ];
+      const taskResults = await runWithConcurrency(uploadTasks, 2);
+      const uploadedBills = taskResults
+        .filter((r): r is { kind: 'BILL'; index: number; doc: { driveFileId: string; driveUrl: string } } => r.kind === 'BILL')
+        .sort((a, b) => a.index - b.index)
+        .map((r) => r.doc);
+      const cdoc = taskResults.find((r) => r.kind === 'COMMENT')?.doc || null;
       billsUploadedOk = true;
 
       if (uploadedBills.length) {
@@ -993,6 +1012,7 @@ export function NewExpenseScreen() {
       qc.invalidateQueries({ queryKey: ['records'] });
 
       setSubmitPhase('SUCCESS');
+      setShowSuccessToast(true);
       setOutcome(
         buildOnlineSuccessOutcome({
           reimbursementId: res.record.reimbursementId,
@@ -1381,20 +1401,49 @@ export function NewExpenseScreen() {
               ) : null}
             </View>
 
-            {submitting ? (
-              <View style={styles.revSection}>
-                <Text style={styles.revSectionTitle}>
-                  {submitPhase === 'UPLOADING'
-                    ? 'Step 2/4 • Uploading bills to Google Drive…'
-                    : submitPhase === 'SYNCING'
-                      ? 'Step 3/4 • Saving expense to your reimbursement sheet…'
-                      : 'Step 1/4 • Validating expense details…'}
-                </Text>
-                <Text style={[styles.revRow, { fontSize: 12, color: T.muted }]}>
-                  {submitElapsedSec}s elapsed
-                </Text>
-              </View>
-            ) : null}
+            {submitting ? (() => {
+              const allFiles = [...billFiles, ...(commentFile ? [commentFile] : [])];
+              const doneCount = allFiles.filter((f) => Boolean(f.driveFileId)).length;
+              const avgPct = allFiles.length
+                ? Math.round(
+                    allFiles.reduce((acc, f) => acc + (f.driveFileId ? 100 : f.progress || 0), 0) /
+                      allFiles.length
+                  )
+                : 100;
+              const anyVerifying = allFiles.some((f) => f.stage === 'VERIFYING');
+              const realPct =
+                submitPhase === 'VALIDATING'
+                  ? 12
+                  : submitPhase === 'SAVING'
+                    ? 22
+                    : submitPhase === 'UPLOADING'
+                      ? Math.max(24, Math.min(82, 24 + Math.round(avgPct * 0.58)))
+                      : 92;
+              const stageSub =
+                submitPhase === 'UPLOADING'
+                  ? anyVerifying
+                    ? 'Verifying Google Drive...'
+                    : `Uploading receipts (${doneCount} of ${Math.max(1, allFiles.length)})...`
+                  : submitPhase === 'SYNCING'
+                    ? 'Syncing Google Workspace...'
+                    : 'Validating expense details...';
+              return (
+                <View style={styles.revSection}>
+                  <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <Text style={styles.revSectionTitle}>{stageSub}</Text>
+                    <Text style={[styles.revRow, { fontSize: 12, color: T.muted }]}>
+                      {submitElapsedSec}s elapsed
+                    </Text>
+                  </View>
+                  <LoadingProgress
+                    compact
+                    progress={realPct}
+                    label=""
+                    subtitle={stageSub}
+                  />
+                </View>
+              );
+            })() : null}
           </View>
         ) : null}
 
@@ -1587,6 +1636,12 @@ export function NewExpenseScreen() {
           </View>
         </Card>
       ) : null}
+      <SuccessPopup
+        visible={showSuccessToast}
+        title="Expense Submitted Successfully!"
+        message="Your claim was saved and synced directly to Google Sheets."
+        onClose={() => setShowSuccessToast(false)}
+      />
     </ScrollView>
   );
 }

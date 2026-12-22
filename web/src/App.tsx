@@ -10,7 +10,8 @@ import { clearAllWebCaches, readWebCache, writeWebCache } from './cache';
 import type { WebBrandingFull, WebUserFull } from './extendedApi';
 import { signOutWebFirebase } from './firebase';
 import { LoadingScreen } from './components/LoadingScreen';
-import { STAGE_PROGRESS_MAP, type LoadingStage } from './utils/loadingProgress';
+import { LoadingManager, type LoadingSnapshot } from './services/loadingManager';
+import { type LoadingStage } from './utils/loadingProgress';
 import { CorbelNavShell, type NavTabId } from './components/CorbelNavShell';
 import { LoginView } from './components/LoginView';
 import { SuccessPopupHost } from './components/ui/SuccessPopup';
@@ -40,8 +41,12 @@ export function App() {
   const [configVersion, setConfigVersion] = useState<string>(initialCache?.branding?.configVersion || '');
   const [tab, setTab] = useState<NavTabId>('HOME');
   const [loading, setLoading] = useState(false);
-  const [loadStage, setLoadStage] = useState<LoadingStage>('INITIALIZING');
-  const [bootError, setBootError] = useState('');
+  const managerRef = useState(() => new LoadingManager(initialCache ? 'cached' : 'cold'))[0];
+  const [loadState, setLoadState] = useState<LoadingSnapshot>(() => managerRef.getState());
+
+  useEffect(() => {
+    return managerRef.subscribe(setLoadState);
+  }, [managerRef]);
 
 function sanitizeBrandColor(color?: string, fallback = '#142847'): string {
   const clean = String(color || '').trim();
@@ -64,47 +69,121 @@ function sanitizeBrandColor(color?: string, fallback = '#142847'): string {
   }, [branding]);
 
   const loadBootstrap = useCallback(async () => {
-    const hasCache = Boolean(readWebCache<CachedBootstrap>('bootstrap'));
+    const cached = readWebCache<CachedBootstrap>('bootstrap');
+    const hasCache = Boolean(cached?.user && cached?.branding);
+    const mgr = managerRef;
+    let activeStage: LoadingStage = 'INITIALIZING';
+    mgr.reset(hasCache ? 'cached' : 'cold');
+    mgr.completeStage('INITIALIZING');
+
     setLoading((prev) => prev || !hasCache);
-    setLoadStage('AUTHENTICATING');
-    setBootError('');
     try {
-      setLoadStage('LOADING_CONFIG');
-      const bootPromise = webApi.getBootstrap();
-      setLoadStage('SYNCING_WORKSPACE');
-      const boot = await bootPromise;
-      setLoadStage('VERIFYING');
-      const bFull = boot.branding as WebBrandingFull;
-      const uFull = boot.user as WebUserFull;
-      setLoadStage('READY');
-      if (!hasCache) {
-        await new Promise((resolve) => window.setTimeout(resolve, 180));
+      activeStage = 'RESTORING_SESSION';
+      mgr.startStage('RESTORING_SESSION');
+      const token = getWebToken();
+      if (!token) {
+        throw new WebApiError(401, 'SNP-AUTH-001', 'No active SnapNPay session found.');
       }
-      setUser(uFull);
-      setBranding(bFull);
-      setLists(boot.lists);
-      setConfigVersion(bFull.configVersion || '');
+      mgr.completeStage('RESTORING_SESSION');
+
+      activeStage = 'RESTORING_CACHE';
+      mgr.startStage('RESTORING_CACHE');
+      if (hasCache && cached) {
+        setUser(cached.user);
+        setBranding(cached.branding);
+        setLists(cached.lists || []);
+        setConfigVersion(cached.branding.configVersion || '');
+        mgr.completeStage('RESTORING_CACHE');
+        mgr.completeStage('READY');
+        setLoading(false);
+      } else {
+        mgr.completeStage('RESTORING_CACHE');
+      }
+
+      activeStage = 'AUTHENTICATING';
+      mgr.startStage('AUTHENTICATING');
+      mgr.completeStage('AUTHENTICATING');
+
+      activeStage = 'LOADING_CONFIG';
+      mgr.startStage('LOADING_CONFIG');
+      const boot = await webApi.getBootstrap();
+      const bFull = boot.branding as WebBrandingFull;
+      if (!bFull || !bFull.organizationName) {
+        throw new Error('Organization configuration payload is incomplete.');
+      }
+      mgr.completeStage('LOADING_CONFIG');
+
+      activeStage = 'LOADING_PROFILE';
+      mgr.startStage('LOADING_PROFILE');
+      const uFull = boot.user as WebUserFull;
+      if (!uFull || !uFull.email) {
+        throw new Error('User profile mapping could not be verified.');
+      }
+      mgr.completeStage('LOADING_PROFILE');
+
+      activeStage = 'LOADING_DROPDOWNS';
+      mgr.startStage('LOADING_DROPDOWNS');
+      if (!Array.isArray(boot.lists)) {
+        throw new Error('Dropdown configuration failed to load.');
+      }
+      mgr.completeStage('LOADING_DROPDOWNS');
+
+      activeStage = 'LOADING_SUBMISSIONS';
+      mgr.startStage('LOADING_SUBMISSIONS');
+      if (!hasCache && !readWebCache('my_submissions')) {
+        try {
+          const rec = await webApi.listRecords({ page: 1, pageSize: 10 });
+          if (Array.isArray(rec.items)) {
+            writeWebCache('my_submissions', rec.items);
+          }
+        } catch {
+          // Non-blocking: submissions view will retry on open
+        }
+      }
+      mgr.completeStage('LOADING_SUBMISSIONS');
+
+      activeStage = 'SYNCING_WORKSPACE';
+      mgr.startStage('SYNCING_WORKSPACE');
       writeWebCache<CachedBootstrap>('bootstrap', {
         user: uFull,
         branding: bFull,
         lists: boot.lists,
       });
+      mgr.completeStage('SYNCING_WORKSPACE');
+
+      activeStage = 'VERIFYING';
+      mgr.startStage('VERIFYING');
+      setUser(uFull);
+      setBranding(bFull);
+      setLists(boot.lists);
+      setConfigVersion(bFull.configVersion || '');
+      mgr.completeStage('VERIFYING');
+
+      mgr.completeStage('READY');
+      if (import.meta.env.DEV && mgr.getState().totalDurationMs !== undefined) {
+        console.info(
+          `[SnapNPay Startup] mode=${mgr.getState().startupMode} totalMs=${mgr.getState().totalDurationMs}`
+        );
+      }
+      if (!hasCache) {
+        await new Promise((resolve) => window.setTimeout(resolve, 140));
+      }
     } catch (err) {
       if (err instanceof WebApiError && (err.status === 401 || err.status === 403)) {
         clearAllWebCaches();
         setWebToken(null);
         setHasToken(false);
       } else {
-        const cached = readWebCache<CachedBootstrap>('bootstrap');
-        if (!cached || !cached.user || !cached.branding) {
-          setLoadStage('ERROR');
-          setBootError(err instanceof Error ? err.message : 'Unable to connect to SnapNPay API. Please retry.');
+        const latestCached = readWebCache<CachedBootstrap>('bootstrap');
+        if (!latestCached || !latestCached.user || !latestCached.branding) {
+          const isOffline = typeof navigator !== 'undefined' && !navigator.onLine;
+          mgr.failStage(activeStage, err, isOffline);
         }
       }
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [managerRef]);
 
   useEffect(() => {
     if (hasToken) {
@@ -176,8 +255,13 @@ function sanitizeBrandColor(color?: string, fallback = '#142847'): string {
   if (loading && (!user || !branding)) {
     return (
       <LoadingScreen
-        stage={loadStage}
-        targetProgress={STAGE_PROGRESS_MAP[loadStage]}
+        stage={loadState.stage}
+        targetProgress={loadState.progress}
+        subtitle={loadState.subtitle}
+        errorCode={loadState.errorCode}
+        errorMessage={loadState.errorMessage}
+        onRetry={() => void loadBootstrap()}
+        onSignOut={() => void handleSignOut()}
       />
     );
   }
@@ -187,7 +271,8 @@ function sanitizeBrandColor(color?: string, fallback = '#142847'): string {
       <LoadingScreen
         stage="ERROR"
         targetProgress={0}
-        errorMessage={bootError || 'SnapNPay could not load your profile and organization rules.'}
+        errorCode={loadState.errorCode || 'SNP-LOAD-008'}
+        errorMessage={loadState.errorMessage || 'SnapNPay could not load your profile and organization rules.'}
         onRetry={() => void loadBootstrap()}
         onSignOut={() => void handleSignOut()}
       />

@@ -37,7 +37,15 @@ export function LoadingScreen({
     let rafId = 0;
 
     const step = () => {
+      const reduced =
+        typeof window !== 'undefined' &&
+        window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
       const cur = currentRef.current;
+      if (reduced || target < cur) {
+        currentRef.current = target;
+        setDisplayProgress(target);
+        return;
+      }
       if (cur < target) {
         const delta = Math.max(0.35, (target - cur) * 0.14);
         const next = Math.min(target, cur + delta);
@@ -57,7 +65,10 @@ export function LoadingScreen({
   }, [targetProgress, stage]);
 
   useEffect(() => {
-    if (stage === 'READY' || stage === 'ERROR') return;
+    if (stage === 'READY' || stage === 'ERROR') {
+      setElapsedSec(0);
+      return;
+    }
     const timer = setInterval(() => {
       setElapsedSec((s) => s + 1);
     }, 1000);

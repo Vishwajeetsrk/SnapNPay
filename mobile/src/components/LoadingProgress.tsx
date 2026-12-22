@@ -7,6 +7,7 @@ interface LoadingProgressProps {
   label?: string;
   subtitle?: string;
   isSlow?: boolean;
+  compact?: boolean;
 }
 
 export function LoadingProgress({
@@ -14,6 +15,7 @@ export function LoadingProgress({
   label = 'LOADING...',
   subtitle,
   isSlow = false,
+  compact = false,
 }: LoadingProgressProps) {
   const { width } = useWindowDimensions();
   const safeProgress = clampLoadingProgress(progress);
@@ -43,8 +45,17 @@ export function LoadingProgress({
   });
 
   return (
-    <View style={[styles.wrap, { width: trackWidth }]}>
-      <Text style={styles.label}>{label}</Text>
+    <View style={[styles.wrap, compact ? { width: '100%', marginTop: 6, alignItems: 'stretch' } : { width: trackWidth }]}>
+      {label ? (
+        <Text
+          style={[
+            styles.label,
+            compact ? { fontSize: 11.5, letterSpacing: 1.2, marginBottom: 8, textAlign: 'left' } : undefined,
+          ]}
+        >
+          {label}
+        </Text>
+      ) : null}
       <View
         style={styles.track}
         accessible
@@ -56,7 +67,7 @@ export function LoadingProgress({
       </View>
       <View style={styles.metaRow}>
         <Text style={styles.subtitle} numberOfLines={1}>
-          {isSlow && subtitle ? subtitle : ''}
+          {(isSlow || compact) && subtitle ? subtitle : ''}
         </Text>
         <Text style={styles.pct}>{safeProgress}%</Text>
       </View>
