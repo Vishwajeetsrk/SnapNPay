@@ -1481,6 +1481,22 @@ var AppsScriptBridgeRepository = class extends MemoryRepository {
     if (cached && cached.expiresAt > Date.now()) {
       return cached.result;
     }
+    const isUnfilteredFirstPage = !filter.query && !filter.status && !filter.category && !filter.dateFrom && !filter.dateTo && (filter.page || 1) === 1;
+    const requestedSize = Math.max(1, Number(filter.pageSize || 20));
+    if (isUnfilteredFirstPage) {
+      for (const [k, entry] of this.recordsCache.entries()) {
+        if (!k.startsWith(`${actor}|`) || entry.expiresAt <= Date.now()) continue;
+        if (entry.result.items.length >= requestedSize || entry.result.total === entry.result.items.length) {
+          return {
+            ...entry.result,
+            page: 1,
+            pageSize: requestedSize,
+            totalPages: Math.max(1, Math.ceil(entry.result.total / requestedSize)),
+            items: entry.result.items.slice(0, requestedSize)
+          };
+        }
+      }
+    }
     const res = await this.callBridge(
       "listRecords",
       { filter },

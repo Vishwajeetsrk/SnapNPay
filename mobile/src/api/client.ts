@@ -177,6 +177,7 @@ export const mobileApi = {
         mismatchCount: number;
         failedCount: number;
         unreadNotifications: number;
+        byCategory?: Record<string, { count: number; amount: number }>;
         recentRecords: MobileExpenseRecord[];
       };
     }>(`/api/dashboard${refresh ? '?refresh=1' : ''}`, {}, 35000),

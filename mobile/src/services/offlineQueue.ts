@@ -373,6 +373,15 @@ export async function loadCachedDashboardData<T>(): Promise<T | null> {
   return res ? res.value : null;
 }
 
+export async function cacheRecordsData(data: unknown): Promise<void> {
+  await sqliteSetCache('records_list', data);
+}
+
+export async function loadCachedRecordsData<T>(): Promise<T | null> {
+  const res = await sqliteGetCache<T>('records_list');
+  return res ? res.value : null;
+}
+
 export async function isAutoSyncEnabled(): Promise<boolean> {
   try {
     const res = await sqliteGetCache<{ enabled?: boolean }>('auto_sync_enabled');

@@ -10,7 +10,13 @@ import { Card, PrimaryButton, ProfileBadge, SkeletonCard, StatusBadge } from '..
 import { DEFAULT_MOBILE_THEME as T } from '../../constants/theme';
 import type { EmployeeTabParamList, MainStackParamList } from '../../navigation/types';
 import { loadOfflineQueue, flushOfflineQueue, readLocalFileSafe, reconcileOfflineQueueWithRecords } from './syncHelpers';
-import { cacheBootstrapConfig, cacheDashboardData, isDeviceOnlineNow, loadCachedDashboardData } from '../../services/offlineQueue';
+import {
+  cacheBootstrapConfig,
+  cacheDashboardData,
+  isAutoSyncEnabled,
+  isDeviceOnlineNow,
+  loadCachedDashboardData,
+} from '../../services/offlineQueue';
 import type { MobileExpenseRecord } from '../../types/models';
 import { formatIsoToDmyNumeric } from '../../utils/dateFormat';
 
@@ -24,6 +30,7 @@ type CachedDashboardSummary = {
   failedCount: number;
   unreadNotifications: number;
   recentRecords: MobileExpenseRecord[];
+  byCategory?: Record<string, { count: number; amount: number }>;
 };
 
 export function HomeScreen() {
@@ -33,7 +40,6 @@ export function HomeScreen() {
 
   const boot = useQuery({ queryKey: ['bootstrap'], queryFn: () => mobileApi.getBootstrap() });
   const dash = useQuery({ queryKey: ['dashboard'], queryFn: () => mobileApi.getDashboard() });
-  const reports = useQuery({ queryKey: ['reports'], queryFn: () => mobileApi.getReports() });
 
   const [queuedCount, setQueuedCount] = useState(0);
   const [syncingQueue, setSyncingQueue] = useState(false);
@@ -44,9 +50,8 @@ export function HomeScreen() {
     const q = await loadOfflineQueue();
     setQueuedCount(q.length);
     if (q.length > 0 && !syncingQueue) {
-      void isDeviceOnlineNow().then((online) => {
-        if (online) void handleFlushQueue();
-      });
+      const [online, auto] = await Promise.all([isDeviceOnlineNow(), isAutoSyncEnabled()]);
+      if (online && auto) void handleFlushQueue();
     }
   }
 
@@ -74,10 +79,9 @@ export function HomeScreen() {
     if (retrying) return;
     setRetrying(true);
     try {
-      const [freshBoot, freshDash, __, freshRecs] = await Promise.all([
+      const [freshBoot, freshDash, freshRecs] = await Promise.all([
         mobileApi.getBootstrap(35000, true).catch(() => null),
         mobileApi.getDashboard(true).catch(() => null),
-        reports.refetch(),
         mobileApi.listRecords({ page: 1, pageSize: 50, refresh: 1 }).catch(() => null),
       ]);
       if (freshBoot?.branding) {
@@ -108,7 +112,7 @@ export function HomeScreen() {
     setSyncingQueue(true);
     try {
       const res = await flushOfflineQueue(
-        async (att) => {
+        async (att, clientRequestId) => {
           if (att.driveFileId && att.driveUrl) {
             return { driveFileId: att.driveFileId, driveUrl: att.driveUrl };
           }
@@ -118,6 +122,7 @@ export function HomeScreen() {
             mimeType: att.mimeType,
             base64Content: base64,
             kind: att.kind,
+            recordId: clientRequestId,
           });
           return { driveFileId: up.document.driveFileId, driveUrl: up.document.driveUrl };
         },
@@ -146,7 +151,7 @@ export function HomeScreen() {
   const totalCount = sum?.totalCount ?? 0;
 
   const categoryBars = useMemo(() => {
-    const entries = Object.entries(reports.data?.report.byCategory || {})
+    const entries = Object.entries(sum?.byCategory || {})
       .sort((a, b) => b[1].amount - a[1].amount)
       .slice(0, 5);
     const maxAmt = entries.reduce((m, [, v]) => Math.max(m, v.amount), 1);
@@ -156,7 +161,7 @@ export function HomeScreen() {
       amount: val.amount,
       pct: Math.max(8, Math.round((val.amount / maxAmt) * 100)),
     }));
-  }, [reports.data?.report.byCategory]);
+  }, [sum?.byCategory]);
 
   const statusDistribution = useMemo(() => {
     const matched = sum?.matchedCount ?? 0;

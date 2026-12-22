@@ -27,10 +27,26 @@ export function SubmissionDetailScreen({ route, navigation }: Props) {
   const { id } = route.params;
   const isLocalDraft = id.startsWith('MOB-') || id.startsWith('WEB-');
   const qc = useQueryClient();
+
+  const cachedFallbackRecord = (() => {
+    if (!id || isLocalDraft) return undefined;
+    const direct = qc.getQueryData<{ record?: import('../../types/models').MobileExpenseRecord }>(['record', id])?.record;
+    if (direct) return direct;
+    const listQueries = qc.getQueriesData<{ items?: import('../../types/models').MobileExpenseRecord[] }>({ queryKey: ['records'] });
+    for (const [, data] of listQueries) {
+      const hit = data?.items?.find((item) => item.reimbursementId === id);
+      if (hit) return hit;
+    }
+    const dash = qc.getQueryData<{ summary?: { recentRecords?: import('../../types/models').MobileExpenseRecord[] } }>(['dashboard']);
+    return dash?.summary?.recentRecords?.find((item) => item.reimbursementId === id);
+  })();
+
   const q = useQuery({
     queryKey: ['record', id],
     queryFn: () => mobileApi.getRecord(id),
     enabled: Boolean(id) && !isLocalDraft,
+    placeholderData: cachedFallbackRecord ? { record: cachedFallbackRecord } : undefined,
+    retry: 1,
   });
   const [localItem, setLocalItem] = useState<QueuedExpenseSubmission | null>(null);
   const [note, setNote] = useState('');
@@ -48,7 +64,7 @@ export function SubmissionDetailScreen({ route, navigation }: Props) {
   const [editComments, setEditComments] = useState('');
   const [previewModal, setPreviewModal] = useState<{ uri: string; name: string } | null>(null);
   const [popup, setPopup] = useState<{ visible: boolean; title: string; message?: string }>({ visible: false, title: '' });
-  const r = q.data?.record;
+  const r = q.data?.record ?? cachedFallbackRecord;
   const boot = qc.getQueryData<{ user?: { role?: string } }>(['bootstrap']);
   const isAdminOrFinance = boot?.user?.role === 'ADMIN' || boot?.user?.role === 'FINANCE';
 
@@ -148,9 +164,19 @@ export function SubmissionDetailScreen({ route, navigation }: Props) {
         decision,
         issueNote: decision === 'MISMATCH' ? note.trim() : undefined,
       });
-      if (res?.record) {
-        qc.setQueryData(['record', id], { record: res.record });
-      }
+      const updatedRec = res?.record || {
+        ...r,
+        amountCheck: decision === 'APPROVE' ? 'MATCH' : 'MISMATCH',
+        status: decision === 'APPROVE' ? 'SYNCED' : 'NEEDS_JUSTIFICATION',
+      };
+      qc.setQueryData(['record', id], { record: updatedRec });
+      qc.setQueriesData<{ items?: import('../../types/models').MobileExpenseRecord[]; total?: number; page?: number; totalPages?: number }>(
+        { queryKey: ['records'] },
+        (old) =>
+          old?.items
+            ? { ...old, items: old.items.map((item) => (item.reimbursementId === updatedRec.reimbursementId ? { ...item, ...updatedRec } : item)) }
+            : old
+      );
       qc.invalidateQueries({ queryKey: ['record', id] });
       qc.invalidateQueries({ queryKey: ['records'] });
       void qc.refetchQueries({ queryKey: ['records'] });
@@ -596,6 +622,15 @@ export function SubmissionDetailScreen({ route, navigation }: Props) {
                 />
               </View>
             ) : null}
+        </Card>
+      ) : q.isError ? (
+        <Card title="Could Not Load Details">
+          <Text style={styles.line}>
+            {q.error instanceof Error ? q.error.message : `Unable to load ${id} right now. Check connection and retry.`}
+          </Text>
+          <View style={{ marginTop: 12 }}>
+            <PrimaryButton label="Retry Now" iconName="refresh-outline" onPress={() => void q.refetch()} />
+          </View>
         </Card>
       ) : (
         <Card title="Record Not Found">

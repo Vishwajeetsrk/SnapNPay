@@ -12,7 +12,9 @@ import { DEFAULT_MOBILE_THEME as T } from '../../constants/theme';
 import { formatIsoToDmyNumeric } from '../../utils/dateFormat';
 import type { MainStackParamList } from '../../navigation/types';
 import {
+  cacheRecordsData,
   isAutoSyncEnabled,
+  loadCachedRecordsData,
   setAutoSyncEnabled,
   type QueuedExpenseSubmission,
 } from '../../services/offlineQueue';
@@ -40,6 +42,12 @@ export function SubmissionsScreen() {
   const [syncing, setSyncing] = useState(false);
   const [autoSync, setAutoSync] = useState(true);
   const [lastSyncedAt, setLastSyncedAt] = useState('');
+  const [cachedRecordsPage, setCachedRecordsPage] = useState<{
+    items: import('../../types/models').MobileExpenseRecord[];
+    total: number;
+    page: number;
+    totalPages: number;
+  } | null>(null);
   const spinAnim = useRef(new Animated.Value(0)).current;
 
   const refreshQueue = useCallback(async () => {
@@ -49,6 +57,14 @@ export function SubmissionsScreen() {
 
   useEffect(() => {
     void isAutoSyncEnabled().then(setAutoSync);
+    void loadCachedRecordsData<{
+      items: import('../../types/models').MobileExpenseRecord[];
+      total: number;
+      page: number;
+      totalPages: number;
+    }>().then((cached) => {
+      if (cached?.items?.length) setCachedRecordsPage(cached);
+    });
   }, []);
 
   async function toggleAutoSyncMode() {
@@ -74,6 +90,7 @@ export function SubmissionsScreen() {
   const recordsQuery = useQuery({
     queryKey: ['records', debouncedQuery, statusFilter],
     queryFn: () => mobileApi.listRecords({ query: debouncedQuery, status: apiStatusFilter, page: 1, pageSize: 100 }),
+    placeholderData: !debouncedQuery && !statusFilter && cachedRecordsPage ? cachedRecordsPage : undefined,
     refetchInterval: 90_000,
     staleTime: 30_000,
   });
@@ -92,10 +109,14 @@ export function SubmissionsScreen() {
   useEffect(() => {
     if (!recordsQuery.data?.items) return;
     setLastSyncedAt(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }));
+    if (!debouncedQuery && !statusFilter && recordsQuery.data.items.length) {
+      setCachedRecordsPage(recordsQuery.data);
+      void cacheRecordsData(recordsQuery.data);
+    }
     void reconcileOfflineQueueWithRecords(recordsQuery.data.items).then((pruned) => {
       if (pruned > 0) void refreshQueue();
     });
-  }, [recordsQuery.data?.items, refreshQueue]);
+  }, [recordsQuery.data, debouncedQuery, statusFilter, refreshQueue]);
 
   useFocusEffect(
     useCallback(() => {

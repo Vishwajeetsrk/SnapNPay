@@ -29,8 +29,8 @@ android {
         applicationId 'org.godreams.snapnpay'
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 43
-        versionName "3.4.9"
+        versionCode 44
+        versionName "3.4.10"
         vectorDrawables.useSupportLibrary = true
     }
 
