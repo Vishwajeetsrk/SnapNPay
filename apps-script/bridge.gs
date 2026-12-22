@@ -999,6 +999,75 @@ function resolveListRowNumberBridge_(ss, payload) {
       return withScriptLock_(function() {
         updateRegistryById_(id, cleanPatch, ss);
         const updated = findRegistryById_(id, ss);
+        const touchedNoteFields = Boolean(
+          cleanPatch.amountCheck !== undefined ||
+          cleanPatch.ocrAmount !== undefined ||
+          cleanPatch.difference !== undefined ||
+          cleanPatch.errorMessage !== undefined ||
+          cleanPatch.comments !== undefined ||
+          cleanPatch.enteredAmount !== undefined
+        );
+        if (
+          touchedNoteFields &&
+          updated &&
+          updated.sheetName &&
+          Number(updated.targetRow || 0) >= 3 &&
+          typeof buildEmployeeRowNote_ === 'function' &&
+          typeof findSheetByNameCompat_ === 'function'
+        ) {
+          try {
+            const empSh = findSheetByNameCompat_(ss, updated.sheetName);
+            const rowNum = Number(updated.targetRow);
+            if (empSh && rowNum <= empSh.getLastRow()) {
+              const headerInfo = typeof normalizeHeaderMap_ === 'function' ? normalizeHeaderMap_(empSh) : { map: {} };
+              const map = headerInfo.map || {};
+              const commentsCol = typeof firstColumn_ === 'function' ? firstColumn_(map, ['Comments']) : 0;
+              const amtCol = typeof firstColumn_ === 'function' ? firstColumn_(map, ['Amount (INR)']) : 0;
+              const noteCol = commentsCol || amtCol;
+              if (noteCol > 0) {
+                const symbol = (runtime && runtime.organization && runtime.organization.currency_symbol) || '₹';
+                const checkUp = String(updated.amountCheck || 'PENDING').trim().toUpperCase();
+                const statusLabel = checkUp === 'MATCH' ? 'APPROVED (MATCH)' : checkUp;
+                const billCount = String(updated.driveUrl || '').split(/\n+/).map(function(s) { return s.trim(); }).filter(Boolean).length;
+                const billFilePart = billCount > 0
+                  ? 'Bill File: ' + (billCount === 1 ? 'Attached' : billCount + ' attached')
+                  : 'Bill File: None';
+                const enteredAmtNum = Number(updated.enteredAmount || 0);
+                const hasOcrAmt = updated.ocrAmount !== '' && updated.ocrAmount !== null && updated.ocrAmount !== undefined;
+                const ocrAmtNum = hasOcrAmt ? Number(updated.ocrAmount) : enteredAmtNum;
+                const ocrDetailPart = checkUp === 'MATCH'
+                  ? 'Approved: ' + formatMoney_(ocrAmtNum, symbol) + ' (Checked by ' + actor.email + ')'
+                  : hasOcrAmt
+                    ? 'OCR Bill: ' + formatMoney_(ocrAmtNum, symbol) + (updated.difference !== '' && updated.difference !== null && updated.difference !== undefined ? ' | Diff: ' + formatMoney_(Number(updated.difference), symbol) : '')
+                    : 'OCR Amount: Manual Review';
+                const rawComments = String(updated.comments || '');
+                const photoMatch = rawComments.match(/\[Photo:\s*(https?:\/\/[^\]\s]+)\]/i);
+                const commentUrlVal = String(updated.commentUrl || (photoMatch ? photoMatch[1] : '') || '').trim();
+                const noteText = buildEmployeeRowNote_({
+                  reimbursementId: updated.reimbursementId || id,
+                  statusLabel: statusLabel,
+                  enteredLabel: formatMoney_(enteredAmtNum, symbol),
+                  billFilePart: billFilePart,
+                  ocrDetailPart: ocrDetailPart,
+                  gpayUrl: String(updated.gpayUrl || ''),
+                  commentUrl: commentUrlVal,
+                  amountResult: {
+                    provider: updated.ocrProvider || (checkUp === 'MATCH' ? 'ADMIN_APPROVED' : 'MANUAL'),
+                    reason: checkUp === 'MATCH'
+                      ? 'APPROVED_BY_ADMIN (' + actor.email + ')'
+                      : checkUp === 'MISMATCH'
+                        ? 'FLAGGED_BY_ADMIN (' + actor.email + ')'
+                        : '',
+                    errorDetail: checkUp === 'MISMATCH' ? String(updated.errorMessage || '') : ''
+                  }
+                });
+                empSh.getRange(rowNum, noteCol).setNote(noteText);
+              }
+            }
+          } catch (noteSyncErr) {
+            // Non-fatal: Registry row is updated safely.
+          }
+        }
         if (adminActor && String(cleanPatch.amountCheck || '').toUpperCase() === 'MISMATCH' && typeof sendTemplatedNotification_ === 'function') {
           try {
             sendTemplatedNotification_('MISMATCH_NEEDS_JUSTIFICATION', rec.email, {

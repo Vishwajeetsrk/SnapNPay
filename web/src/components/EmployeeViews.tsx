@@ -164,14 +164,14 @@ interface DashboardSummary {
 function StatusPill({ status }: { status: string }) {
   const s = (status || 'PENDING').toUpperCase();
   const cls =
-    s === 'SYNCED' || s === 'MATCH' || s === 'PASS' || s === 'UPLOADED' || s === 'ACTIVE' || s === 'CONNECTED'
+    s === 'APPROVED' || s === 'SYNCED' || s === 'MATCH' || s === 'PASS' || s === 'UPLOADED' || s === 'ACTIVE' || s === 'CONNECTED'
       ? 'badge badge-ok'
       : s.includes('JUSTIFICATION') || s === 'MISMATCH' || s === 'WARNING'
         ? 'badge badge-warn'
         : s.includes('FAIL') || s === 'CRITICAL'
           ? 'badge badge-err'
           : 'badge badge-muted';
-  return <span className={cls}>{s.replace(/_/g, ' ')}</span>;
+  return <span className={cls}>{s === 'APPROVED' ? 'Approved ✓' : s.replace(/_/g, ' ')}</span>;
 }
 
 function readRawBase64(file: File): Promise<string> {
@@ -2310,9 +2310,17 @@ export function SubmissionsView({ user, lists = [] }: { user?: WebUserFull; list
     setRefreshing(true);
     setErr('');
     try {
-      const res = await webApi.listRecords({ query, status, page: 1, pageSize: 30, refresh: manualRefresh });
+      const res = await webApi.listRecords({
+        query,
+        status: status === 'APPROVED' ? '' : status,
+        page: 1,
+        pageSize: 50,
+        refresh: manualRefresh,
+      });
       const rows = (res.items as WebExpenseRecordFull[]).filter(
-        (r) => !['DUPLICATE_REMOVED', 'DELETED_IN_SHEET'].includes(String(r.status || '').toUpperCase())
+        (r) =>
+          !['DUPLICATE_REMOVED', 'DELETED_IN_SHEET'].includes(String(r.status || '').toUpperCase()) &&
+          (status !== 'APPROVED' || String(r.amountCheck || '').toUpperCase() === 'MATCH')
       );
       setItems(rows);
       reconcileLocalWebQueue(rows);
@@ -2351,6 +2359,7 @@ export function SubmissionsView({ user, lists = [] }: { user?: WebUserFull; list
           </div>
           <select className="select" style={{ width: 200 }} value={status} onChange={(e) => setStatus(e.target.value)}>
             <option value="">All Statuses</option>
+            <option value="APPROVED">APPROVED ✓</option>
             <option value="SYNCED">SYNCED</option>
             <option value="NEEDS_JUSTIFICATION">NEEDS JUSTIFICATION</option>
             <option value="PROCESSING">PROCESSING</option>
@@ -2563,8 +2572,15 @@ export function SubmissionsView({ user, lists = [] }: { user?: WebUserFull; list
                   {r.expenseDate} • {r.expenseType} • {r.location} • Row {r.targetRow ?? 'Pending'}
                 </div>
               </div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                 <strong style={{ fontSize: 16, color: 'var(--green)' }}>₹{r.enteredAmount.toFixed(2)}</strong>
+                {String(r.amountCheck || '').toUpperCase() === 'MATCH' ? (
+                  <span className="badge badge-ok">Approved ✓</span>
+                ) : String(r.amountCheck || '').toUpperCase() === 'MISMATCH' ? (
+                  <StatusPill status="MISMATCH" />
+                ) : String(r.status || '').toUpperCase() === 'SYNCED' ? (
+                  <span className="badge badge-muted">Pending Check</span>
+                ) : null}
                 <StatusPill status={r.status} />
               </div>
             </div>

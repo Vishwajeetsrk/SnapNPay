@@ -26,7 +26,7 @@ import {
   removeQueuedSubmission,
 } from './syncHelpers';
 
-const STATUS_FILTERS = ['', 'SYNCED', 'NEEDS_JUSTIFICATION', 'PROCESSING', 'FAILED_RETRYABLE'];
+const STATUS_FILTERS = ['', 'APPROVED', 'SYNCED', 'NEEDS_JUSTIFICATION', 'PROCESSING', 'FAILED_RETRYABLE'];
 
 export function SubmissionsScreen() {
   const nav = useNavigation<NativeStackNavigationProp<MainStackParamList>>();
@@ -70,12 +70,21 @@ export function SubmissionsScreen() {
     void refreshQueue();
   }, [refreshQueue]);
 
+  const apiStatusFilter = statusFilter === 'APPROVED' ? '' : statusFilter;
   const recordsQuery = useQuery({
     queryKey: ['records', debouncedQuery, statusFilter],
-    queryFn: () => mobileApi.listRecords({ query: debouncedQuery, status: statusFilter, page: 1, pageSize: 100 }),
+    queryFn: () => mobileApi.listRecords({ query: debouncedQuery, status: apiStatusFilter, page: 1, pageSize: 100 }),
     refetchInterval: 90_000,
     staleTime: 30_000,
   });
+
+  const displayedItems = useMemo(() => {
+    const items = recordsQuery.data?.items || [];
+    if (statusFilter === 'APPROVED') {
+      return items.filter((item) => String(item.amountCheck || '').toUpperCase() === 'MATCH');
+    }
+    return items;
+  }, [recordsQuery.data?.items, statusFilter]);
 
   const refetchRecordsRef = useRef(recordsQuery.refetch);
   refetchRecordsRef.current = recordsQuery.refetch;
@@ -128,7 +137,7 @@ export function SubmissionsScreen() {
   async function handleAnimatedRefresh() {
     await refreshQueue();
     try {
-      const fresh = await mobileApi.listRecords({ query: debouncedQuery, status: statusFilter, page: 1, pageSize: 100, refresh: 1 });
+      const fresh = await mobileApi.listRecords({ query: debouncedQuery, status: apiStatusFilter, page: 1, pageSize: 100, refresh: 1 });
       qc.setQueryData(['records', debouncedQuery, statusFilter], fresh);
       if (fresh.items) {
         await reconcileOfflineQueueWithRecords(fresh.items);
@@ -150,7 +159,7 @@ export function SubmissionsScreen() {
     const qLower = debouncedQuery.toLowerCase();
     return localQueue.filter((item) => {
       const st = String(item.syncStatus || 'SAVED_OFFLINE').toUpperCase();
-      if (statusFilter === 'SYNCED' || statusFilter === 'NEEDS_JUSTIFICATION') return false;
+      if (statusFilter === 'APPROVED' || statusFilter === 'SYNCED' || statusFilter === 'NEEDS_JUSTIFICATION') return false;
       if (statusFilter === 'FAILED_RETRYABLE' && st !== 'FAILED' && st !== 'RETRYABLE') return false;
       if (!qLower) return true;
       const hay = `${item.clientRequestId} ${String(item.payload.expenseType || '')} ${String(item.payload.location || '')} ${String(item.payload.expenseDetails || '')}`.toLowerCase();
@@ -264,7 +273,7 @@ export function SubmissionsScreen() {
         </View>
       ) : (
         <FlatList
-          data={recordsQuery.data?.items || []}
+          data={displayedItems}
           keyExtractor={(item) => item.reimbursementId}
           initialNumToRender={10}
           maxToRenderPerBatch={10}
@@ -365,13 +374,25 @@ export function SubmissionsScreen() {
           renderItem={({ item }) => {
             const stUpper = String(item.status || '').toUpperCase();
             if (stUpper === 'DUPLICATE_REMOVED' || stUpper === 'DELETED_IN_SHEET') return null;
+            const checkUpper = String(item.amountCheck || 'PENDING').toUpperCase();
+            const isApproved = checkUpper === 'MATCH';
+            const isMismatch = checkUpper === 'MISMATCH';
             const cleanComment = stripCommentPhotoTag(item.comments);
             return (
               <Pressable onPress={() => nav.navigate('SubmissionDetail', { id: item.reimbursementId })}>
                 <Card>
                   <View style={styles.row}>
                     <Text style={styles.id}>{item.reimbursementId}</Text>
-                    <StatusBadge status={item.status} />
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+                      {isApproved ? (
+                        <StatusBadge status="APPROVED" />
+                      ) : isMismatch ? (
+                        <StatusBadge status="MISMATCH" />
+                      ) : stUpper === 'SYNCED' ? (
+                        <StatusBadge status="PENDING_CHECK" />
+                      ) : null}
+                      <StatusBadge status={item.status} />
+                    </View>
                   </View>
                   <Text style={styles.meta}>
                     {item.name || item.email} • {formatIsoToDmyNumeric(item.expenseDate)} • {item.expenseType} • {item.location}

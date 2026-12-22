@@ -144,17 +144,21 @@ export function SubmissionDetailScreen({ route, navigation }: Props) {
       return;
     }
     await runAction(`review-${decision}`, async () => {
-      await mobileApi.adminReviewRecord(r.reimbursementId, {
+      const res = await mobileApi.adminReviewRecord(r.reimbursementId, {
         decision,
         issueNote: decision === 'MISMATCH' ? note.trim() : undefined,
       });
+      if (res?.record) {
+        qc.setQueryData(['record', id], { record: res.record });
+      }
       qc.invalidateQueries({ queryKey: ['record', id] });
       qc.invalidateQueries({ queryKey: ['records'] });
+      void qc.refetchQueries({ queryKey: ['records'] });
       qc.invalidateQueries({ queryKey: ['dashboard'] });
       setPopup({
         visible: true,
         title: decision === 'APPROVE' ? 'Approved (Matched)' : 'Mismatch Flagged',
-        message: decision === 'APPROVE' ? 'Expense marked as Matched.' : 'Issue flagged and sent to employee via email.',
+        message: decision === 'APPROVE' ? 'Expense marked Approved in Submissions & Google Sheet.' : 'Issue flagged and sent to employee via email.',
       });
     });
   }
@@ -328,7 +332,18 @@ export function SubmissionDetailScreen({ route, navigation }: Props) {
         <SkeletonCard rows={5} />
       ) : r ? (
         <Card title={r.reimbursementId}>
-          <StatusBadge status={r.status} />
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap', marginBottom: 4 }}>
+            <StatusBadge status={r.status} />
+            <StatusBadge
+              status={
+                String(r.amountCheck || '').toUpperCase() === 'MATCH'
+                  ? 'APPROVED'
+                  : String(r.amountCheck || '').toUpperCase() === 'MISMATCH'
+                    ? 'MISMATCH'
+                    : 'PENDING_CHECK'
+              }
+            />
+          </View>
           <Text style={styles.line}>Date: {formatIsoToDmyNamed(r.expenseDate)} ({formatIsoToDmyNumeric(r.expenseDate)})</Text>
           <Text style={styles.line}>Type: {r.expenseType} • {r.location}</Text>
           <Text style={styles.line}>Amount: ₹{r.enteredAmount.toFixed(2)} ({r.amountCheck})</Text>
@@ -548,8 +563,16 @@ export function SubmissionDetailScreen({ route, navigation }: Props) {
             {isAdminOrFinance ? (
               <View style={{ gap: 8, marginTop: 6, paddingTop: 10, borderTopWidth: 1, borderTopColor: T.border }}>
                 <Text style={{ fontWeight: '700', fontSize: 12.5, color: T.deepGreen }}>Admin Quick Review</Text>
+                {String(r.amountCheck || '').toUpperCase() === 'MATCH' ? (
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 10, paddingVertical: 8, borderRadius: 10, backgroundColor: '#DCFCE7', borderWidth: 1, borderColor: '#86EFAC' }}>
+                    <Ionicons name="checkmark-done-circle" size={18} color="#166534" />
+                    <Text style={{ color: '#166534', fontWeight: '700', fontSize: 12.5 }}>
+                      Expense Approved (Checked &amp; Matched)
+                    </Text>
+                  </View>
+                ) : null}
                 <PrimaryButton
-                  label="Approve (Mark Matched)"
+                  label={String(r.amountCheck || '').toUpperCase() === 'MATCH' ? 'Approved (Matched) ✓' : 'Approve (Mark Matched)'}
                   iconName="checkmark-done-outline"
                   onPress={() => void handleAdminReview('APPROVE')}
                   loading={busyAction === 'review-APPROVE'}
