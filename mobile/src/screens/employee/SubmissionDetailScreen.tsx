@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from 'react';
-import { Alert, Image, Linking, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import React, { useEffect, useMemo, useState } from 'react';
+import { ActivityIndicator, Alert, Image, Linking, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import Ionicons from 'react-native-vector-icons/Ionicons';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -10,6 +10,11 @@ import {
   extractCommentPhotoUrls,
   stripCommentPhotoTag,
 } from '../../components/DriveAttachmentStrip';
+import {
+  buildMobileFieldOptionMap,
+  getOptionsForFieldMobile,
+  SearchableDropdownField,
+} from '../../components/MobileDropdownField';
 import { Card, PrimaryButton, SkeletonCard, StatusBadge } from '../../components/UiComponents';
 import { GlassCalendarModal } from '../../components/GlassCalendarModal';
 import { SuccessPopup } from '../../components/SuccessPopup';
@@ -51,6 +56,7 @@ export function SubmissionDetailScreen({ route, navigation }: Props) {
   const [localItem, setLocalItem] = useState<QueuedExpenseSubmission | null>(null);
   const [note, setNote] = useState('');
   const [busyAction, setBusyAction] = useState<string | null>(null);
+  const [actionElapsedSec, setActionElapsedSec] = useState(0);
   const [editing, setEditing] = useState(false);
   const [showEditCal, setShowEditCal] = useState(false);
   const [editDate, setEditDate] = useState('');
@@ -65,8 +71,39 @@ export function SubmissionDetailScreen({ route, navigation }: Props) {
   const [previewModal, setPreviewModal] = useState<{ uri: string; name: string } | null>(null);
   const [popup, setPopup] = useState<{ visible: boolean; title: string; message?: string }>({ visible: false, title: '' });
   const r = q.data?.record ?? cachedFallbackRecord;
-  const boot = qc.getQueryData<{ user?: { role?: string } }>(['bootstrap']);
+
+  const bootstrapQuery = useQuery({
+    queryKey: ['bootstrap'],
+    queryFn: () => mobileApi.getBootstrap(),
+    staleTime: 5 * 60_000,
+    retry: 1,
+  });
+  const boot = bootstrapQuery.data ?? qc.getQueryData<{
+    user?: { role?: string };
+    branding?: { allowFutureDates?: boolean; maxAmountInr?: number; currencySymbol?: string };
+    lists?: Array<{ field: string; value: string; displayLabel?: string; active?: boolean }>;
+  }>(['bootstrap']);
   const isAdminOrFinance = boot?.user?.role === 'ADMIN' || boot?.user?.role === 'FINANCE';
+
+  const byFieldMap = useMemo(() => buildMobileFieldOptionMap(boot?.lists || []), [boot?.lists]);
+  const typeOptions = useMemo(() => getOptionsForFieldMobile(byFieldMap, 'Type of expense'), [byFieldMap]);
+  const locationOptions = useMemo(() => getOptionsForFieldMobile(byFieldMap, 'Location'), [byFieldMap]);
+  const cciOptions = useMemo(() => getOptionsForFieldMobile(byFieldMap, 'CCI Name'), [byFieldMap]);
+  const transportOptions = useMemo(() => getOptionsForFieldMobile(byFieldMap, 'Mode of transport'), [byFieldMap]);
+  const projectOptions = useMemo(() => getOptionsForFieldMobile(byFieldMap, 'Project/Admin'), [byFieldMap]);
+
+  useEffect(() => {
+    if (!busyAction) {
+      setActionElapsedSec(0);
+      return;
+    }
+    const started = Date.now();
+    setActionElapsedSec(1);
+    const iv = setInterval(() => {
+      setActionElapsedSec(Math.max(1, Math.round((Date.now() - started) / 1000)));
+    }, 1000);
+    return () => clearInterval(iv);
+  }, [busyAction]);
 
   useEffect(() => {
     if (!isLocalDraft) return;
@@ -231,31 +268,57 @@ export function SubmissionDetailScreen({ route, navigation }: Props) {
       Alert.alert('Invalid Amount', 'Enter a valid expense amount greater than 0.');
       return;
     }
+    if (!editType.trim() || !editLocation.trim()) {
+      Alert.alert('Required Fields', 'Select both Type of Expense and Location.');
+      return;
+    }
     const parsedIsoDate = parseFlexibleDateToIso(editDate) || r.expenseDate;
     if (editDate.trim() && !parseFlexibleDateToIso(editDate)) {
       Alert.alert('Invalid Date', 'Enter date as DD-MM-YYYY (e.g. 22-12-2026).');
       return;
     }
     await runAction('save-edit', async () => {
-      await mobileApi.updateRecord(r.reimbursementId, {
+      const started = Date.now();
+      const res = await mobileApi.updateRecord(r.reimbursementId, {
         expenseDate: parsedIsoDate,
         expenseType: editType.trim() || r.expenseType,
         location: editLocation.trim() || r.location,
-        cciName: editCci.trim() || r.cciName,
-        modeOfTransport: editTransport.trim() || r.modeOfTransport,
-        projectAdmin: editProject.trim() || r.projectAdmin,
+        cciName: editCci.trim(),
+        modeOfTransport: editTransport.trim(),
+        projectAdmin: editProject.trim(),
         enteredAmount: amt,
         expenseDetails: editDetails.trim() || r.expenseDetails,
         comments: editComments.trim(),
       });
+      const elapsedSec = ((Date.now() - started) / 1000).toFixed(1);
+      const updatedRec = res?.record || {
+        ...r,
+        expenseDate: parsedIsoDate,
+        expenseType: editType.trim() || r.expenseType,
+        location: editLocation.trim() || r.location,
+        cciName: editCci.trim(),
+        modeOfTransport: editTransport.trim(),
+        projectAdmin: editProject.trim(),
+        enteredAmount: amt,
+        expenseDetails: editDetails.trim() || r.expenseDetails,
+        comments: editComments.trim(),
+      };
+      qc.setQueryData(['record', id], { record: updatedRec });
+      qc.setQueriesData<{ items?: import('../../types/models').MobileExpenseRecord[]; total?: number; page?: number; totalPages?: number }>(
+        { queryKey: ['records'] },
+        (old) =>
+          old?.items
+            ? { ...old, items: old.items.map((item) => (item.reimbursementId === updatedRec.reimbursementId ? { ...item, ...updatedRec } : item)) }
+            : old
+      );
       setEditing(false);
       qc.invalidateQueries({ queryKey: ['record', id] });
       qc.invalidateQueries({ queryKey: ['records'] });
       qc.invalidateQueries({ queryKey: ['dashboard'] });
       setPopup({
         visible: true,
-        title: 'Expense Updated!',
-        message: 'Your changes have been saved and synced directly to Google Sheets.',
+        title: 'Expense Updated & Sheet Synced!',
+        message: `Saved directly to Google Sheet${updatedRec.targetRow ? ` (Row ${updatedRec.targetRow})` : ''} in ${elapsedSec}s.`,
       });
     });
   }
@@ -496,92 +559,136 @@ export function SubmissionDetailScreen({ route, navigation }: Props) {
             </View>
           )}
             {editing && (isAdminOrFinance || String(r.amountCheck || 'PENDING').toUpperCase() !== 'MATCH') ? (
-              <View style={{ gap: 8, marginTop: 6, padding: 10, borderRadius: 12, backgroundColor: '#F8FAFC', borderWidth: 1, borderColor: T.border }}>
-                <Text style={{ fontWeight: '700', fontSize: 13, color: T.deepGreen }}>Edit Full Expense Details</Text>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                  <TextInput
-                    value={editDate}
-                    onChangeText={setEditDate}
-                    placeholder="Date (DD-MM-YYYY)"
-                    style={[styles.input, { flex: 1, minHeight: 44, marginTop: 0, marginBottom: 0 }]}
-                  />
-                  <Pressable
-                    onPress={() => setShowEditCal(true)}
-                    style={{
-                      width: 44,
-                      height: 44,
-                      borderRadius: 12,
-                      backgroundColor: '#07080A',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                    }}
-                    accessibilityLabel="Open glass calendar"
-                  >
-                    <Ionicons name="calendar-outline" size={20} color="#46C8D7" />
-                  </Pressable>
+              <View style={styles.editCard}>
+                <Text style={styles.editSectionTitle}>Edit Full Expense Details</Text>
+
+                <View>
+                  <Text style={styles.editFieldLabel}>Date of Expense *</Text>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                    <TextInput
+                      value={editDate}
+                      onChangeText={setEditDate}
+                      placeholder="DD-MM-YYYY"
+                      style={[styles.editInput, { flex: 1, minWidth: 0 }]}
+                    />
+                    <Pressable
+                      onPress={() => setShowEditCal(true)}
+                      style={styles.editCalBtn}
+                      accessibilityLabel="Open glass calendar"
+                    >
+                      <Ionicons name="calendar-outline" size={20} color="#46C8D7" />
+                    </Pressable>
+                  </View>
                 </View>
+
                 <GlassCalendarModal
                   visible={showEditCal}
                   value={parseFlexibleDateToIso(editDate) || (r.expenseDate || '')}
-                  allowFutureDates={true}
+                  allowFutureDates={Boolean(boot?.branding?.allowFutureDates)}
                   onSelect={(iso) => {
                     setEditDate(formatIsoToDmyNumeric(iso));
                     setShowEditCal(false);
                   }}
                   onClose={() => setShowEditCal(false)}
                 />
-                <TextInput
+
+                <SearchableDropdownField
+                  label="Type of Expense"
+                  options={typeOptions}
                   value={editType}
-                  onChangeText={setEditType}
-                  placeholder="Type of Expense"
-                  style={[styles.input, { minHeight: 44, marginTop: 0, marginBottom: 0 }]}
+                  placeholder="Select expense type"
+                  required
+                  compact
+                  onSelect={setEditType}
                 />
-                <TextInput
+
+                <SearchableDropdownField
+                  label="Location"
+                  options={locationOptions}
                   value={editLocation}
-                  onChangeText={setEditLocation}
-                  placeholder="Location"
-                  style={[styles.input, { minHeight: 44, marginTop: 0, marginBottom: 0 }]}
+                  placeholder="Select city / location"
+                  required
+                  compact
+                  onSelect={setEditLocation}
                 />
-                <TextInput
+
+                <SearchableDropdownField
+                  label="CCI Name"
+                  options={cciOptions}
                   value={editCci}
-                  onChangeText={setEditCci}
-                  placeholder="CCI Name"
-                  style={[styles.input, { minHeight: 44, marginTop: 0, marginBottom: 0 }]}
+                  placeholder="Select CCI (optional)"
+                  compact
+                  onSelect={setEditCci}
                 />
-                <TextInput
+
+                <SearchableDropdownField
+                  label="Mode of Transport"
+                  options={transportOptions}
                   value={editTransport}
-                  onChangeText={setEditTransport}
-                  placeholder="Mode of Transport"
-                  style={[styles.input, { minHeight: 44, marginTop: 0, marginBottom: 0 }]}
+                  placeholder="Select transport mode"
+                  compact
+                  onSelect={setEditTransport}
                 />
-                <TextInput
+
+                <SearchableDropdownField
+                  label="Project / Admin"
+                  options={projectOptions}
                   value={editProject}
-                  onChangeText={setEditProject}
-                  placeholder="Project / Admin"
-                  style={[styles.input, { minHeight: 44, marginTop: 0, marginBottom: 0 }]}
+                  placeholder="Select project / admin"
+                  compact
+                  onSelect={setEditProject}
                 />
-                <TextInput
-                  value={editAmount}
-                  onChangeText={setEditAmount}
-                  keyboardType="decimal-pad"
-                  placeholder="Amount"
-                  style={[styles.input, { minHeight: 44, marginTop: 0, marginBottom: 0 }]}
-                />
-                <TextInput
-                  value={editDetails}
-                  onChangeText={setEditDetails}
-                  placeholder="Expense details"
-                  style={[styles.input, { minHeight: 56, marginTop: 0, marginBottom: 0 }]}
-                  multiline
-                />
-                <TextInput
-                  value={editComments}
-                  onChangeText={setEditComments}
-                  placeholder="Comments"
-                  style={[styles.input, { minHeight: 44, marginTop: 0, marginBottom: 0 }]}
-                />
+
+                <View>
+                  <Text style={styles.editFieldLabel}>Amount (INR) *</Text>
+                  <TextInput
+                    value={editAmount}
+                    onChangeText={setEditAmount}
+                    keyboardType="decimal-pad"
+                    placeholder="Amount in INR"
+                    style={styles.editInput}
+                  />
+                </View>
+
+                <View>
+                  <Text style={styles.editFieldLabel}>Expense Details *</Text>
+                  <TextInput
+                    value={editDetails}
+                    onChangeText={setEditDetails}
+                    placeholder="Purpose / description"
+                    style={[styles.editInput, { minHeight: 62, textAlignVertical: 'top' }]}
+                    multiline
+                  />
+                </View>
+
+                <View>
+                  <Text style={styles.editFieldLabel}>Comments</Text>
+                  <TextInput
+                    value={editComments}
+                    onChangeText={setEditComments}
+                    placeholder="Optional comment for Finance"
+                    style={styles.editInput}
+                  />
+                </View>
+
+                {busyAction === 'save-edit' ? (
+                  <View style={styles.syncTimerBox}>
+                    <ActivityIndicator size="small" color={T.primary} />
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.syncTimerTitle}>
+                        Updating Registry &amp; Google Sheet… ({actionElapsedSec}s)
+                      </Text>
+                      <Text style={styles.syncTimerSub}>
+                        {actionElapsedSec >= 15
+                          ? 'Google Workspace is taking slightly longer — still syncing safely…'
+                          : 'Typical update takes 4–12s depending on Google Sheets response.'}
+                      </Text>
+                    </View>
+                  </View>
+                ) : null}
+
                 <PrimaryButton
-                  label="Save & Resubmit"
+                  label={busyAction === 'save-edit' ? `Saving to Sheet (${actionElapsedSec}s)…` : 'Save & Resubmit'}
                   iconName="checkmark-circle-outline"
                   onPress={() => void handleSaveEdit()}
                   loading={busyAction === 'save-edit'}
@@ -673,4 +780,46 @@ const styles = StyleSheet.create({
     backgroundColor: '#fff',
     textAlignVertical: 'top',
   },
+  editCard: {
+    gap: 10,
+    marginTop: 10,
+    padding: 12,
+    borderRadius: 14,
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: T.border,
+  },
+  editSectionTitle: { fontWeight: '800', fontSize: 13.5, color: T.deepGreen },
+  editFieldLabel: { fontSize: 12, fontWeight: '700', color: T.deepGreen, marginBottom: 4 },
+  editInput: {
+    minHeight: 44,
+    borderWidth: 1,
+    borderColor: T.border,
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    backgroundColor: '#fff',
+    fontSize: 14,
+    color: T.text,
+  },
+  editCalBtn: {
+    width: 44,
+    height: 44,
+    borderRadius: 10,
+    backgroundColor: '#07080A',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  syncTimerBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    padding: 10,
+    borderRadius: 10,
+    backgroundColor: '#EFF6FF',
+    borderWidth: 1,
+    borderColor: '#BFDBFE',
+  },
+  syncTimerTitle: { fontSize: 12.5, fontWeight: '700', color: '#1E3A8A' },
+  syncTimerSub: { fontSize: 11.5, color: '#1D4ED8', marginTop: 2 },
 });

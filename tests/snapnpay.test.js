@@ -2637,3 +2637,67 @@ test('Test 69: switching Main Google Sheet & Root Drive Folder migrates users an
   const refreshedFresh = h.api.getUserRecordByEmail_('freshuser@example.org', newSs);
   assert.ok(refreshedFresh.driveFolderId);
 });
+
+test('Test 70: bridge updateRecord syncs edited fields directly into the Employee Sheet row cells and note cleanly', () => {
+  const h = setupStandardEnvironment();
+  const ss = h.mainSs;
+  h.api.PropertiesService.getScriptProperties().setProperty('BRIDGE_SHARED_SECRET', 'bridge-test-secret-70');
+
+  const alice = h.api.getUserRecordByEmail_('alice@example.org', ss);
+  const created = h.api.bridgeCreateRecordForUser_(
+    alice,
+    {
+      clientRequestId: 'EXP-EDIT-SHEET-001',
+      expenseDate: '2026-12-20',
+      expenseType: 'Intercity travel',
+      location: 'KOL',
+      cciName: 'Home of Faith Charitable Trust',
+      modeOfTransport: 'Scooter',
+      expenseDetails: 'Home to CCI',
+      enteredAmount: 125,
+      comments: 'Original comment',
+      projectAdmin: 'CAP (all direct & indirect CAP expenses)',
+    },
+    h.api.getRuntimeSettings_(ss, true),
+    ss
+  );
+  assert.ok(Number(created.targetRow) >= 4);
+
+  const sign = (action, payload, actorEmail) => {
+    const ts = Date.now();
+    const nonce = 'n-' + Math.random().toString(36).slice(2);
+    const payloadString = JSON.stringify(payload || {});
+    const canonical = `${ts}:${nonce}:${action}:${payloadString}:${actorEmail}`;
+    const crypto = require('node:crypto');
+    const sig = crypto.createHmac('sha256', 'bridge-test-secret-70').update(canonical).digest('hex');
+    return {
+      postData: { contents: JSON.stringify({ action, payload, payloadString, actorEmail, ts, nonce, sig }) }
+    };
+  };
+
+  const updRes = JSON.parse(h.api.doPost(sign('updateRecord', {
+    reimbursementId: created.reimbursementId,
+    patch: {
+      expenseType: 'Food Allowance',
+      location: 'BLR',
+      cciName: 'BLR Office',
+      modeOfTransport: 'App-based',
+      expenseDetails: 'Updated travel & meal',
+      enteredAmount: 245,
+      projectAdmin: 'Project Ops (Scholastic, Financial Aid, Ops Lite)',
+      comments: 'Extra 20 rupee adjusted',
+    }
+  }, 'alice@example.org')).getContent());
+
+  assert.equal(updRes.ok, true, updRes.error);
+  const aliceSh = ss.getSheetByName('Alice');
+  const rowVals = aliceSh.getRange(Number(created.targetRow), 1, 1, 12).getValues()[0];
+  assert.equal(rowVals[1], 'Food Allowance');
+  assert.equal(rowVals[2], 'BLR');
+  assert.equal(rowVals[3], 'BLR Office');
+  assert.equal(rowVals[4], 'App-based');
+  assert.equal(rowVals[5], 'Updated travel & meal');
+  assert.equal(Number(rowVals[7]), 245);
+  assert.equal(rowVals[9], 'Extra 20 rupee adjusted');
+  assert.equal(rowVals[10], 'Project Ops (Scholastic, Financial Aid, Ops Lite)');
+});

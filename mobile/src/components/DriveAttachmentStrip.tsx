@@ -71,8 +71,8 @@ export function collectRecordAttachments(params: {
 
   pushUrls(params.driveUrl, 'Receipt');
   pushUrls(params.gpayUrl, 'Proof');
-  pushUrls(params.commentUrl, 'Comment Photo');
-  pushUrls(extractCommentPhotoUrls(params.comments), 'Comment Photo');
+  pushUrls(params.commentUrl, 'Comment');
+  pushUrls(extractCommentPhotoUrls(params.comments), 'Comment');
 
   return items;
 }
@@ -136,9 +136,9 @@ export function DriveAttachmentStrip({
                     setZoomItem(att);
                   }
                 }}
-                style={[styles.card, { width: size + 10 }]}
+                style={[styles.card, { width: Math.max(size + 14, 84) }]}
               >
-                <View style={[styles.thumbBox, { width: size, height: size }]}>
+                <View style={[styles.thumbBox, { width: '100%', height: size }]}>
                   {token && !showFallback ? (
                     <>
                       <Image

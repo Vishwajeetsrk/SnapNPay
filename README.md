@@ -11,7 +11,7 @@
 </p>
 
 <p>
-  <a href="https://github.com/Vishwajeetsrk/SnapNPay/releases"><img src="https://img.shields.io/badge/Release-v3.4.11-142847?style=for-the-badge&logo=github" alt="Release v3.4.11"></a>
+  <a href="https://github.com/Vishwajeetsrk/SnapNPay/releases"><img src="https://img.shields.io/badge/Release-v3.4.12-142847?style=for-the-badge&logo=github" alt="Release v3.4.12"></a>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-1C3150?style=for-the-badge" alt="MIT License"></a>
   <img src="https://img.shields.io/badge/React_Native_0.76-Bare_CLI-142847?style=for-the-badge&logo=react&logoColor=white" alt="Bare React Native 0.76">
   <img src="https://img.shields.io/badge/React_+_Vite-Independent_Web-142847?style=for-the-badge&logo=vite&logoColor=white" alt="Independent React Web">
@@ -33,7 +33,11 @@
 
 ---
 
-## Recent Highlights (v3.4.11 / v3.4.10 / v3.4.9)
+## Recent Highlights (v3.4.12 / v3.4.11 / v3.4.10)
+
+- **Sheet Cell Sync on Edit + Dropdowns + Live Timer (`v3.4.12`):** Fixed `apps-script/bridge.gs` (`updateRecord`) so editing an expense updates the actual **Employee Sheet row cells** (`Date`, `Type of Expense`, `Location`, `CCI Name`, `Mode of Transport`, `Expense Details`, `Amount (INR)`, `Project/Admin`, `Comments` + Note) safely on Row `>= 4` while preserving formula cells; increased `updateRecord` timeouts (`60s`) on Mobile & Web; replaced free-text boxes in Mobile **Edit Full Expense Details** (`SubmissionDetailScreen`) with labeled searchable dropdown pickers (`Type`, `Location`, `CCI Name`, `Transport`, `Project`); added live elapsed timers (`Updating Registry & Google Sheet… (Ns) • Usually 4–12s`); widened `DriveAttachmentStrip` comment tiles (`Comment`); and eliminated narrow-screen badge overflow in `SubmissionsScreen`.
+
+- **AI Operations Clean Chat & Google Sheets Skills (`v3.4.12`):** Added 3-tier AI response routing (`CHAT | ANSWER | DIAGNOSTIC/REPAIR`) so greetings like `"hi"` render cleanly without fake tool checklists/boilerplate, integrated `.agents/skills/managing-google-sheets/SKILL.md` (`sheets.formula_and_data_audit`, `sheets.key_update_preview`), and updated inline chat approval cards on execution.
 
 - **Full Responsive Polish (`Android, iOS & Web`):** Fixed horizontal badge clipping on narrow screens in `SubmissionsScreen` (`flexWrap`, `flexShrink`, compact `Approved` badge), switched Mobile `HomeScreen` KPI tiles to responsive 2×2 / 4-column wrapping (`useWindowDimensions()`), centered Mobile tablet/iPad containers (`maxWidth: 860–920`), fitted bottom `PlatedTabBar` labels (`adjustsFontSizeToFit`), fixed Web `grid-2` / `grid-kpis` `min()` sizing + mobile safe-area inset, and made Web search/filter controls stack edge-to-edge cleanly on narrow phones.
 

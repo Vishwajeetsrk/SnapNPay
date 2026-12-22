@@ -2117,7 +2117,21 @@ export function SubmissionsView({ user, lists = [] }: { user?: WebUserFull; list
   const [editDetails, setEditDetails] = useState('');
   const [editComments, setEditComments] = useState('');
   const [editSaving, setEditSaving] = useState(false);
+  const [editElapsedSec, setEditElapsedSec] = useState(0);
   const [busyAdminId, setBusyAdminId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!editSaving) {
+      setEditElapsedSec(0);
+      return;
+    }
+    const started = Date.now();
+    setEditElapsedSec(1);
+    const iv = window.setInterval(() => {
+      setEditElapsedSec(Math.max(1, Math.round((Date.now() - started) / 1000)));
+    }, 1000);
+    return () => window.clearInterval(iv);
+  }, [editSaving]);
   const [actionMsg, setActionMsg] = useState('');
   const [note, setNote] = useState('');
   const [loading, setLoading] = useState(!cached);
@@ -2891,16 +2905,17 @@ export function SubmissionsView({ user, lists = [] }: { user?: WebUserFull; list
                     onChange={(e) => setEditComments(e.target.value)}
                   />
                 </label>
-                <div style={{ display: 'flex', gap: 8 }}>
+                <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
                   <button
                     type="button"
                     className="btn btn-primary"
                     disabled={editSaving}
                     onClick={async () => {
+                      const started = Date.now();
                       setEditSaving(true);
                       setErr('');
                       try {
-                        await webApi.updateRecord(r.reimbursementId, {
+                        const res = await webApi.updateRecord(r.reimbursementId, {
                           expenseDate: editDate || undefined,
                           expenseType: editType || undefined,
                           location: editLocation || undefined,
@@ -2911,12 +2926,14 @@ export function SubmissionsView({ user, lists = [] }: { user?: WebUserFull; list
                           expenseDetails: editDetails,
                           comments: editComments,
                         });
+                        const elapsedSec = ((Date.now() - started) / 1000).toFixed(1);
+                        const rowLabel = res?.record?.targetRow ? `Row ${res.record.targetRow}` : 'Google Sheet';
                         setEditingId(null);
-                        setActionMsg(`Updated ${r.reimbursementId} and synced to Google Sheet.`);
+                        setActionMsg(`Updated ${r.reimbursementId} and synced to ${rowLabel} in ${elapsedSec}s.`);
                         showSuccessPopup({
                           title: 'Expense Updated & Synced',
-                          message: `${r.reimbursementId} changes were saved to Google Sheet.`,
-                          linkUrl: r.sheetUrl || undefined,
+                          message: `${r.reimbursementId} changes were saved directly to ${rowLabel} in ${elapsedSec}s.`,
+                          linkUrl: res?.record?.sheetUrl || r.sheetUrl || undefined,
                           linkLabel: 'Open Sheet Row',
                         });
                         await load(true);
@@ -2927,11 +2944,16 @@ export function SubmissionsView({ user, lists = [] }: { user?: WebUserFull; list
                       }
                     }}
                   >
-                    {editSaving ? 'Saving…' : 'Save & Resubmit'}
+                    {editSaving ? `Saving to Sheet (${editElapsedSec}s)…` : 'Save & Resubmit'}
                   </button>
                   <button type="button" className="btn btn-secondary" onClick={() => setEditingId(null)}>
                     Cancel
                   </button>
+                  {editSaving ? (
+                    <span className="muted" style={{ fontSize: 12 }}>
+                      Syncing to Google Sheet ({editElapsedSec}s elapsed • usually 4–12s)
+                    </span>
+                  ) : null}
                 </div>
               </div>
             ) : null}

@@ -209,15 +209,23 @@ export const mobileApi = {
       65000
     ),
   updateRecord: (id: string, patch: Record<string, unknown>) =>
-    apiRequest<{ record: MobileExpenseRecord }>(`/api/records/${encodeURIComponent(id)}`, {
-      method: 'PATCH',
-      body: JSON.stringify(patch),
-    }),
+    apiRequest<{ record: MobileExpenseRecord }>(
+      `/api/records/${encodeURIComponent(id)}`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify(patch),
+      },
+      60000
+    ),
   adminReviewRecord: (id: string, payload: { decision: 'APPROVE' | 'MISMATCH'; issueNote?: string }) =>
-    apiRequest<{ record: MobileExpenseRecord }>(`/api/admin/records/${encodeURIComponent(id)}/review`, {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    }),
+    apiRequest<{ record: MobileExpenseRecord }>(
+      `/api/admin/records/${encodeURIComponent(id)}/review`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      },
+      50000
+    ),
   justifyRecord: (id: string, payload: { comments: string; gpayFileId?: string; gpayUrl?: string }) =>
     apiRequest<{ record: MobileExpenseRecord }>(
       `/api/records/${encodeURIComponent(id)}/justify`,

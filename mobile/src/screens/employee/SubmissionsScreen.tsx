@@ -412,7 +412,7 @@ export function SubmissionsScreen() {
                 <Card>
                   <View style={styles.row}>
                     <Text style={styles.id}>{item.reimbursementId}</Text>
-                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap', flexShrink: 1, maxWidth: '100%' }}>
                       {isApproved ? (
                         <StatusBadge status="APPROVED" />
                       ) : isMismatch ? (

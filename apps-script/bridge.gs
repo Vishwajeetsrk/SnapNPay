@@ -999,13 +999,161 @@ function resolveListRowNumberBridge_(ss, payload) {
       return withScriptLock_(function() {
         updateRegistryById_(id, cleanPatch, ss);
         const updated = findRegistryById_(id, ss);
+
+        // Sync edited fields directly into the mapped Employee Sheet row (Row >= 4 only; never overwrite formulas or Row 1-3)
+        const editedSheetFields = Boolean(
+          cleanPatch.expenseDate !== undefined ||
+          cleanPatch.expenseType !== undefined ||
+          cleanPatch.location !== undefined ||
+          cleanPatch.cciName !== undefined ||
+          cleanPatch.modeOfTransport !== undefined ||
+          cleanPatch.expenseDetails !== undefined ||
+          cleanPatch.enteredAmount !== undefined ||
+          cleanPatch.projectAdmin !== undefined ||
+          cleanPatch.comments !== undefined ||
+          cleanPatch.driveUrl !== undefined
+        );
+        if (
+          editedSheetFields &&
+          updated &&
+          updated.sheetName &&
+          Number(updated.targetRow || 0) >= 4 &&
+          typeof findSheetByNameCompat_ === 'function' &&
+          typeof normalizeHeaderMap_ === 'function' &&
+          typeof firstColumn_ === 'function'
+        ) {
+          const empSh = findSheetByNameCompat_(ss, updated.sheetName);
+          const rowNum = Number(updated.targetRow);
+          if (empSh && rowNum <= empSh.getLastRow()) {
+            const headerInfo = normalizeHeaderMap_(empSh);
+            const map = headerInfo.map || {};
+            const primaryEnd = typeof getPrimaryEndColumn_ === 'function'
+              ? getPrimaryEndColumn_(map, headerInfo.row1Map, headerInfo.headerRow)
+              : Math.max(1, empSh.getLastColumn() || 15);
+            const rowRangeForCheck = empSh.getRange(rowNum, 1, 1, Math.max(1, primaryEnd));
+            const rowFormulas = typeof rowRangeForCheck.getFormulas === 'function'
+              ? (rowRangeForCheck.getFormulas()[0] || [])
+              : [];
+            const rowValidations = typeof rowRangeForCheck.getDataValidations === 'function'
+              ? (rowRangeForCheck.getDataValidations()[0] || [])
+              : [];
+
+            const sanitizeEditText_ = function(val) {
+              const s = String(val === undefined || val === null ? '' : val).replace(/\r\n/g, '\n').trim();
+              return /^[=+\-@\t\r]/.test(s) ? ("'" + s) : s;
+            };
+
+            const writeEditCell_ = function(aliases, rawVal, fieldLabel) {
+              const col = firstColumn_(map, aliases);
+              if (!col || rawVal === undefined || rawVal === null) return;
+              // Never overwrite a formula cell (e.g. Total / Summary formula).
+              if (String(rowFormulas[col - 1] || '').trim().indexOf('=') === 0) return;
+              const cell = empSh.getRange(rowNum, col);
+              const dv = rowValidations[col - 1] !== undefined ? rowValidations[col - 1] : null;
+              const compatible = dv && typeof resolveValidationValue_ === 'function'
+                ? resolveValidationValue_(dv, rawVal, fieldLabel || aliases[0])
+                : rawVal;
+              if (dv && typeof extractAllowedValidationValues_ === 'function') {
+                const allowed = extractAllowedValidationValues_(dv);
+                const outdated = allowed && allowed.indexOf(String(compatible)) === -1 &&
+                  (typeof dv.getAllowInvalid !== 'function' || !dv.getAllowInvalid());
+                if (outdated) {
+                  if (typeof cell.clearDataValidation === 'function') {
+                    try { cell.clearDataValidation(); } catch (ignore) {}
+                  }
+                  if (typeof cell.clearDataValidations === 'function') {
+                    try { cell.clearDataValidations(); } catch (ignore) {}
+                  }
+                }
+              }
+              try {
+                cell.setValue(compatible);
+              } catch (setErr) {
+                if (/data validation/i.test(String(setErr && setErr.message || setErr))) {
+                  if (typeof cell.clearDataValidation === 'function') {
+                    try { cell.clearDataValidation(); } catch (ignore) {}
+                  }
+                  if (typeof cell.clearDataValidations === 'function') {
+                    try { cell.clearDataValidations(); } catch (ignore) {}
+                  }
+                  cell.setValue(compatible);
+                } else {
+                  throw setErr;
+                }
+              }
+            };
+
+            if (cleanPatch.expenseDate !== undefined) {
+              const parsedDt = typeof parseLocalDate_ === 'function'
+                ? parseLocalDate_(cleanPatch.expenseDate)
+                : cleanPatch.expenseDate;
+              writeEditCell_(['Date', 'Date of Expense'], parsedDt, 'Date');
+            }
+            if (cleanPatch.expenseType !== undefined) {
+              writeEditCell_(['Type of Expense'], cleanPatch.expenseType, 'Type of Expense');
+            }
+            if (cleanPatch.location !== undefined) {
+              writeEditCell_(['Location'], cleanPatch.location, 'Location');
+            }
+            if (cleanPatch.cciName !== undefined) {
+              writeEditCell_(['CCI Name'], cleanPatch.cciName, 'CCI Name');
+            }
+            if (cleanPatch.modeOfTransport !== undefined) {
+              writeEditCell_(['Mode of Transport'], cleanPatch.modeOfTransport, 'Mode of Transport');
+            }
+            if (cleanPatch.expenseDetails !== undefined) {
+              writeEditCell_(['Expense Details'], sanitizeEditText_(cleanPatch.expenseDetails), 'Expense Details');
+            }
+            if (cleanPatch.enteredAmount !== undefined) {
+              const numAmt = Number(cleanPatch.enteredAmount);
+              if (Number.isFinite(numAmt) && numAmt > 0) {
+                writeEditCell_(['Amount (INR)'], numAmt, 'Amount (INR)');
+              }
+            }
+            if (cleanPatch.projectAdmin !== undefined) {
+              writeEditCell_(['Project/Admin'], cleanPatch.projectAdmin, 'Project/Admin');
+            }
+            if (cleanPatch.driveUrl !== undefined && typeof writeBillsCell_ === 'function') {
+              const billsCol = firstColumn_(map, ['Bills']);
+              if (billsCol && String(rowFormulas[billsCol - 1] || '').trim().indexOf('=') !== 0) {
+                const urlList = String(cleanPatch.driveUrl || '').split(/[\n,]+/).map(function(u) { return u.trim(); }).filter(Boolean);
+                writeBillsCell_(empSh.getRange(rowNum, billsCol), urlList);
+              }
+            }
+            if (cleanPatch.comments !== undefined) {
+              const commentsCol = firstColumn_(map, ['Comments']);
+              if (commentsCol && String(rowFormulas[commentsCol - 1] || '').trim().indexOf('=') !== 0) {
+                const rawCmt = String(cleanPatch.comments || '');
+                const cleanCmt = sanitizeEditText_(rawCmt.replace(/\[Photo:\s*https?:\/\/[^\]\s]+\]/gi, '').replace(/\s{2,}/g, ' '));
+                const photoMatchEdit = rawCmt.match(/\[Photo:\s*(https?:\/\/[^\]\s]+)\]/i);
+                const cmtUrl = String(updated.commentUrl || (photoMatchEdit ? photoMatchEdit[1] : '') || '').trim();
+                const displayCmt = cleanCmt || (cmtUrl ? 'Comment Photo Attached' : '');
+                const commentsCell = empSh.getRange(rowNum, commentsCol);
+                if (typeof commentsCell.clearDataValidation === 'function') {
+                  try { commentsCell.clearDataValidation(); } catch (ignore) {}
+                }
+                if (cmtUrl && /^https?:\/\//i.test(cmtUrl) && typeof SpreadsheetApp !== 'undefined' && typeof SpreadsheetApp.newRichTextValue === 'function') {
+                  const rtv = SpreadsheetApp.newRichTextValue().setText(displayCmt).setLinkUrl(0, displayCmt.length, cmtUrl).build();
+                  commentsCell.setRichTextValue(rtv);
+                } else {
+                  if (displayCmt && typeof commentsCell.setNumberFormat === 'function') {
+                    try { commentsCell.setNumberFormat('@'); } catch (ignore) {}
+                  }
+                  commentsCell.setValue(displayCmt);
+                }
+              }
+            }
+          }
+        }
+
         const touchedNoteFields = Boolean(
           cleanPatch.amountCheck !== undefined ||
           cleanPatch.ocrAmount !== undefined ||
           cleanPatch.difference !== undefined ||
           cleanPatch.errorMessage !== undefined ||
           cleanPatch.comments !== undefined ||
-          cleanPatch.enteredAmount !== undefined
+          cleanPatch.enteredAmount !== undefined ||
+          editedSheetFields
         );
         if (
           touchedNoteFields &&

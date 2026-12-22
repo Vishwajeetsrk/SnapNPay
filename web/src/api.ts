@@ -220,10 +220,14 @@ export const webApi = {
   getRecord: (id: string) =>
     request<{ record: WebExpenseRecord }>(`/api/records/${encodeURIComponent(id)}`),
   updateRecord: (id: string, patch: Record<string, unknown>) =>
-    request<{ record: WebExpenseRecord }>(`/api/records/${encodeURIComponent(id)}`, {
-      method: 'PATCH',
-      body: JSON.stringify(patch),
-    }),
+    request<{ record: WebExpenseRecord }>(
+      `/api/records/${encodeURIComponent(id)}`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify(patch),
+      },
+      60_000
+    ),
   deleteRecord: (id: string) =>
     request<{ deleted: boolean }>(`/api/records/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   adminReviewRecord: (id: string, payload: { decision: 'APPROVE' | 'MISMATCH'; issueNote?: string }) =>
