@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Eye, EyeOff, KeyRound, LogIn } from 'lucide-react';
 import { setWebToken, webApi } from '../api';
 import {
@@ -8,6 +8,7 @@ import {
   sendWebPasswordReset,
   signInWebEmailPassword,
   signInWebGoogle,
+  signInWebGooglePopupOnly,
   signOutWebFirebase,
 } from '../firebase';
 import { GoogleGLogo, GuardiansUmbrellaSvg } from './BrandMark';
@@ -20,6 +21,8 @@ export function LoginView({ onSuccess }: { onSuccess: () => void }) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const onSuccessRef = useRef(onSuccess);
+  onSuccessRef.current = onSuccess;
 
   useEffect(() => {
     let active = true;
@@ -35,7 +38,7 @@ export function LoginView({ onSuccess }: { onSuccess: () => void }) {
         const loginRes = await webApi.login({ firebaseIdToken: res.firebaseIdToken });
         setWebToken(loginRes.token);
         setNotice('Signed in successfully.');
-        onSuccess();
+        onSuccessRef.current();
       })
       .catch((err) => {
         if (!active) return;
@@ -49,7 +52,7 @@ export function LoginView({ onSuccess }: { onSuccess: () => void }) {
     return () => {
       active = false;
     };
-  }, [onSuccess]);
+  }, []);
 
   async function handleEmailSubmit(e: FormEvent) {
     e.preventDefault();
@@ -123,6 +126,28 @@ export function LoginView({ onSuccess }: { onSuccess: () => void }) {
     } finally {
       setLoading(false);
     }
+  }
+
+  function handleGooglePopupDirect() {
+    setError('');
+    setNotice('Opening Google sign-in window…');
+    setLoading(true);
+    signInWebGooglePopupOnly()
+      .then(async (gRes) => {
+        setNotice('Verifying SnapNPay account…');
+        const res = await webApi.login({ firebaseIdToken: gRes.firebaseIdToken });
+        setWebToken(res.token);
+        setNotice('Signed in successfully.');
+        onSuccessRef.current();
+      })
+      .catch((err) => {
+        setNotice('');
+        const msg = err instanceof Error ? err.message : 'Google sign-in failed.';
+        setError(msg.includes('AUTH_') ? msg : `AUTH_BACKEND_REJECTED: ${msg}`);
+      })
+      .finally(() => {
+        setLoading(false);
+      });
   }
 
   return (
@@ -308,7 +333,18 @@ export function LoginView({ onSuccess }: { onSuccess: () => void }) {
               fontWeight: 600,
             }}
           >
-            {error}
+            <div>{error}</div>
+            {error.includes('AUTH_FIREBASE_SESSION_MISSING') || error.includes('AUTH_GOOGLE_POPUP_BLOCKED') ? (
+              <button
+                type="button"
+                className="btn btn-secondary"
+                style={{ width: '100%', marginTop: 10, color: '#142847', background: '#fff' }}
+                disabled={loading}
+                onClick={handleGooglePopupDirect}
+              >
+                <GoogleGLogo size={16} /> Try Google Popup Window
+              </button>
+            ) : null}
           </div>
         ) : null}
 

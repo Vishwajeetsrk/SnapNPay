@@ -22,3 +22,13 @@
 - Check `BRIDGE_SERVICE_ACTOR_EMAIL` is an active ADMIN email inside `SnapNPay_Users`.
 - Check `BRIDGE_SHARED_SECRET` in Vercel matches `MOBILE_BRIDGE_SECRET` in Apps Script Script Properties.
 - Confirm the deployed Apps Script `/exec` deployment in `APPS_SCRIPT_BRIDGE_URL` uses the latest version with `ANYONE_ANONYMOUS` access.
+
+## Web Portal
+
+### 6. `AUTH_FIREBASE_SESSION_MISSING` after Google Sign-In on Mobile / Safari / Chrome
+Modern browsers block cross-site storage partitioning when `signInWithRedirect` uses `snapnpay-30e78.firebaseapp.com` on a different web domain (`websnapnpay.vercel.app`):
+1. **Quick browser recovery:** Tap **Try Google Popup Window** (or allow popups for `websnapnpay.vercel.app` so `signInWithPopup` runs instead of cross-site redirect), or sign in with **Work Email + Password**.
+2. **Permanent same-origin redirect fix (Recommended):**
+   - `web/vercel.json` already reverse-proxies `/__/auth/(.*)` and `/__/firebase/(.*)` to `https://snapnpay-30e78.firebaseapp.com`.
+   - In **Google Cloud Console → APIs & Services → Credentials → OAuth 2.0 Web Client (for `snapnpay-30e78`)**, add `https://websnapnpay.vercel.app/__/auth/handler` to **Authorized redirect URIs**.
+   - In **Vercel → Project Settings → Environment Variables**, set `VITE_FIREBASE_AUTH_DOMAIN=websnapnpay.vercel.app` and redeploy.

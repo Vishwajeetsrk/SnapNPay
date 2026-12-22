@@ -1,8 +1,13 @@
 import { initializeApp, getApps, type FirebaseApp } from 'firebase/app';
 import {
+  browserLocalPersistence,
+  browserPopupRedirectResolver,
+  browserSessionPersistence,
   getAuth,
   getRedirectResult,
   GoogleAuthProvider,
+  indexedDBLocalPersistence,
+  initializeAuth,
   onAuthStateChanged,
   sendEmailVerification,
   sendPasswordResetEmail,
@@ -11,6 +16,7 @@ import {
   signInWithRedirect,
   signOut,
   type Auth,
+  type User,
 } from 'firebase/auth';
 
 const firebaseConfig = {
@@ -19,6 +25,9 @@ const firebaseConfig = {
   projectId: (import.meta.env.VITE_FIREBASE_PROJECT_ID || 'snapnpay-30e78').trim(),
   appId: (import.meta.env.VITE_FIREBASE_APP_ID || '').trim(),
 };
+
+let authSingleton: Auth | null = null;
+let redirectConsumePromise: Promise<{ firebaseIdToken: string } | null> | null = null;
 
 function isConfiguredValue(val: string): boolean {
   const clean = val.trim();
@@ -37,8 +46,17 @@ function getFirebaseAuthInstance(): Auth {
   if (!isFirebaseWebConfigured()) {
     throw new Error('Firebase Web API Key missing. Please set VITE_FIREBASE_API_KEY in environment or build settings.');
   }
+  if (authSingleton) return authSingleton;
   const app: FirebaseApp = getApps().length ? getApps()[0] : initializeApp(firebaseConfig);
-  return getAuth(app);
+  try {
+    authSingleton = initializeAuth(app, {
+      persistence: [indexedDBLocalPersistence, browserLocalPersistence, browserSessionPersistence],
+      popupRedirectResolver: browserPopupRedirectResolver,
+    });
+  } catch {
+    authSingleton = getAuth(app);
+  }
+  return authSingleton;
 }
 
 export async function signInWebEmailPassword(email: string, password: string): Promise<{ firebaseIdToken: string; emailVerified: boolean }> {
@@ -50,6 +68,14 @@ export async function signInWebEmailPassword(email: string, password: string): P
 
 const GOOGLE_REDIRECT_PENDING_KEY = 'snapnpay_google_redirect_pending';
 
+function createGoogleProvider(): GoogleAuthProvider {
+  const provider = new GoogleAuthProvider();
+  provider.addScope('email');
+  provider.addScope('profile');
+  provider.setCustomParameters({ prompt: 'select_account' });
+  return provider;
+}
+
 function mapGoogleAuthError(err: unknown): Error {
   const code = (err as { code?: string })?.code || '';
   const msg = (err as { message?: string })?.message || '';
@@ -57,7 +83,9 @@ function mapGoogleAuthError(err: unknown): Error {
     return new Error('AUTH_GOOGLE_CANCELLED: Google Sign-In window was closed. Tap Continue with Google again or sign in with Work Email.');
   }
   if (code === 'auth/popup-blocked' || code === 'auth/operation-not-supported-in-this-environment') {
-    return new Error('AUTH_GOOGLE_POPUP_BLOCKED: Google Sign-In popup was blocked by your browser. Please allow popups or wait for redirect.');
+    return new Error(
+      'AUTH_GOOGLE_POPUP_BLOCKED: Your browser blocked the Google Sign-In popup. Allow popups for this site and tap Try Google Popup, or sign in with Work Email & Password.'
+    );
   }
   if (code === 'auth/unauthorized-domain') {
     return new Error(`AUTH_GOOGLE_UNAUTHORIZED_DOMAIN: Domain (${window.location.hostname}) is not authorized in Firebase Console.`);
@@ -73,15 +101,27 @@ export function isGoogleRedirectPending(): boolean {
   }
 }
 
+export async function signInWebGooglePopupOnly(): Promise<{ firebaseIdToken: string }> {
+  const auth = getFirebaseAuthInstance();
+  const provider = createGoogleProvider();
+  try {
+    const cred = await signInWithPopup(auth, provider, browserPopupRedirectResolver);
+    try { window.sessionStorage.removeItem(GOOGLE_REDIRECT_PENDING_KEY); } catch { /* ignore */ }
+    redirectConsumePromise = null;
+    const firebaseIdToken = await cred.user.getIdToken(true);
+    return { firebaseIdToken };
+  } catch (err) {
+    throw mapGoogleAuthError(err);
+  }
+}
+
 export async function signInWebGoogle(): Promise<{ firebaseIdToken: string } | null> {
   const auth = getFirebaseAuthInstance();
-  const provider = new GoogleAuthProvider();
-  provider.addScope('email');
-  provider.addScope('profile');
-  provider.setCustomParameters({ prompt: 'select_account' });
+  const provider = createGoogleProvider();
   try {
-    const cred = await signInWithPopup(auth, provider);
+    const cred = await signInWithPopup(auth, provider, browserPopupRedirectResolver);
     try { window.sessionStorage.removeItem(GOOGLE_REDIRECT_PENDING_KEY); } catch { /* ignore */ }
+    redirectConsumePromise = null;
     const firebaseIdToken = await cred.user.getIdToken(true);
     return { firebaseIdToken };
   } catch (err) {
@@ -89,7 +129,8 @@ export async function signInWebGoogle(): Promise<{ firebaseIdToken: string } | n
     if (code === 'auth/popup-blocked' || code === 'auth/operation-not-supported-in-this-environment') {
       try {
         try { window.sessionStorage.setItem(GOOGLE_REDIRECT_PENDING_KEY, '1'); } catch { /* ignore */ }
-        await signInWithRedirect(auth, provider);
+        redirectConsumePromise = null;
+        await signInWithRedirect(auth, provider, browserPopupRedirectResolver);
         return null;
       } catch (redirErr) {
         try { window.sessionStorage.removeItem(GOOGLE_REDIRECT_PENDING_KEY); } catch { /* ignore */ }
@@ -100,49 +141,86 @@ export async function signInWebGoogle(): Promise<{ firebaseIdToken: string } | n
   }
 }
 
+async function waitForAuthenticatedGoogleUser(auth: Auth, pendingRedirect: boolean): Promise<User | null> {
+  try {
+    if (typeof auth.authStateReady === 'function') {
+      await auth.authStateReady();
+    }
+  } catch {
+    // Continue to listener fallback
+  }
+  if (auth.currentUser) return auth.currentUser;
+  if (!pendingRedirect) return null;
+
+  return new Promise<User | null>((resolve) => {
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (!settled) {
+        settled = true;
+        unsub();
+        resolve(auth.currentUser);
+      }
+    }, 3500);
+    const unsub = onAuthStateChanged(auth, (fbUser) => {
+      // Never settle early on the initial null emission while redirect/storage hydration is still in flight.
+      if (!settled && fbUser) {
+        settled = true;
+        clearTimeout(timer);
+        unsub();
+        resolve(fbUser);
+      }
+    });
+  });
+}
+
 export async function consumeWebGoogleRedirectResult(): Promise<{ firebaseIdToken: string } | null> {
   if (!isFirebaseWebConfigured()) return null;
-  const auth = getFirebaseAuthInstance();
+  if (redirectConsumePromise) return redirectConsumePromise;
+
   const pendingRedirect = isGoogleRedirectPending();
-  try {
-    const result = await getRedirectResult(auth);
-    if (result?.user) {
+  redirectConsumePromise = (async () => {
+    const auth = getFirebaseAuthInstance();
+    try {
+      try {
+        if (typeof auth.authStateReady === 'function') {
+          await auth.authStateReady();
+        }
+      } catch {
+        // Ignore authStateReady errors and still check getRedirectResult
+      }
+
+      const result = await getRedirectResult(auth, browserPopupRedirectResolver);
+      if (result?.user) {
+        try { window.sessionStorage.removeItem(GOOGLE_REDIRECT_PENDING_KEY); } catch { /* ignore */ }
+        const firebaseIdToken = await result.user.getIdToken(true);
+        return { firebaseIdToken };
+      }
+
+      const resolvedUser = await waitForAuthenticatedGoogleUser(auth, pendingRedirect);
       try { window.sessionStorage.removeItem(GOOGLE_REDIRECT_PENDING_KEY); } catch { /* ignore */ }
-      const firebaseIdToken = await result.user.getIdToken(true);
-      return { firebaseIdToken };
+
+      if (resolvedUser && (pendingRedirect || resolvedUser.providerData.some((p) => p.providerId === 'google.com'))) {
+        const firebaseIdToken = await resolvedUser.getIdToken(true);
+        return { firebaseIdToken };
+      }
+
+      if (pendingRedirect && !resolvedUser) {
+        throw new Error(
+          'AUTH_FIREBASE_SESSION_MISSING: Your browser blocked cross-site redirect storage after Google sign-in. Tap "Continue with Google" again (allow popups if prompted) or sign in with your Work Email & Password.'
+        );
+      }
+      return null;
+    } catch (err) {
+      try { window.sessionStorage.removeItem(GOOGLE_REDIRECT_PENDING_KEY); } catch { /* ignore */ }
+      if (err instanceof Error && err.message.startsWith('AUTH_')) throw err;
+      throw mapGoogleAuthError(err);
     }
-    // Wait for Firebase Auth initialization via onAuthStateChanged so returning redirect sessions are never missed.
-    const resolvedUser = await new Promise<import('firebase/auth').User | null>((resolve) => {
-      let settled = false;
-      const timer = setTimeout(() => {
-        if (!settled) {
-          settled = true;
-          unsub();
-          resolve(auth.currentUser);
-        }
-      }, 3000);
-      const unsub = onAuthStateChanged(auth, (fbUser) => {
-        if (!settled) {
-          settled = true;
-          clearTimeout(timer);
-          unsub();
-          resolve(fbUser);
-        }
-      });
-    });
-    try { window.sessionStorage.removeItem(GOOGLE_REDIRECT_PENDING_KEY); } catch { /* ignore */ }
-    if (resolvedUser && (pendingRedirect || resolvedUser.providerData.some((p) => p.providerId === 'google.com'))) {
-      const firebaseIdToken = await resolvedUser.getIdToken(true);
-      return { firebaseIdToken };
-    }
-    if (pendingRedirect && !resolvedUser) {
-      throw new Error('AUTH_FIREBASE_SESSION_MISSING: Google sign-in returned without an active Firebase session. Please try again.');
-    }
-    return null;
-  } catch (err) {
-    try { window.sessionStorage.removeItem(GOOGLE_REDIRECT_PENDING_KEY); } catch { /* ignore */ }
-    if (err instanceof Error && err.message.startsWith('AUTH_')) throw err;
-    throw mapGoogleAuthError(err);
+  })();
+
+  try {
+    return await redirectConsumePromise;
+  } finally {
+    redirectConsumePromise = null;
   }
 }
 

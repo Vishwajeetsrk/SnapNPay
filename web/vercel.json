@@ -16,9 +16,11 @@
     }
   ],
   "rewrites": [
+    { "source": "/__/auth/(.*)", "destination": "https://snapnpay-30e78.firebaseapp.com/__/auth/$1" },
+    { "source": "/__/firebase/(.*)", "destination": "https://snapnpay-30e78.firebaseapp.com/__/firebase/$1" },
     { "source": "/api/(.*)", "destination": "/api/index" },
     { "source": "/health", "destination": "/api/index" },
     { "source": "/admin/health", "destination": "/api/index" },
-    { "source": "/((?!api/).*)", "destination": "/index.html" }
+    { "source": "/((?!api/|__/).*)", "destination": "/index.html" }
   ]
 }
