@@ -26,16 +26,14 @@ function pickValidDriveIdFromCols_(row, hMap, names, fallbackIdx) {
   const list = Array.isArray(names) ? names : [names];
   for (let i = 0; i < list.length; i++) {
     const idx = hMap[normalizeHeader_(list[i])];
-    if (idx !== undefined) {
+    if (idx !== undefined && row[idx] !== '' && row[idx] !== null) {
       const candidate = extractDriveId_(row[idx] || '', false);
-      if (candidate && /^[a-zA-Z0-9_-]{12,}$/.test(candidate)) {
-        return candidate;
-      }
+      if (candidate) return candidate;
     }
   }
-  if (fallbackIdx !== undefined && row[fallbackIdx] !== undefined) {
+  if (fallbackIdx !== undefined && row[fallbackIdx] !== undefined && row[fallbackIdx] !== '' && row[fallbackIdx] !== null) {
     const fb = extractDriveId_(row[fallbackIdx] || '', false);
-    if (fb && /^[a-zA-Z0-9_-]{12,}$/.test(fb)) return fb;
+    if (fb) return fb;
   }
   return '';
 }
