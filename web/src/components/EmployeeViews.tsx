@@ -585,6 +585,43 @@ function getOptionsForFieldWeb(byFieldMap: Record<string, WebDropdownOption[]>, 
       mkOpt('tr3', 'Mode of transport', 'Scooter'),
     ];
   }
+  if (target.includes('cci')) {
+    const defaultCcis = [
+      'Aarons Nest',
+      'Ashwasa Bhavan',
+      'Auxillium Navajeevana Society',
+      'BETHEL MISSION TRUST',
+      'BLR Office',
+      'Beth Abi',
+      'CARMIT Childrens Home',
+      'CHILD',
+      'Children of Deccan Foundation',
+      'DBAI Bosco Illam',
+      'DBAI Bosco Illam Boys',
+      'Day Spring Centre',
+      'Don Bosco Anbu Illam',
+      'Don Bosco Girls',
+      'Don Bosco Sneha Bhavan',
+      'Don Bosco Welfare Centre Society',
+      'Home of Faith Charitable Trust',
+      'Jeevidham Trust',
+      'MS ADHARANE CHARITABLE TRUST CHILDRENS HOME',
+      'Makkala Jeevodhaya',
+      'Megha Foundation',
+      'Pragathi Balabhavan',
+      'Preshithalaya Boys Home',
+      'RIVER OF LIFE CHARITABLE TRUST',
+      'Refuge Foundation',
+      'SEVA CHAKKARA SAMAJAM BOYS',
+      'SEVA CHAKKARA SAMAJAM GIRLS',
+      'Shaun care foundation',
+      'Sri Adharsha Foundation',
+      'St Annes prem Nivas home for the street',
+      'Surabhi Samruddi Girls Home',
+      'Udhayavasal Boys Home',
+    ];
+    return defaultCcis.map((name, idx) => mkOpt(`c${idx + 1}`, 'CCI Name', name));
+  }
   return [];
 }
 

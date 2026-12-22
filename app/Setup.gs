@@ -276,25 +276,35 @@ function collectSheetDropdownFallbackOptions_(ss) {
       } catch (ignore) {}
     }
 
-    // 2. Check side-table headers in the sheet (e.g. col U "Name of CCI" or side lookup tables)
-    for (let c = 0; c < hdrs.length; c++) {
-      if (c < 11) continue; // Only side lookup columns, not main transaction columns
-      const hText = String(hdrs[c] || '').trim();
-      const canonSide = canonicalListFieldName_(hText);
-      const isSupportedSide =
-        canonSide === 'Type of expense' ||
-        canonSide === 'Location' ||
-        canonSide === 'CCI Name' ||
-        canonSide === 'Mode of transport' ||
-        canonSide === 'Project/Admin';
-      if (!isSupportedSide) continue;
-      const maxLookupRows = Math.min(lastRow - hRow, 120);
+    // 2. Check side-table headers in the sheet (scan rows 1..4 for col >= 11 lookup headers like "Name of CCI")
+    const sideHeaderRows = Math.min(4, lastRow);
+    const headerGrid = sh.getRange(1, 1, sideHeaderRows, lastCol).getValues() || [];
+    for (let c = 11; c < lastCol; c++) {
+      let matchedField = '';
+      let sideStartRow = 0;
+      for (let hr = 0; hr < headerGrid.length; hr++) {
+        const hText = String(headerGrid[hr][c] || '').trim();
+        const canonSide = canonicalListFieldName_(hText);
+        if (
+          canonSide === 'Type of expense' ||
+          canonSide === 'Location' ||
+          canonSide === 'CCI Name' ||
+          canonSide === 'Mode of transport' ||
+          canonSide === 'Project/Admin'
+        ) {
+          matchedField = canonSide;
+          sideStartRow = hr + 2; // 1-based row immediately below the header
+          break;
+        }
+      }
+      if (!matchedField || sideStartRow > lastRow) continue;
+      const maxLookupRows = Math.min(lastRow - sideStartRow + 1, 120);
       if (maxLookupRows <= 0) continue;
-      const colVals = sh.getRange(hRow + 1, c + 1, maxLookupRows, 1).getValues();
+      const colVals = sh.getRange(sideStartRow, c + 1, maxLookupRows, 1).getValues();
       colVals.forEach(function(rArr) {
         const val = String(rArr[0] || '').trim();
         if (val && !/^(side table|total|raised on)/i.test(val)) {
-          addVal(canonSide, val);
+          addVal(matchedField, val);
         }
       });
     }
