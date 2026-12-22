@@ -24,5 +24,30 @@ target 'SnapNPay' do
       config[:reactNativePath],
       :mac_catalyst_enabled => false
     )
+
+    # Xcode 16.3+ / Xcode 26 Clang rejects fmt's C++20 consteval format-string check.
+    # Force FMT_USE_CONSTEVAL=0 across all Pod targets and patch fmt headers safely.
+    installer.pods_project.targets.each do |t|
+      t.build_configurations.each do |bc|
+        defs = bc.build_settings['GCC_PREPROCESSOR_DEFINITIONS']
+        defs = ['$(inherited)'] if defs.nil?
+        defs = [defs] if defs.is_a?(String)
+        unless defs.any? { |d| d.to_s.include?('FMT_USE_CONSTEVAL=') }
+          bc.build_settings['GCC_PREPROCESSOR_DEFINITIONS'] = defs + ['FMT_USE_CONSTEVAL=0']
+        end
+      end
+    end
+
+    ['Pods/fmt/include/fmt/base.h', 'Pods/fmt/include/fmt/core.h'].each do |rel_path|
+      header_path = File.join(__dir__, rel_path)
+      next unless File.exist?(header_path)
+
+      contents = File.read(header_path)
+      patched = contents.gsub(/#\s*define\s+FMT_USE_CONSTEVAL\s+1\b/, '#  define FMT_USE_CONSTEVAL 0')
+      next if patched == contents
+
+      File.chmod(0o644, header_path)
+      File.write(header_path, patched)
+    end
   end
 end

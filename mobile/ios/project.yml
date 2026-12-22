@@ -9,6 +9,9 @@ settings:
     SWIFT_VERSION: "5.0"
     CLANG_CXX_LANGUAGE_STANDARD: "c++20"
     ENABLE_BITCODE: NO
+    GCC_PREPROCESSOR_DEFINITIONS:
+      - "$(inherited)"
+      - "FMT_USE_CONSTEVAL=0"
 targets:
   SnapNPay:
     type: application
