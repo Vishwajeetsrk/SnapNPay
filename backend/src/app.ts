@@ -1130,11 +1130,17 @@ export function createAppServer(
               ? 'The spreadsheet is busy saving another claim. Please wait 3 seconds and tap Retry.'
               : err.code.startsWith('SNP-REGISTRY-')
                 ? 'Tracking log conflict detected — your bills are safe. Tap Retry or contact Admin.'
-                : err.code === 'SNP-DRIVE-CONFIG-001' || err.code === 'SNP-DRIVE-FOLDER-001'
-                  ? 'Your Google Drive receipt folder is missing or inaccessible. Ask Admin to check your Drive Folder ID in Users.'
-                  : err.code.startsWith('SNP-DRIVE-')
-                    ? 'Bill verification timed out. Please tap Retry.'
-                    : 'Upstream workspace sync error.';
+                : err.code === 'SAFE_WRITE_BLOCKED' || /SAFE_WRITE_BLOCKED/i.test(err.message)
+                  ? 'A summary/total or protected row is blocking new entries on your Sheet tab. Contact Admin to inspect the tab.'
+                  : err.code === 'SNP-SHEET-VERIFY-001'
+                    ? 'Google Sheet row verification failed after saving. Please tap Retry safely or contact Admin.'
+                    : err.code === 'SNP-DRIVE-CONFIG-001' || err.code === 'SNP-DRIVE-FOLDER-001'
+                      ? 'Your Google Drive receipt folder is missing or inaccessible. Ask Admin to check your Drive Folder ID in Users.'
+                      : err.code.startsWith('SNP-DRIVE-')
+                        ? 'Bill verification timed out. Please tap Retry.'
+                        : err.code === 'SNP-BRIDGE-HTTP' || err.code === 'SNP-BRIDGE-NET'
+                          ? 'Temporary connection issue reaching Google Workspace. Please tap Retry safely.'
+                          : `Upstream workspace sync error (${err.code}).`;
         const reqUrl = String(req.url || '');
         const isAdminEndpoint = reqUrl.startsWith('/api/admin/') || reqUrl.startsWith('/admin/health');
         respond(err.status, {

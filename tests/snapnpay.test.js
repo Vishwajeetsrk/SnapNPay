@@ -2485,3 +2485,86 @@ test('Test 67: repair/provision cleans sample Row 3 data & replaces Liya link on
   assert.equal(aliceSh.getRange(4, 6).getValue(), 'Old trip');
   assert.match(aliceSh.getRange(2, 7).getRichTextValue().getLinkUrl(), /ALICE_BILLS_2/);
 });
+
+test('Test 68: bridgeCreateRecordForUser_ handles CRLF comments, FAILED_RETRYABLE reuse without duplicate Registry rows, and SAFE_WRITE_BLOCKED logging', () => {
+  const h = setupStandardEnvironment();
+  const ss = h.mainSs;
+  const runtime = h.api.getRuntimeSettings_(ss);
+  const alice = h.api.getUserRecordByEmail_('alice@example.org', ss);
+
+  // 1. Seed a stale FAILED_RETRYABLE row with the same clientRequestId (e.g. bills uploaded, first attempt failed)
+  const regSh = ss.getSheetByName('SnapNPay_Registry');
+  const regHeaders = regSh.getRange(1, 1, 1, regSh.getLastColumn()).getValues()[0];
+  const reqIdx = regHeaders.indexOf('ClientRequestId');
+  const idIdx = regHeaders.indexOf('ReimbursementId');
+  const statusIdx = regHeaders.indexOf('Status');
+  const seedRow = new Array(regHeaders.length).fill('');
+  seedRow[idIdx] = 'RNP-RETRY-TEST-01';
+  seedRow[reqIdx] = 'EXP-RETRY-001';
+  seedRow[statusIdx] = 'FAILED_RETRYABLE';
+  regSh.appendRow(seedRow);
+  const beforeCount = regSh.getLastRow();
+
+  // 2. Retry via bridgeCreateRecordForUser_ with CRLF comment & pre-uploaded Drive URLs -> reuses row, no duplicate Registry row
+  const retried = h.api.bridgeCreateRecordForUser_(
+    alice,
+    {
+      clientRequestId: 'EXP-RETRY-001',
+      expenseDate: '2026-12-20',
+      expenseType: 'Food Allowance',
+      location: 'BLR',
+      expenseDetails: 'Team lunch retry test',
+      enteredAmount: 350,
+      comments: 'Line 1\r\nLine 2',
+      driveFileId: 'DRV_BILL_1',
+      driveUrl: 'https://drive.google.com/open?id=DRV_BILL_1',
+    },
+    runtime,
+    ss
+  );
+  assert.equal(retried.reimbursementId, 'RNP-RETRY-TEST-01');
+  assert.equal(retried.status, 'SYNCED');
+  assert.equal(regSh.getLastRow(), beforeCount);
+
+  // 3. When a tab has a blocking summary formula at floorRow (Row 4), SAFE_WRITE_BLOCKED is recorded in Registry & Notes
+  const bob = h.api.upsertUserRecord_('admin@example.org', {
+    email: 'bobblock@example.org',
+    name: 'Bob Block',
+    sheetName: 'BobBlock',
+    driveFolderId: 'BOB_BILLS',
+    role: 'EMPLOYEE',
+    active: true
+  });
+  h.ensureFolder('BOB_BILLS', 'BobBlock');
+  const bobSh = ss.getSheetByName('Alice').copyTo(ss);
+  bobSh.setName('BobBlock');
+  if (bobSh.getLastRow() >= 4) {
+    const clearRng = bobSh.getRange(4, 1, bobSh.getLastRow() - 3, 20);
+    clearRng.clearContent();
+    if (typeof clearRng.clearNote === 'function') clearRng.clearNote();
+  }
+  bobSh._setFormula(4, 8, '=SUM(H4:H4)', 0);
+
+  assert.throws(
+    () =>
+      h.api.bridgeCreateRecordForUser_(
+        h.api.getUserRecordByEmail_('bobblock@example.org', ss),
+        {
+          clientRequestId: 'EXP-BLOCK-001',
+          expenseDate: '2026-12-20',
+          expenseType: 'Food Allowance',
+          location: 'BLR',
+          expenseDetails: 'Blocked summary test',
+          enteredAmount: 100,
+          driveFileId: 'DRV_BILL_2',
+          driveUrl: 'https://drive.google.com/open?id=DRV_BILL_2',
+        },
+        runtime,
+        ss
+      ),
+    /SAFE_WRITE_BLOCKED/
+  );
+  const blockedReg = h.api.findRegistryByClientRequestId_('EXP-BLOCK-001', ss);
+  assert.equal(blockedReg.status, 'FAILED_RETRYABLE');
+  assert.equal(blockedReg.errorCode, 'SAFE_WRITE_BLOCKED');
+});

@@ -156,7 +156,9 @@ function resolveCellCompatibleValue_(range, value, fieldName) {
 }
 
 function writeBillsCell_(cell, billUrls) {
-  const urls = (billUrls || []).filter(Boolean);
+  const urls = (billUrls || [])
+    .map(function(u) { return String(u || '').trim(); })
+    .filter(Boolean);
   if (!urls.length) return;
 
   const labels = urls.length === 1
@@ -164,17 +166,39 @@ function writeBillsCell_(cell, billUrls) {
     : urls.map(function(_, idx) { return 'Bill ' + (idx + 1); });
   const joined = labels.join('\n');
 
+  const clearValidationSafe_ = function() {
+    if (typeof cell.clearDataValidation === 'function') {
+      try { cell.clearDataValidation(); } catch (ignore) {}
+    }
+    if (typeof cell.clearDataValidations === 'function') {
+      try { cell.clearDataValidations(); } catch (ignore) {}
+    }
+  };
+
   if (typeof SpreadsheetApp !== 'undefined' && typeof SpreadsheetApp.newRichTextValue === 'function') {
     const builder = SpreadsheetApp.newRichTextValue().setText(joined);
     let offset = 0;
     labels.forEach(function(lbl, idx) {
       const start = joined.indexOf(lbl, offset);
-      if (start >= 0) {
-        builder.setLinkUrl(start, start + lbl.length, urls[idx]);
+      const url = urls[idx];
+      if (start >= 0 && /^https?:\/\//i.test(url)) {
+        builder.setLinkUrl(start, start + lbl.length, url);
+        offset = start + lbl.length;
+      } else if (start >= 0) {
         offset = start + lbl.length;
       }
     });
-    cell.setRichTextValue(builder.build());
+    const built = builder.build();
+    try {
+      cell.setRichTextValue(built);
+    } catch (e) {
+      if (/data validation/i.test(String(e && e.message || e))) {
+        clearValidationSafe_();
+        cell.setRichTextValue(built);
+      } else {
+        throw e;
+      }
+    }
   } else {
     cell.setValue(urls.join('\n'));
   }
@@ -198,18 +222,35 @@ function findSheetByNameCompat_(ss, targetName) {
   return null;
 }
 
-function getOccupiedRegistryRowsForSheet_(ss, sheetName) {
+function getOccupiedRegistryRowsForSheet_(ss, sheetName, preloadedRegistry) {
   const occupied = {};
-  const regSh = ss && typeof ss.getSheetByName === 'function' ? ss.getSheetByName(SHEETS.REGISTRY) : null;
-  if (!regSh || regSh.getLastRow() < 2) return occupied;
   const target = String(sheetName || '').trim().toLowerCase();
   if (!target) return occupied;
-  const lastCol = Math.max(REGISTRY_HEADERS.length, regSh.getLastColumn());
-  const rows = regSh.getRange(2, 1, regSh.getLastRow() - 1, lastCol).getValues();
+
+  let hMap;
+  let rows;
+  if (preloadedRegistry && preloadedRegistry.hMap && Array.isArray(preloadedRegistry.values)) {
+    hMap = preloadedRegistry.hMap;
+    rows = preloadedRegistry.values;
+  } else {
+    const regSh = ss && typeof ss.getSheetByName === 'function' ? ss.getSheetByName(SHEETS.REGISTRY) : null;
+    if (!regSh || regSh.getLastRow() < 2) return occupied;
+    const reg = getRegistrySheetAndHeaders_(ss);
+    hMap = reg.hMap;
+    rows = reg.sheet.getRange(2, 1, reg.sheet.getLastRow() - 1, reg.lastCol).getValues();
+  }
+
+  const sheetIdx = hMap['sheetname'] !== undefined ? hMap['sheetname'] : 4;
+  const rowIdx = hMap['targetrow'] !== undefined ? hMap['targetrow'] : 31;
+  const idIdx = hMap['reimbursementid'] !== undefined ? hMap['reimbursementid'] : 0;
+  const statusIdx = hMap['status'] !== undefined ? hMap['status'] : 23;
+
   rows.forEach(function(r) {
-    const recSheet = String(r[4] || '').trim().toLowerCase();
-    const recRow = Number(r[31]);
-    const recId = String(r[0] || '').trim();
+    const recSheet = String(r[sheetIdx] || '').trim().toLowerCase();
+    const recStatus = String(r[statusIdx] || '').trim().toUpperCase();
+    if (recStatus === 'DELETED_BY_ADMIN' || recStatus === 'DUPLICATE_REMOVED') return;
+    const recRow = Number(r[rowIdx]);
+    const recId = String(r[idIdx] || '').trim();
     if (recSheet === target && Number.isInteger(recRow) && recRow > 0 && recId) {
       occupied[recRow] = recId;
     }
@@ -459,7 +500,8 @@ function migrateEmployeeSheetCommentsToNotes(options) {
   return result;
 }
 
-function appendToEmployeeSheet_(user, payload, reimbursementId, billUrls, amountResult, gpayUrl, runtime, ss) {
+function appendToEmployeeSheet_(user, payload, reimbursementId, billUrls, amountResult, gpayUrl, runtime, ss, optionsOpt) {
+  const opts = optionsOpt || {};
   const spreadsheet = ss || getMainSpreadsheet_();
   const rt = runtime || getRuntimeSettings_(spreadsheet);
   let sheet = findSheetByNameCompat_(spreadsheet, user.sheetName);
@@ -481,7 +523,7 @@ function appendToEmployeeSheet_(user, payload, reimbursementId, billUrls, amount
   const headerInfo = normalizeHeaderMap_(sheet);
   const map = headerInfo.map;
   const primaryEnd = getPrimaryEndColumn_(map, headerInfo.row1Map, headerInfo.headerRow);
-  const occupiedMap = getOccupiedRegistryRowsForSheet_(spreadsheet, sheet.getName());
+  const occupiedMap = opts.occupiedMap || getOccupiedRegistryRowsForSheet_(spreadsheet, sheet.getName());
   let targetRow;
   if (typeof findWritableTransactionRow === 'function') {
     const plan = findWritableTransactionRow_SAFE_(sheet, primaryEnd, rt.app.minEmployeeDataRow, rt, occupiedMap);
@@ -601,7 +643,7 @@ function appendToEmployeeSheet_(user, payload, reimbursementId, billUrls, amount
   }
 
   const commentsCol = firstColumn_(map, ['Comments']);
-  const rawCommentText = sanitizeSheetText(payload.comments || '');
+  const rawCommentText = sanitizeSheetText(String(payload.comments || '').replace(/\r\n/g, '\n'));
   const commentUrl = String(payload.commentUrl || '').trim();
   const userComment = rawCommentText || (commentUrl ? 'Comment Photo Attached' : '');
   const noteText = buildEmployeeRowNote_({
@@ -619,11 +661,34 @@ function appendToEmployeeSheet_(user, payload, reimbursementId, billUrls, amount
   if (noteCell) noteCell.setNote(noteText);
   if (commentsCol) {
     const commentsCell = sheet.getRange(targetRow, commentsCol);
-    if (commentUrl && typeof SpreadsheetApp !== 'undefined' && typeof SpreadsheetApp.newRichTextValue === 'function') {
-      const rtv = SpreadsheetApp.newRichTextValue().setText(userComment).setLinkUrl(0, userComment.length, commentUrl).build();
-      commentsCell.setRichTextValue(rtv);
-    } else {
-      commentsCell.setValue(userComment);
+    const clearCommentValidation_ = function() {
+      if (typeof commentsCell.clearDataValidation === 'function') {
+        try { commentsCell.clearDataValidation(); } catch (ignore) {}
+      }
+      if (typeof commentsCell.clearDataValidations === 'function') {
+        try { commentsCell.clearDataValidations(); } catch (ignore) {}
+      }
+    };
+    const writeCommentsVal_ = function() {
+      if (commentUrl && /^https?:\/\//i.test(commentUrl) && typeof SpreadsheetApp !== 'undefined' && typeof SpreadsheetApp.newRichTextValue === 'function') {
+        const rtv = SpreadsheetApp.newRichTextValue().setText(userComment).setLinkUrl(0, userComment.length, commentUrl).build();
+        commentsCell.setRichTextValue(rtv);
+      } else {
+        if (userComment && typeof commentsCell.setNumberFormat === 'function') {
+          try { commentsCell.setNumberFormat('@'); } catch (ignore) {}
+        }
+        commentsCell.setValue(userComment);
+      }
+    };
+    try {
+      writeCommentsVal_();
+    } catch (cmtErr) {
+      if (/data validation/i.test(String(cmtErr && cmtErr.message || cmtErr))) {
+        clearCommentValidation_();
+        writeCommentsVal_();
+      } else {
+        throw cmtErr;
+      }
     }
   }
 
@@ -652,9 +717,9 @@ function appendToEmployeeSheet_(user, payload, reimbursementId, billUrls, amount
     throw new Error('SNP-SHEET-VERIFY-001: SHEET_WRITE_VERIFICATION_FAILED');
   }
   const stripLeadingEscapeQuote = function(val) {
-    return String(val || '').trim().replace(/^'/, '');
+    return String(val === undefined || val === null ? '' : val).replace(/\r\n/g, '\n').trim().replace(/^'/, '');
   };
-  if (commentsCol && stripLeadingEscapeQuote(writtenRow[commentsCol - 1]) !== stripLeadingEscapeQuote(userComment)) {
+  if (commentsCol && stripLeadingEscapeQuote(writtenRow[commentsCol - 1]).toLowerCase() !== stripLeadingEscapeQuote(userComment).toLowerCase()) {
     if (typeof appendNote_ === 'function') {
       appendNote_({
         severity: 'CRITICAL',

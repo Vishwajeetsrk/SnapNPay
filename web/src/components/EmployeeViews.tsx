@@ -1058,8 +1058,16 @@ export function NewExpenseView({
     setInfoMsg('Draft cleared.');
   }
 
-  function saveWebQueueItem(reqId: string, payload: Record<string, unknown>, syncStatus: string, lastError = '') {
+  function saveWebQueueItem(
+    reqId: string,
+    payload: Record<string, unknown>,
+    syncStatus: string,
+    lastError = '',
+    snapshot?: { bills?: UploadFileEntry[]; commentPhoto?: UploadFileEntry | null }
+  ) {
     try {
+      const billsList = snapshot?.bills || bills;
+      const commentEntry = snapshot && 'commentPhoto' in snapshot ? snapshot.commentPhoto : commentPhoto;
       const existing = JSON.parse(window.localStorage.getItem(WEB_QUEUE_KEY) || '[]') as Array<Record<string, unknown>>;
       const filtered = existing.filter((x) => x.clientRequestId !== reqId);
       filtered.unshift({
@@ -1068,26 +1076,26 @@ export function NewExpenseView({
         syncStatus,
         lastError,
         createdAt: new Date().toISOString(),
-        bills: bills.map((b) => ({
+        bills: billsList.map((b) => ({
           id: b.id,
           kind: b.kind,
           filename: b.filename,
           mimeType: b.mimeType,
           size: b.size,
-          base64Content: b.driveFileId ? '' : b.base64Content,
+          base64Content: b.driveFileId && b.driveUrl ? '' : b.base64Content,
           driveFileId: b.driveFileId,
           driveUrl: b.driveUrl,
         })),
-        commentPhoto: commentPhoto
+        commentPhoto: commentEntry
           ? {
-              id: commentPhoto.id,
-              kind: commentPhoto.kind,
-              filename: commentPhoto.filename,
-              mimeType: commentPhoto.mimeType,
-              size: commentPhoto.size,
-              base64Content: commentPhoto.driveFileId ? '' : commentPhoto.base64Content,
-              driveFileId: commentPhoto.driveFileId,
-              driveUrl: commentPhoto.driveUrl,
+              id: commentEntry.id,
+              kind: commentEntry.kind,
+              filename: commentEntry.filename,
+              mimeType: commentEntry.mimeType,
+              size: commentEntry.size,
+              base64Content: commentEntry.driveFileId && commentEntry.driveUrl ? '' : commentEntry.base64Content,
+              driveFileId: commentEntry.driveFileId,
+              driveUrl: commentEntry.driveUrl,
             }
           : null,
       });
@@ -1242,6 +1250,14 @@ export function NewExpenseView({
         .map((r) => r.doc);
       const uploadedComment = taskResults.find((r) => r.kind === 'COMMENT')?.doc || null;
       billsUploadedOk = true;
+      const syncedBillsSnapshot = bills.map((b, idx) =>
+        uploadedBills[idx]
+          ? { ...b, stage: 'COMPLETE' as const, progress: 100, driveFileId: uploadedBills[idx].driveFileId, driveUrl: uploadedBills[idx].driveUrl }
+          : b
+      );
+      const syncedCommentSnapshot = commentPhoto && uploadedComment
+        ? { ...commentPhoto, stage: 'COMPLETE' as const, progress: 100, driveFileId: uploadedComment.driveFileId, driveUrl: uploadedComment.driveUrl }
+        : commentPhoto;
       if (uploadedBills.length) {
         payload.driveFileId = uploadedBills.map((d) => d.driveFileId).join('\n');
         payload.driveUrl = uploadedBills.map((d) => d.driveUrl).join('\n');
@@ -1251,7 +1267,10 @@ export function NewExpenseView({
         payload.commentUrl = uploadedComment.driveUrl;
       }
 
-      saveWebQueueItem(reqId, payload, 'PROCESSING', '');
+      saveWebQueueItem(reqId, payload, 'PROCESSING', '', {
+        bills: syncedBillsSnapshot,
+        commentPhoto: syncedCommentSnapshot,
+      });
       setSubmitPhase('SYNCING');
       const res = await webApi.createRecord(payload);
       const endMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
@@ -1310,8 +1329,9 @@ export function NewExpenseView({
       });
     } catch (submitErr) {
       const rawDetail = submitErr instanceof Error ? submitErr.message : 'Workspace sync could not finish.';
-      if (/signal is aborted|aborted without reason|timeout|longer than expected|504/i.test(rawDetail)) {
+      if (/signal is aborted|aborted without reason|timeout|longer than expected|network|connection|502|503|504/i.test(rawDetail)) {
         try {
+          await new Promise((r) => setTimeout(r, 900));
           const check = await webApi.listRecords({ query: reqId, page: 1, pageSize: 5, refresh: true });
           const matched = (check.items || []).find(
             (r) =>
@@ -1353,7 +1373,24 @@ export function NewExpenseView({
       const detail = /signal is aborted|aborted without reason/i.test(rawDetail)
         ? 'Request timed out waiting for Google Workspace sync. Your draft is saved — tap Retry Now.'
         : rawDetail;
-      saveWebQueueItem(reqId, payload, 'FAILED', detail);
+      const latestBills = bills.map((b, idx) =>
+        payload.driveFileId && !b.driveFileId
+          ? {
+              ...b,
+              driveFileId: String(payload.driveFileId).split('\n')[idx] || b.driveFileId,
+              driveUrl: String(payload.driveUrl || '').split('\n')[idx] || b.driveUrl,
+            }
+          : b
+      );
+      const latestComment =
+        commentPhoto && payload.commentFileId && !commentPhoto.driveFileId
+          ? {
+              ...commentPhoto,
+              driveFileId: String(payload.commentFileId),
+              driveUrl: String(payload.commentUrl || ''),
+            }
+          : commentPhoto;
+      saveWebQueueItem(reqId, payload, 'FAILED', detail, { bills: latestBills, commentPhoto: latestComment });
       setSubmitPhase('FAILED');
       setOutcome({
         kind: 'SUBMISSION_FAILED',
@@ -1819,7 +1856,7 @@ export function NewExpenseView({
             <div>
               <strong>What happened:</strong>{' '}
               {outcome.billsAlreadyUploaded
-                ? 'Your bills were uploaded, but the expense could not yet be added to the reimbursement sheet.'
+                ? `Your bills were uploaded, but the expense could not yet be added to the reimbursement sheet${outcome.detail ? `: ${outcome.detail}` : '.'}`
                 : `SnapNPay could not finish submitting your expense (${outcome.detail}).`}
             </div>
             <div><strong>Impact:</strong> Your expense and uploaded bill references are safely preserved. Retry will not create duplicates.</div>

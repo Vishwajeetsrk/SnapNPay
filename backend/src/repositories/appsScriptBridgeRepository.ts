@@ -515,14 +515,44 @@ export class AppsScriptBridgeRepository extends MemoryRepository {
     let raw: Record<string, unknown> | null = null;
     let lastError: Error | null = null;
 
+    const isTransientCreateError = (err: Error): boolean => {
+      if (err instanceof ValidationError || err instanceof AuthError) return false;
+      const code = err instanceof BridgeError ? err.code : '';
+      if (/^(?:SAFE_WRITE_BLOCKED|SNP-SHEET-VERIFY-|SNP-VALID-|SNP-AUTH-|SNP-DRIVE-CONFIG|SNP-DRIVE-FOLDER)/i.test(code)) {
+        return false;
+      }
+      if (/^(?:SNP-BRIDGE-TIMEOUT|SNP-CONFIG-LOCK-TIMEOUT|SNP-BRIDGE-NET|SNP-BRIDGE-HTTP)/i.test(code)) {
+        return true;
+      }
+      return /timeout|timed out|lock|busy|unreachable|ECONNRESET|ETIMEDOUT|502|503|504/i.test(err.message);
+    };
+
     for (let attempt = 1; attempt <= 2; attempt++) {
+      const attemptTimeoutMs = attempt === 1 ? 32_000 : 20_000;
       try {
-        raw = await this.callBridge<Record<string, unknown>>('createRecord', { record }, record.email, 75_000);
+        raw = await this.callBridge<Record<string, unknown>>('createRecord', { record }, record.email, attemptTimeoutMs);
         if (raw) break;
       } catch (err) {
         lastError = err instanceof Error ? err : new Error(String(err));
+        if (!isTransientCreateError(lastError)) {
+          throw lastError;
+        }
+        // Check whether Apps Script actually finished writing this clientRequestId before retrying or failing.
+        if (record.clientRequestId) {
+          try {
+            await new Promise((r) => setTimeout(r, 700));
+            const existing = await this.findRecordByClientRequestId(record.clientRequestId, record.email);
+            const st = String(existing?.status || '').toUpperCase();
+            if (existing && (st === 'SYNCED' || st === 'SYNCED_NOTIFICATION_FAILED' || st === 'NEEDS_JUSTIFICATION')) {
+              this.invalidateRecordCaches();
+              return { ...existing, duplicate: true };
+            }
+          } catch {
+            // Fall through to transient retry or failure cleanly
+          }
+        }
         if (attempt < 2) {
-          await new Promise((r) => setTimeout(r, 800));
+          await new Promise((r) => setTimeout(r, 500));
         }
       }
     }

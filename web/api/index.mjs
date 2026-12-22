@@ -1436,14 +1436,41 @@ var AppsScriptBridgeRepository = class extends MemoryRepository {
   async createRecord(record) {
     let raw = null;
     let lastError = null;
+    const isTransientCreateError = (err) => {
+      if (err instanceof ValidationError || err instanceof AuthError) return false;
+      const code = err instanceof BridgeError ? err.code : "";
+      if (/^(?:SAFE_WRITE_BLOCKED|SNP-SHEET-VERIFY-|SNP-VALID-|SNP-AUTH-|SNP-DRIVE-CONFIG|SNP-DRIVE-FOLDER)/i.test(code)) {
+        return false;
+      }
+      if (/^(?:SNP-BRIDGE-TIMEOUT|SNP-CONFIG-LOCK-TIMEOUT|SNP-BRIDGE-NET|SNP-BRIDGE-HTTP)/i.test(code)) {
+        return true;
+      }
+      return /timeout|timed out|lock|busy|unreachable|ECONNRESET|ETIMEDOUT|502|503|504/i.test(err.message);
+    };
     for (let attempt = 1; attempt <= 2; attempt++) {
+      const attemptTimeoutMs = attempt === 1 ? 32e3 : 2e4;
       try {
-        raw = await this.callBridge("createRecord", { record }, record.email, 75e3);
+        raw = await this.callBridge("createRecord", { record }, record.email, attemptTimeoutMs);
         if (raw) break;
       } catch (err) {
         lastError = err instanceof Error ? err : new Error(String(err));
+        if (!isTransientCreateError(lastError)) {
+          throw lastError;
+        }
+        if (record.clientRequestId) {
+          try {
+            await new Promise((r) => setTimeout(r, 700));
+            const existing = await this.findRecordByClientRequestId(record.clientRequestId, record.email);
+            const st = String(existing?.status || "").toUpperCase();
+            if (existing && (st === "SYNCED" || st === "SYNCED_NOTIFICATION_FAILED" || st === "NEEDS_JUSTIFICATION")) {
+              this.invalidateRecordCaches();
+              return { ...existing, duplicate: true };
+            }
+          } catch {
+          }
+        }
         if (attempt < 2) {
-          await new Promise((r) => setTimeout(r, 800));
+          await new Promise((r) => setTimeout(r, 500));
         }
       }
     }
@@ -7057,7 +7084,7 @@ function createAppServer(env, repo, googleTokenVerifier, firebaseTokenVerifier) 
         console.error(
           `[snapnpay] Bridge error requestId=${requestId} method=${req.method} url=${req.url} status=${err.status} code=${err.code} message=${err.message}`
         );
-        const safeProdMsg = err.code === "SNP-BRIDGE-TIMEOUT" ? "Google Workspace took longer than expected. Check Submissions or tap Retry safely." : err.code === "SNP-CONFIG-LOCK-TIMEOUT" ? "The spreadsheet is busy saving another claim. Please wait 3 seconds and tap Retry." : err.code.startsWith("SNP-REGISTRY-") ? "Tracking log conflict detected \u2014 your bills are safe. Tap Retry or contact Admin." : err.code === "SNP-DRIVE-CONFIG-001" || err.code === "SNP-DRIVE-FOLDER-001" ? "Your Google Drive receipt folder is missing or inaccessible. Ask Admin to check your Drive Folder ID in Users." : err.code.startsWith("SNP-DRIVE-") ? "Bill verification timed out. Please tap Retry." : "Upstream workspace sync error.";
+        const safeProdMsg = err.code === "SNP-BRIDGE-TIMEOUT" ? "Google Workspace took longer than expected. Check Submissions or tap Retry safely." : err.code === "SNP-CONFIG-LOCK-TIMEOUT" ? "The spreadsheet is busy saving another claim. Please wait 3 seconds and tap Retry." : err.code.startsWith("SNP-REGISTRY-") ? "Tracking log conflict detected \u2014 your bills are safe. Tap Retry or contact Admin." : err.code === "SAFE_WRITE_BLOCKED" || /SAFE_WRITE_BLOCKED/i.test(err.message) ? "A summary/total or protected row is blocking new entries on your Sheet tab. Contact Admin to inspect the tab." : err.code === "SNP-SHEET-VERIFY-001" ? "Google Sheet row verification failed after saving. Please tap Retry safely or contact Admin." : err.code === "SNP-DRIVE-CONFIG-001" || err.code === "SNP-DRIVE-FOLDER-001" ? "Your Google Drive receipt folder is missing or inaccessible. Ask Admin to check your Drive Folder ID in Users." : err.code.startsWith("SNP-DRIVE-") ? "Bill verification timed out. Please tap Retry." : err.code === "SNP-BRIDGE-HTTP" || err.code === "SNP-BRIDGE-NET" ? "Temporary connection issue reaching Google Workspace. Please tap Retry safely." : `Upstream workspace sync error (${err.code}).`;
         const reqUrl = String(req.url || "");
         const isAdminEndpoint = reqUrl.startsWith("/api/admin/") || reqUrl.startsWith("/admin/health");
         respond(err.status, {

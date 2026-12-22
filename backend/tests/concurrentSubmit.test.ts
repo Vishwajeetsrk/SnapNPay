@@ -251,3 +251,142 @@ test('Backend Concurrent Reliability: 10 parallel users, same-user concurrency, 
   assert.equal(pdfTooBig.status, 400);
   assert.match(String(pdfTooBig.json.message || ''), /10 MB for images and 15 MB for PDFs/);
 });
+
+test('Backend Bridge Resilience: createRecord exposes SAFE_WRITE_BLOCKED in PRODUCTION without blind retry and recovers synced claims on transient timeout', async (t) => {
+  const { AppsScriptBridgeRepository } = await import('../src/repositories/appsScriptBridgeRepository.ts');
+  const env = { ...loadEnv(), environment: 'PRODUCTION' as const };
+  const originalFetch = globalThis.fetch;
+  let createCalls = 0;
+  let mode: 'BLOCKED' | 'TIMEOUT_THEN_FOUND' = 'BLOCKED';
+
+  const bridgeRepo = new AppsScriptBridgeRepository('https://script.google.com/macros/s/mock/exec', 'test-secret-123456', 'alice@example.org');
+  const server = createAppServer(env, bridgeRepo);
+  await new Promise<void>((resolve) => server.listen(0, resolve));
+  const addr = server.address() as { port: number };
+  const baseUrl = `http://127.0.0.1:${addr.port}`;
+
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const urlStr = String(input);
+    if (!urlStr.startsWith('https://script.google.com/')) {
+      return originalFetch(input, init);
+    }
+    const body = JSON.parse(String(init?.body || '{}')) as { action?: string };
+    const action = body.action;
+    if (action === 'resolveUser' || action === 'getUserByEmail') {
+      return new Response(
+        JSON.stringify({
+          ok: true,
+          data: {
+            email: 'alice@example.org',
+            name: 'Alice',
+            role: 'EMPLOYEE',
+            active: true,
+            sheetName: 'Alice',
+            driveFolderId: 'ALICE_DRV',
+          },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      );
+    }
+    if (action === 'createRecord') {
+      createCalls++;
+      if (mode === 'BLOCKED') {
+        return new Response(
+          JSON.stringify({
+            ok: false,
+            errorCode: 'SAFE_WRITE_BLOCKED',
+            error: 'SAFE_WRITE_BLOCKED: Potential existing finance/summary row detected at row 4.',
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      return new Response('Gateway Timeout', { status: 504 });
+    }
+    if (action === 'findRecordByClientRequestId' && mode === 'TIMEOUT_THEN_FOUND') {
+      return new Response(
+        JSON.stringify({
+          ok: true,
+          data: {
+            reimbursementId: 'RNP-RECOVERED-1',
+            clientRequestId: 'REQ-RECOVER-001',
+            userId: 'alice@example.org',
+            email: 'alice@example.org',
+            name: 'Alice',
+            sheetName: 'Alice',
+            targetRow: 5,
+            expenseDate: '2026-12-20',
+            expenseType: 'Food Allowance',
+            location: 'BLR',
+            expenseDetails: 'Recovered lunch',
+            enteredAmount: 250,
+            status: 'SYNCED',
+            amountCheck: 'PENDING',
+          },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      );
+    }
+    if (action === 'createNotification') {
+      return new Response(JSON.stringify({ ok: true, data: {} }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+    return new Response(JSON.stringify({ ok: true, data: null }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  }) as typeof fetch;
+
+  t.after(async () => {
+    globalThis.fetch = originalFetch;
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  });
+
+  const { signJwt } = await import('../src/utils/crypto.ts');
+  const token = signJwt({ sub: 'alice@example.org', email: 'alice@example.org', role: 'EMPLOYEE' }, env.jwtSecret);
+
+  // 1. SAFE_WRITE_BLOCKED must fail in 1 attempt and return clear actionable text even in PRODUCTION
+  mode = 'BLOCKED';
+  createCalls = 0;
+  const blockedRes = await fetch(`${baseUrl}/api/records`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify({
+      clientRequestId: 'REQ-BLK-001',
+      expenseDate: '2026-12-20',
+      expenseType: 'Food Allowance',
+      location: 'BLR',
+      expenseDetails: 'Lunch',
+      enteredAmount: 200,
+    }),
+  });
+  const blockedJson = (await blockedRes.json()) as { errorCode: string; message: string };
+  assert.equal(createCalls, 1);
+  assert.equal(blockedRes.status, 502);
+  assert.equal(blockedJson.errorCode, 'SAFE_WRITE_BLOCKED');
+  assert.match(blockedJson.message, /summary\/total or protected row/i);
+
+  // 2. Transient HTTP 504 followed by Registry check finding SYNCED claim recovers smoothly
+  mode = 'TIMEOUT_THEN_FOUND';
+  createCalls = 0;
+  const recRes = await fetch(`${baseUrl}/api/records`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify({
+      clientRequestId: 'REQ-RECOVER-001',
+      expenseDate: '2026-12-20',
+      expenseType: 'Food Allowance',
+      location: 'BLR',
+      expenseDetails: 'Recovered lunch',
+      enteredAmount: 250,
+    }),
+  });
+  const recJson = (await recRes.json()) as { ok: boolean; duplicate: boolean; record: { reimbursementId: string; status: string } };
+  assert.equal(createCalls, 1);
+  assert.equal(recRes.status, 200);
+  assert.equal(recJson.ok, true);
+  assert.equal(recJson.duplicate, true);
+  assert.equal(recJson.record.reimbursementId, 'RNP-RECOVERED-1');
+  assert.equal(recJson.record.status, 'SYNCED');
+});

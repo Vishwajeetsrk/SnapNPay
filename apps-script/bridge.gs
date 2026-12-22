@@ -1227,7 +1227,7 @@ function resolveListRowNumberBridge_(ss, payload) {
     return bridgeJsonResponse_({ ok: false, errorCode: 'SNP-BRIDGE-ACTION', error: 'Unsupported bridge action: ' + action });
   } catch (err) {
     const msg = err && err.message ? String(err.message) : String(err);
-    const codeMatch = msg.match(/^(SNP-[A-Z0-9-]+):/);
+    const codeMatch = msg.match(/^(SAFE_WRITE_BLOCKED|SNP-[A-Z0-9-]+):/);
     return bridgeJsonResponse_({
       ok: false,
       errorCode: codeMatch ? codeMatch[1] : 'SNP-BRIDGE-ERR',
@@ -1292,63 +1292,96 @@ function bridgeCreateRecordForUser_(user, raw, runtime, ss) {
   let lockResult;
   try {
     lockResult = withScriptLock_(function() {
-    if (clientRequestId) {
-      const existing = findRegistryByClientRequestId_(clientRequestId, ss);
-      if (existing && (existing.status === 'SYNCED' || existing.status === 'SYNCED_NOTIFICATION_FAILED' || existing.status === 'NEEDS_JUSTIFICATION')) {
-        return Object.assign({}, normalizeBridgeRecord_(existing, ss, runtime), { duplicate: true });
-      }
-    }
+    ensureSheetWithHeaders_(ss || getMainSpreadsheet_(), SHEETS.REGISTRY, REGISTRY_HEADERS);
+    const regMeta = getRegistrySheetAndHeaders_(ss);
+    const regLastRow = regMeta.sheet.getLastRow();
+    const regValues = regLastRow >= 2
+      ? regMeta.sheet.getRange(2, 1, regLastRow - 1, regMeta.lastCol).getValues()
+      : [];
 
-    // Intelligent semantic & bill duplicate protection across different draft IDs
     const allowDuplicate = Boolean(raw.allowDuplicate);
-    if (!allowDuplicate && typeof listRegistryRecords_ === 'function') {
-      const tz = (runtime && runtime.app && runtime.app.timezone) || 'Asia/Kolkata';
-      const incomingDate = formatBridgeIsoDate_(valid.date, tz);
-      const incomingAmt = Math.round(Number(valid.amount || 0) * 100);
-      const incomingType = String(valid.expenseType || '').trim().toLowerCase();
-      const incomingLoc = String(valid.location || '').trim().toLowerCase();
-      const incomingDet = String(valid.expenseDetails || '').trim().toLowerCase();
-      const incomingFirstBill = billIds[0] || '';
-      const priorList = listRegistryRecords_(function(r) {
-        return normalizeEmail_(r.email) === normalizeEmail_(user.email);
-      }, 80, ss);
-      const semanticMatch = priorList.find(function(r) {
-        const st = String(r.status || '').toUpperCase();
-        if (st !== 'SYNCED' && st !== 'SYNCED_NOTIFICATION_FAILED' && st !== 'NEEDS_JUSTIFICATION') return false;
-        const rDate = formatBridgeIsoDate_(r.expenseDate, tz);
-        const rAmt = Math.round(Number(r.enteredAmount || 0) * 100);
-        if (rDate !== incomingDate || rAmt !== incomingAmt) return false;
-        if (String(r.expenseType || '').trim().toLowerCase() !== incomingType) return false;
-        if (String(r.location || '').trim().toLowerCase() !== incomingLoc) return false;
-        const rFirstBill = String(r.driveFileId || '').split(/[\s\n,]+/).map(function(s) { return s.trim(); }).filter(Boolean)[0] || '';
-        const sameBill = Boolean(incomingFirstBill && rFirstBill && incomingFirstBill === rFirstBill);
-        const sameDetails = String(r.expenseDetails || '').trim().toLowerCase() === incomingDet;
-        return sameBill || sameDetails;
-      });
-      if (semanticMatch) {
-        return Object.assign({}, normalizeBridgeRecord_(semanticMatch, ss, runtime), {
-          duplicate: true,
-          duplicateReason: 'SEMANTIC_CONTENT_MATCH'
-        });
+    const tz = (runtime && runtime.app && runtime.app.timezone) || 'Asia/Kolkata';
+    const incomingDate = formatBridgeIsoDate_(valid.date, tz);
+    const incomingAmt = Math.round(Number(valid.amount || 0) * 100);
+    const incomingType = String(valid.expenseType || '').trim().toLowerCase();
+    const incomingLoc = String(valid.location || '').trim().toLowerCase();
+    const incomingDet = String(valid.expenseDetails || '').trim().toLowerCase();
+    const incomingFirstBill = billIds[0] || '';
+    const normActorEmail = normalizeEmail_(user.email);
+    const normUserSheet = String(user.sheetName || '').trim().toLowerCase();
+
+    let existingByReqId = null;
+    let semanticMatch = null;
+    let checkedPriorForUser = 0;
+    const occupiedMap = {};
+
+    for (let i = regValues.length - 1; i >= 0; i--) {
+      const rec = rowToRegistryRecord_(regValues[i], regMeta.hMap, i + 2);
+      const st = String(rec.status || '').trim().toUpperCase();
+      if (
+        normUserSheet &&
+        String(rec.sheetName || '').trim().toLowerCase() === normUserSheet &&
+        st !== 'DELETED_BY_ADMIN' &&
+        st !== 'DUPLICATE_REMOVED' &&
+        Number.isInteger(Number(rec.targetRow)) &&
+        Number(rec.targetRow) > 0 &&
+        rec.reimbursementId
+      ) {
+        occupiedMap[Number(rec.targetRow)] = rec.reimbursementId;
+      }
+      if (clientRequestId && !existingByReqId && rec.clientRequestId === clientRequestId) {
+        existingByReqId = rec;
+      }
+      if (!allowDuplicate && !semanticMatch && normalizeEmail_(rec.email) === normActorEmail && checkedPriorForUser < 80) {
+        checkedPriorForUser++;
+        if (st === 'SYNCED' || st === 'SYNCED_NOTIFICATION_FAILED' || st === 'NEEDS_JUSTIFICATION') {
+          const rDate = formatBridgeIsoDate_(rec.expenseDate, tz);
+          const rAmt = Math.round(Number(rec.enteredAmount || 0) * 100);
+          if (
+            rDate === incomingDate &&
+            rAmt === incomingAmt &&
+            String(rec.expenseType || '').trim().toLowerCase() === incomingType &&
+            String(rec.location || '').trim().toLowerCase() === incomingLoc
+          ) {
+            const rFirstBill = String(rec.driveFileId || '').split(/[\s\n,]+/).map(function(s) { return s.trim(); }).filter(Boolean)[0] || '';
+            const sameBill = Boolean(incomingFirstBill && rFirstBill && incomingFirstBill === rFirstBill);
+            const sameDetails = String(rec.expenseDetails || '').trim().toLowerCase() === incomingDet;
+            if (sameBill || sameDetails) {
+              semanticMatch = rec;
+            }
+          }
+        }
       }
     }
 
-    const reimbursementId = String(raw.reimbursementId || ('RNP-' + Utilities.formatDate(new Date(), runtime.app.timezone, 'yyyyMMdd') + '-' + Utilities.getUuid().slice(0, 8).toUpperCase()));
+    if (existingByReqId && (existingByReqId.status === 'SYNCED' || existingByReqId.status === 'SYNCED_NOTIFICATION_FAILED' || existingByReqId.status === 'NEEDS_JUSTIFICATION')) {
+      return Object.assign({}, normalizeBridgeRecord_(existingByReqId, ss, runtime), { duplicate: true });
+    }
+    if (!allowDuplicate && semanticMatch) {
+      return Object.assign({}, normalizeBridgeRecord_(semanticMatch, ss, runtime), {
+        duplicate: true,
+        duplicateReason: 'SEMANTIC_CONTENT_MATCH'
+      });
+    }
+
+    const activeId = (existingByReqId && existingByReqId.reimbursementId)
+      ? existingByReqId.reimbursementId
+      : String(raw.reimbursementId || ('RNP-' + Utilities.formatDate(new Date(), runtime.app.timezone, 'yyyyMMdd') + '-' + Utilities.getUuid().slice(0, 8).toUpperCase()));
     const now = nowIso_();
     const commentUrl = String(raw.commentUrl || '').trim();
 
     const baseRecord = {
-      reimbursementId: reimbursementId,
+      reimbursementId: activeId,
       clientRequestId: clientRequestId,
       email: user.email,
       name: user.name,
       sheetName: user.sheetName,
-      driveFileId: String(raw.driveFileId || ''),
-      driveUrl: String(raw.driveUrl || ''),
-      gpayFileId: String(raw.gpayFileId || ''),
-      gpayUrl: String(raw.gpayUrl || ''),
-      commentFileId: String(raw.commentFileId || ''),
-      commentUrl: commentUrl,
+      driveFileId: String(raw.driveFileId || (existingByReqId && existingByReqId.driveFileId) || ''),
+      driveUrl: String(raw.driveUrl || (existingByReqId && existingByReqId.driveUrl) || ''),
+      gpayFileId: String(raw.gpayFileId || (existingByReqId && existingByReqId.gpayFileId) || ''),
+      gpayUrl: String(raw.gpayUrl || (existingByReqId && existingByReqId.gpayUrl) || ''),
+      commentFileId: String(raw.commentFileId || (existingByReqId && existingByReqId.commentFileId) || ''),
+      commentUrl: commentUrl || String((existingByReqId && existingByReqId.commentUrl) || ''),
       expenseDate: valid.date,
       expenseType: valid.expenseType,
       location: valid.location,
@@ -1362,23 +1395,39 @@ function bridgeCreateRecordForUser_(user, raw, runtime, ss) {
       amountCheck: 'PENDING',
       ocrProvider: isManualOcr ? 'MANUAL' : runtime.app.ocrMode,
       ocrConfidence: '',
-      comments: valid.comments + (commentUrl ? (valid.comments ? '\n' : '') + '[Photo: ' + commentUrl + ']' : ''),
+      comments: valid.comments + ((commentUrl || (existingByReqId && existingByReqId.commentUrl)) ? (valid.comments ? '\n' : '') + '[Photo: ' + (commentUrl || existingByReqId.commentUrl) + ']' : ''),
       status: 'PROCESSING',
       errorCode: '',
       errorMessage: '',
-      createdAt: now,
+      createdAt: (existingByReqId && existingByReqId.createdAt) ? existingByReqId.createdAt : now,
       updatedAt: now,
       appVersion: runtime.environment.appVersion,
       configVersion: runtime.environment.configVersion,
       environment: runtime.environment.environment,
       targetRow: '',
-      retryCount: 0
+      retryCount: existingByReqId ? Number(existingByReqId.retryCount || 0) + 1 : 0
     };
-    const reg = registerSubmissionIfNew_(baseRecord, ss);
-    const activeId = reg.duplicate ? reg.record.reimbursementId : reimbursementId;
-    if (reg.duplicate && reg.record && reg.record.status === 'SYNCED') {
-      return Object.assign({}, normalizeBridgeRecord_(reg.record, ss, runtime), { duplicate: true });
+
+    let regRowNumber;
+    const currentRegRowArr = buildRegistryRowArray_(baseRecord, regMeta.lastCol, regMeta.hMap);
+    if (existingByReqId && existingByReqId.rowNumber >= 2) {
+      regRowNumber = existingByReqId.rowNumber;
+      regMeta.sheet.getRange(regRowNumber, 1, 1, regMeta.lastCol).setValues([currentRegRowArr]);
+    } else {
+      regMeta.sheet.appendRow(currentRegRowArr);
+      regRowNumber = regMeta.sheet.getLastRow();
     }
+
+    const patchRegistryRowDirect_ = function(patchObj) {
+      const baseArr = currentRegRowArr.slice();
+      Object.keys(patchObj || {}).forEach(function(k) {
+        const cIdx = regMeta.hMap[normalizeHeader_(k)];
+        if (cIdx !== undefined) baseArr[cIdx] = patchObj[k];
+      });
+      const updIdx = regMeta.hMap['updatedat'];
+      if (updIdx !== undefined) baseArr[updIdx] = nowIso_();
+      regMeta.sheet.getRange(regRowNumber, 1, 1, regMeta.lastCol).setValues([baseArr]);
+    };
 
     if (amountResult.status === 'MISMATCH' && (!valid.comments || (runtime.app.gpayPolicy === 'REQUIRED_ON_MISMATCH' && !raw.gpayUrl) || runtime.app.mismatchRequireExplicitConfirm)) {
       const mismatchPatch = {
@@ -1389,7 +1438,7 @@ function bridgeCreateRecordForUser_(user, raw, runtime, ss) {
         OCRProvider: amountResult.provider || '',
         OCRConfidence: amountResult.confidence === null || amountResult.confidence === undefined ? '' : amountResult.confidence
       };
-      updateRegistryById_(activeId, mismatchPatch, ss);
+      patchRegistryRowDirect_(mismatchPatch);
       appendAudit_(activeId, user.email, 'MOBILE_BRIDGE_MISMATCH', 'PROCESSING', 'NEEDS_JUSTIFICATION', 'Mismatch requires justification.', ss);
       pendingEmailJob = {
         templateKey: 'MISMATCH_NEEDS_JUSTIFICATION',
@@ -1401,9 +1450,9 @@ function bridgeCreateRecordForUser_(user, raw, runtime, ss) {
           difference: formatOptionalMoney_(amountResult.difference, runtime.organization.currency_symbol || '₹', 'N/A'),
           amountCheck: amountResult.status,
           sheetName: user.sheetName,
-          billUrls: String(raw.driveUrl || ''),
-          gpayUrl: String(raw.gpayUrl || ''),
-          commentUrl: commentUrl,
+          billUrls: String(baseRecord.driveUrl || ''),
+          gpayUrl: String(baseRecord.gpayUrl || ''),
+          commentUrl: String(baseRecord.commentUrl || ''),
           portalUrl: 'https://websnapnpay.vercel.app/',
           details: 'Receipt amount does not match entered amount. Employee explanation is required.'
         }
@@ -1416,22 +1465,49 @@ function bridgeCreateRecordForUser_(user, raw, runtime, ss) {
         difference: mismatchPatch.Difference,
         ocrProvider: mismatchPatch.OCRProvider,
         ocrConfidence: mismatchPatch.OCRConfidence
-      }), ss, runtime), { duplicate: Boolean(reg.duplicate) });
+      }), ss, runtime), { duplicate: Boolean(existingByReqId) });
     }
 
     let targetRow;
     try {
+      const effectiveBillUrls = baseRecord.driveUrl ? String(baseRecord.driveUrl).split('\n').filter(Boolean) : billUrls;
       targetRow = appendToEmployeeSheet_(
         user,
-        Object.assign({}, valid, { parsedDate: valid.parsedDate, commentUrl: commentUrl }),
+        Object.assign({}, valid, { parsedDate: valid.parsedDate, commentUrl: baseRecord.commentUrl }),
         activeId,
-        billUrls,
+        effectiveBillUrls,
         amountResult,
-        raw.gpayUrl || '',
+        baseRecord.gpayUrl || '',
         runtime,
-        ss
+        ss,
+        { occupiedMap: occupiedMap }
       );
     } catch (sheetErr) {
+      const errMsg = sheetErr && sheetErr.message ? String(sheetErr.message) : String(sheetErr || 'Sheet write failed');
+      const codeMatch = errMsg.match(/^(SAFE_WRITE_BLOCKED|SNP-[A-Z0-9-]+):/);
+      const errCode = codeMatch ? codeMatch[1] : 'SNP-SUBMIT-001';
+      try {
+        patchRegistryRowDirect_({
+          Status: 'FAILED_RETRYABLE',
+          ErrorCode: errCode,
+          ErrorMessage: errMsg.slice(0, 400)
+        });
+      } catch (ignoreRegErr) {}
+      if (typeof appendNote_ === 'function') {
+        try {
+          appendNote_({
+            severity: 'CRITICAL',
+            category: 'SHEET_ERROR',
+            reimbursementId: activeId,
+            employeeEmail: user.email,
+            sheetName: user.sheetName,
+            operation: 'bridgeCreateRecordForUser',
+            errorCode: errCode,
+            message: errMsg.slice(0, 400),
+            suggestedFix: 'Check employee tab layout and retry from Submissions.'
+          }, ss);
+        } catch (ignoreNoteErr) {}
+      }
       pendingEmailJob = {
         failure: true,
         payload: {
@@ -1439,9 +1515,9 @@ function bridgeCreateRecordForUser_(user, raw, runtime, ss) {
           reimbursementId: activeId,
           clientRequestId: clientRequestId,
           amount: valid.amount,
-          billUrls: String(raw.driveUrl || ''),
-          gpayUrl: String(raw.gpayUrl || ''),
-          commentUrl: commentUrl,
+          billUrls: String(baseRecord.driveUrl || ''),
+          gpayUrl: String(baseRecord.gpayUrl || ''),
+          commentUrl: String(baseRecord.commentUrl || ''),
           portalUrl: 'https://websnapnpay.vercel.app/',
           operation: 'bridgeCreateRecordForUser',
           actorEmail: user.email,
@@ -1463,7 +1539,7 @@ function bridgeCreateRecordForUser_(user, raw, runtime, ss) {
       ErrorCode: '',
       ErrorMessage: ''
     };
-    updateRegistryById_(activeId, syncedPatch, ss);
+    patchRegistryRowDirect_(syncedPatch);
     appendAudit_(activeId, user.email, 'MOBILE_BRIDGE_SYNCED', 'PROCESSING', 'SYNCED', 'Row=' + targetRow, ss);
     pendingEmailJob = {
       templateKey: 'SUBMISSION_SYNCED',
@@ -1476,9 +1552,9 @@ function bridgeCreateRecordForUser_(user, raw, runtime, ss) {
         amountCheck: amountResult.status || 'PENDING',
         sheetName: user.sheetName,
         targetRow: targetRow,
-        billUrls: String(raw.driveUrl || ''),
-        gpayUrl: String(raw.gpayUrl || ''),
-        commentUrl: commentUrl,
+        billUrls: String(baseRecord.driveUrl || ''),
+        gpayUrl: String(baseRecord.gpayUrl || ''),
+        commentUrl: String(baseRecord.commentUrl || ''),
         portalUrl: 'https://websnapnpay.vercel.app/',
         details: 'Synced via SnapNPay.'
       }
@@ -1502,7 +1578,7 @@ function bridgeCreateRecordForUser_(user, raw, runtime, ss) {
       errorMessage: ''
     });
       return Object.assign({}, normalizeBridgeRecord_(mergedRec, ss, runtime), {
-        duplicate: Boolean(reg.duplicate),
+        duplicate: false,
         sheetUrl: sheetUrl,
         driveFolderUrl: driveFolderUrl
       });

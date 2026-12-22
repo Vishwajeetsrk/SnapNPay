@@ -996,8 +996,9 @@ export function NewExpenseScreen() {
       activeClientRequestIdRef.current = reqId;
       // Idempotent auto-recovery: if the request timed out right as Apps Script finished writing the Sheet row,
       // verify against /api/records before reporting a failure.
-      if (/longer than usual|timeout|aborted|SNP-NET-002|SNP-BRIDGE-TIMEOUT|504/i.test(msg)) {
+      if (/longer than usual|timeout|aborted|network|connection|SNP-NET-002|SNP-BRIDGE-|502|503|504/i.test(msg)) {
         try {
+          await new Promise((r) => setTimeout(r, 800));
           const check = await mobileApi.listRecords({ query: reqId, page: 1, pageSize: 5, refresh: 1 });
           const matched = (check.items || []).find(
             (r) =>
