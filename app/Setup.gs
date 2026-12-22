@@ -73,6 +73,112 @@ const LIST_HEADERS = [
   'Notes'
 ];
 
+function getCanonicalCoreFieldsMap_() {
+  return {
+    'type of expense': 'Type of expense',
+    'location': 'Location',
+    'cci name': 'CCI Name',
+    'mode of transport': 'Mode of transport',
+    'project/admin': 'Project/Admin'
+  };
+}
+
+function normalizeListsSheetLayoutIfMatrix_(ss) {
+  const sh = ss && typeof ss.getSheetByName === 'function' ? ss.getSheetByName(SHEETS.LISTS) : null;
+  if (!sh || sh.getLastRow() < 1) return false;
+
+  const lastCol = Math.max(1, sh.getLastColumn());
+  const headers = sh.getRange(1, 1, 1, lastCol).getValues()[0];
+  const hMap = buildHeaderIndexMap_(headers);
+  const coreMap = getCanonicalCoreFieldsMap_();
+
+  const matrixCols = [];
+  for (let c = 0; c < headers.length; c++) {
+    const canon = canonicalListFieldName_(headers[c] || '');
+    if (canon && coreMap[canon.toLowerCase()]) {
+      matrixCols.push({ col: c, field: canon });
+    }
+  }
+  if (!matrixCols.length) return false;
+
+  const lastRow = sh.getLastRow();
+  const rows = lastRow >= 2 ? sh.getRange(2, 1, lastRow - 1, lastCol).getValues() : [];
+
+  const hasFieldCol = hMap['field'] !== undefined && hMap['value'] !== undefined;
+  const hasCanonicalFieldRows = hasFieldCol && rows.some(function(r) {
+    const f = canonicalListFieldName_(r[hMap['field']] || '');
+    return Boolean(f && coreMap[f.toLowerCase()] && String(r[hMap['value']] || '').trim());
+  });
+  if (hasFieldCol && hasCanonicalFieldRows && matrixCols.length === 0) return false;
+
+  const collected = [];
+  const seen = {};
+  const now = nowIso_();
+  let order = 1;
+  const addItem = function(fieldName, val, activeFlag, srcTag, extra) {
+    const fCanon = canonicalListFieldName_(fieldName);
+    const vClean = String(val || '').trim();
+    if (!fCanon || !vClean || coreMap[vClean.toLowerCase()]) return;
+    const key = fCanon.toLowerCase() + '||' + vClean.toLowerCase();
+    if (seen[key]) return;
+    seen[key] = true;
+    const ex = extra || {};
+    collected.push([
+      fCanon,
+      vClean,
+      activeFlag === undefined ? true : Boolean(activeFlag),
+      String(ex.source || srcTag || 'IMPORT'),
+      String(ex.id || ('LST-' + Date.now().toString(36).toUpperCase() + '-' + order)),
+      String(ex.displayLabel || vClean),
+      ex.sortOrder || order++,
+      String(ex.createdAt || now),
+      now,
+      String(ex.createdBy || 'setupSnapNPay'),
+      'setupSnapNPay',
+      Boolean(ex.isSystemOption),
+      String(ex.notes || '')
+    ]);
+  };
+
+  if (hasFieldCol) {
+    const cF = hMap['field'];
+    const cV = hMap['value'];
+    const cA = hMap['active'] !== undefined ? hMap['active'] : (hMap['enabled'] !== undefined ? hMap['enabled'] : hMap['status']);
+    const cS = hMap['source'];
+    const cId = hMap['id'];
+    const cLbl = hMap['displaylabel'];
+    const cSort = hMap['sortorder'];
+    rows.forEach(function(r) {
+      const f = canonicalListFieldName_(r[cF] || '');
+      const v = String(r[cV] || '').trim();
+      if (f && coreMap[f.toLowerCase()] && v) {
+        addItem(f, v, cA !== undefined ? toBool_(r[cA]) : true, cS !== undefined ? r[cS] : 'ADMIN', {
+          id: cId !== undefined ? r[cId] : '',
+          displayLabel: cLbl !== undefined ? r[cLbl] : '',
+          sortOrder: cSort !== undefined ? Number(r[cSort]) : undefined
+        });
+      }
+    });
+  }
+
+  matrixCols.forEach(function(mc) {
+    rows.forEach(function(r) {
+      addItem(mc.field, r[mc.col], true, 'IMPORT');
+    });
+  });
+
+  if (typeof sh.clearContents === 'function') sh.clearContents();
+  else sh.getRange(1, 1, Math.max(lastRow, 1), Math.max(lastCol, LIST_HEADERS.length)).clearContent();
+
+  sh.getRange(1, 1, 1, LIST_HEADERS.length).setValues([LIST_HEADERS]);
+  if (typeof sh.setFrozenRows === 'function') sh.setFrozenRows(1);
+  if (collected.length) {
+    sh.getRange(2, 1, collected.length, LIST_HEADERS.length).setValues(collected);
+  }
+  if (typeof cacheRemove_ === 'function') cacheRemove_(CACHE_KEYS_.LISTS);
+  return true;
+}
+
 function setupSnapNPay(targetSs) {
   const ss = targetSs || (assertConfigured_(), getMainSpreadsheet_());
 
@@ -82,6 +188,7 @@ function setupSnapNPay(targetSs) {
   if (typeof NOTES_HEADERS !== 'undefined') {
     ensureSheetWithHeaders_(ss, SHEETS.NOTES, NOTES_HEADERS);
   }
+  normalizeListsSheetLayoutIfMatrix_(ss);
   ensureSheetWithHeaders_(ss, SHEETS.LISTS, LIST_HEADERS);
   ensureSheetWithHeaders_(ss, SHEETS.CONFIG, ['Key', 'Value', 'Description', 'EditableInAdmin']);
   ensureSheetWithHeaders_(ss, SHEETS.ORGANIZATION, ['Key', 'Value', 'Description']);
@@ -144,39 +251,50 @@ function collectSheetDropdownFallbackOptions_(ss) {
     const hRow = Math.min(lastRow, Math.max(1, hdrInfo.headerRow || 2));
     const hdrs = sh.getRange(hRow, 1, 1, lastCol).getValues()[0] || [];
 
-    // 1. Check row 4 DataValidation rules on primary columns
-    const dvRow = Math.min(lastRow, hRow + 2);
-    if (dvRow >= hRow + 1) {
+    // 1. Check DataValidation rules on primary columns across header+1..header+12
+    const dvStartRow = Math.min(lastRow, hRow + 1);
+    const dvRowCount = Math.max(0, Math.min(lastRow, hRow + 12) - dvStartRow + 1);
+    if (dvRowCount >= 1) {
       try {
-        const dvs = sh.getRange(dvRow, 1, 1, Math.min(15, lastCol)).getDataValidations()[0] || [];
-        for (let c = 0; c < dvs.length; c++) {
-          const dv = dvs[c];
-          if (!dv || typeof dv.getCriteriaType !== 'function') continue;
-          const canon = canonicalListFieldName_(hdrs[c] || '');
-          if (!canon) continue;
-          const crit = String(dv.getCriteriaType());
-          const vals = dv.getCriteriaValues ? dv.getCriteriaValues() : [];
-          if (crit === 'VALUE_IN_LIST' && Array.isArray(vals[0])) {
-            vals[0].forEach(function(item) { addVal(canon, item); });
-          } else if (crit === 'VALUE_IN_RANGE' && vals[0] && typeof vals[0].getValues === 'function') {
-            vals[0].getValues().forEach(function(rowArr) { addVal(canon, rowArr[0]); });
+        const dvGrid = sh.getRange(dvStartRow, 1, dvRowCount, Math.min(20, lastCol)).getDataValidations() || [];
+        for (let r = 0; r < dvGrid.length; r++) {
+          const rowDvs = dvGrid[r] || [];
+          for (let c = 0; c < rowDvs.length; c++) {
+            const dv = rowDvs[c];
+            if (!dv || typeof dv.getCriteriaType !== 'function') continue;
+            const canon = canonicalListFieldName_(hdrs[c] || '');
+            if (!canon) continue;
+            const crit = String(dv.getCriteriaType());
+            const vals = dv.getCriteriaValues ? dv.getCriteriaValues() : [];
+            if (crit === 'VALUE_IN_LIST' && Array.isArray(vals[0])) {
+              vals[0].forEach(function(item) { addVal(canon, item); });
+            } else if (crit === 'VALUE_IN_RANGE' && vals[0] && typeof vals[0].getValues === 'function') {
+              vals[0].getValues().forEach(function(rowArr) { addVal(canon, rowArr[0]); });
+            }
           }
         }
       } catch (ignore) {}
     }
 
-    // 2. Check side-table headers in the sheet (e.g. "Name of CCI" in col U)
+    // 2. Check side-table headers in the sheet (e.g. col U "Name of CCI" or side lookup tables)
     for (let c = 0; c < hdrs.length; c++) {
+      if (c < 11) continue; // Only side lookup columns, not main transaction columns
       const hText = String(hdrs[c] || '').trim();
-      if (!/^(name\s+of\s+cci|cci\s*name|ccis?)$/i.test(hText)) continue;
-      if (c < 11) continue; // Only side lookup columns, not main transaction column
+      const canonSide = canonicalListFieldName_(hText);
+      const isSupportedSide =
+        canonSide === 'Type of expense' ||
+        canonSide === 'Location' ||
+        canonSide === 'CCI Name' ||
+        canonSide === 'Mode of transport' ||
+        canonSide === 'Project/Admin';
+      if (!isSupportedSide) continue;
       const maxLookupRows = Math.min(lastRow - hRow, 120);
       if (maxLookupRows <= 0) continue;
       const colVals = sh.getRange(hRow + 1, c + 1, maxLookupRows, 1).getValues();
       colVals.forEach(function(rArr) {
         const val = String(rArr[0] || '').trim();
         if (val && !/^(side table|total|raised on)/i.test(val)) {
-          addVal('CCI Name', val);
+          addVal(canonSide, val);
         }
       });
     }
@@ -185,6 +303,7 @@ function collectSheetDropdownFallbackOptions_(ss) {
 }
 
 function importDropdownsSheetIntoLists_(ss) {
+  normalizeListsSheetLayoutIfMatrix_(ss);
   const listsSh = ss.getSheetByName(SHEETS.LISTS);
   if (!listsSh) return 0;
 
@@ -525,6 +644,49 @@ function readListRowsWithMeta_(ss, includeUsage) {
   const hMap = buildHeaderIndexMap_(headers);
   const values = sh.getRange(2, 1, sh.getLastRow() - 1, lastCol).getValues();
   const usageMap = includeUsage ? computeListUsageCounts_(ss) : {};
+  const coreMap = getCanonicalCoreFieldsMap_();
+
+  const matrixCols = [];
+  for (let c = 0; c < headers.length; c++) {
+    const canon = canonicalListFieldName_(headers[c] || '');
+    if (canon && coreMap[canon.toLowerCase()]) {
+      matrixCols.push({ col: c, field: canon });
+    }
+  }
+  if (matrixCols.length && (hMap['field'] === undefined || hMap['value'] === undefined)) {
+    const out = [];
+    const seen = {};
+    let order = 1;
+    matrixCols.forEach(function(mc) {
+      values.forEach(function(r, idx) {
+        const val = String(r[mc.col] || '').trim();
+        if (!val || coreMap[val.toLowerCase()]) return;
+        const key = mc.field.toLowerCase() + '||' + val.toLowerCase();
+        if (seen[key]) return;
+        seen[key] = true;
+        const usageKey = mc.field.toLowerCase() + '||' + val.toLowerCase();
+        out.push({
+          rowNumber: idx + 2,
+          id: 'MTX-' + mc.col + '-' + (idx + 2),
+          field: mc.field,
+          value: val,
+          displayLabel: val,
+          active: true,
+          sortOrder: order++,
+          source: 'IMPORT',
+          sourceDetail: 'IMPORT',
+          createdAt: '',
+          updatedAt: '',
+          createdBy: '',
+          updatedBy: '',
+          usageCount: includeUsage ? (usageMap[usageKey] || 0) : 0,
+          isSystemOption: false,
+          notes: ''
+        });
+      });
+    });
+    return out;
+  }
 
   const idxOf = function(names, fallback) {
     const arr = Array.isArray(names) ? names : [names];

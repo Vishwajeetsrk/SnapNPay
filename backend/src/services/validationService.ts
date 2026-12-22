@@ -110,9 +110,9 @@ export function validateExpensePayload(
       errors.push(`Unsupported CCI Name "${parsed.data.cciName}".`);
     }
     if (parsed.data.modeOfTransport) {
-      const allowedTransportSet = new Set(['app-based', 'local', 'scooter']);
-      if (!hasAllowedSelections(parsed.data.modeOfTransport, allowedTransportSet, false)) {
-        errors.push(`Mode of Transport must be App-based, Local, or Scooter (got "${parsed.data.modeOfTransport}").`);
+      const allowedTransportSet = activeLists.get('mode of transport') || new Set(['app-based', 'local', 'scooter']);
+      if (!hasAllowedSelections(parsed.data.modeOfTransport, allowedTransportSet, true)) {
+        errors.push(`Unsupported Mode of Transport "${parsed.data.modeOfTransport}".`);
       }
     }
     if (branding?.requireCciForTravel && /intercity|intracity|travel/i.test(parsed.data.expenseType) && !parsed.data.cciName) {

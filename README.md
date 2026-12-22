@@ -33,9 +33,11 @@
 
 ---
 
-## Recent Highlights (v3.4.1)
+## Recent Highlights (v3.4.2)
 
-- **Minimal Branded Loading Experience (Web, Android, iOS):** Warm `#FFFCF8` cream viewport with the official `GuardiansUmbrellaSvg` mark, subtle entrance/float motion, `#F9B602` stage-driven progress bar (`1%–100%`), slow-backend guidance, and `Try Again` / `Sign Out` error recovery.
+- **Automatic Matrix Sheet & Dropdown Recovery:** Auto-detects multi-column matrix `SnapNPay_Lists` sheets and `Name of CCI` / DataValidation ranges, normalizes them into canonical active options, supports full Admin **Add / Edit / Enable-Disable (animated) / Reorder / Delete / Sync** controls, and keeps safe fallback transport modes (`App-based`, `Local`, `Scooter`) when a sheet starts empty.
+- **Admin Direct Password Setup:** Admins can optionally set or update a staff member's Firebase Email/Password directly in **Add / Edit Staff User** without storing passwords in Google Sheets.
+- **Minimal Branded Loading Experience (Web, Android, iOS):** Warm `#FFFCF8` cream viewport with the official `GuardiansUmbrellaSvg` mark, subtle entrance/float motion, `#F9B602` stage-driven progress bar (`1%–100%`) with parallel cold-start prefetch, slow-backend guidance, and `Try Again` / `Sign Out` error recovery.
 - **Admin AI Operations Upgrade:** `PromptTray` composer with multi-provider model switcher (`Gemini`, `Claude`, `OpenAI`, `OpenRouter`), `RunCard` live background step progress & Stop control, and Claude-style copyable response cards.
 - **Animated Success Popup & Full Expense Controls:** Animated green checkmark toast on saves, uploads, approvals, edits, and deletions; full 9-field **Edit & Resubmit**; **Approve Pending OCR** batch & individual controls; and **Delete (Sheet & Drive)** for Admin/Finance.
 - **Green Status Badges & Sheet-First User Sync:** Green `#DCFCE7` / `#166534` status badges (`SYNCED`, `CONNECTED`, `ACTIVE`, `PASS`, `Live Sync`), automatic `SnapNPay_Users` lookup by Email or pre-mapped `User Name` / `Sheet Tab Name` before creating rows, clickable `Sheet Tab` / `Bills Folder` / `Notes Folder` links, and automatic Admin email alerts for all submitted expenses and errors.
@@ -375,6 +377,8 @@ Detailed improvement, upgrade, and PRD requirements are maintained in [`docs/PRO
 
 ## Documentation Index
 
+- [`ADMIN_GUIDE.md`](./ADMIN_GUIDE.md) — Simple step-by-step Administrator Guide (Users, Passwords, Dropdown Lists, Sheets, Drive, Emails, System Health)
+- [`USER_GUIDE.md`](./USER_GUIDE.md) — Employee Step-by-Step Guide (Sign-in, 11-step Expense Submission, Bills, Edits, Statuses)
 - [`docs/ARCHITECTURE.md`](./docs/ARCHITECTURE.md) — Multi-platform system boundaries & trust model
 - [`docs/MOBILE_SETUP.md`](./docs/MOBILE_SETUP.md) — Bare React Native CLI Android & iOS setup & release builds
 - [`docs/WEB_SETUP.md`](./docs/WEB_SETUP.md) — Independent React + Vite web portal setup

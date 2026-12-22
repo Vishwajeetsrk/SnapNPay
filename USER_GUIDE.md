@@ -22,7 +22,7 @@ Tap **New Expense** (`+ New` on mobile) and complete the 10 user-entered fields,
 2. **Type of Expense:** Choose one from the active dropdown list (e.g., `Accommodation`, `Food Allowance`, `Intercity`, `Intracity`, `Worshop / Trainings`).
 3. **Location:** Choose one city/location (e.g., `BLR`, `CHN`, `COK`, `DEL`, `HYD`, `KOL`, `MUM`).
 4. **CCI Name:** Select the Child Care Institution (or leave blank unless required for Travel claims by policy).
-5. **Mode of Transport:** Choose `App-based`, `Local`, or `Scooter` (or skip if not applicable).
+5. **Mode of Transport:** Choose an active transport option (defaults to `App-based`, `Local`, or `Scooter`, or any option configured by Admin; optional unless policy requires it).
 6. **Expense Details:** Short description (e.g., `Bus: BLR to COK`, `Lunch`, `Scooter`).
 7. **Bills (Up to 5 files):**
    - Take a photo with **Camera** or choose from **Gallery / PDF** (`JPG`, `JPEG`, `PNG`, `WebP`, `PDF`, max 5 files).

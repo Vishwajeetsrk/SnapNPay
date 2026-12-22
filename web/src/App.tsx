@@ -106,6 +106,10 @@ function sanitizeBrandColor(color?: string, fallback = '#142847'): string {
 
       activeStage = 'LOADING_CONFIG';
       mgr.startStage('LOADING_CONFIG');
+      const prefetchRecordsPromise =
+        !hasCache && !readWebCache('my_submissions')
+          ? webApi.listRecords({ page: 1, pageSize: 10 }).catch(() => null)
+          : Promise.resolve(null);
       const boot = await webApi.getBootstrap();
       const bFull = boot.branding as WebBrandingFull;
       if (!bFull || !bFull.organizationName) {
@@ -130,16 +134,11 @@ function sanitizeBrandColor(color?: string, fallback = '#142847'): string {
 
       activeStage = 'LOADING_SUBMISSIONS';
       mgr.startStage('LOADING_SUBMISSIONS');
-      if (!hasCache && !readWebCache('my_submissions')) {
-        try {
-          const rec = await webApi.listRecords({ page: 1, pageSize: 10 });
-          if (Array.isArray(rec.items)) {
-            writeWebCache('my_submissions', rec.items);
-          }
-        } catch {
-          // Non-blocking: submissions view will retry on open
+      void prefetchRecordsPromise.then((rec) => {
+        if (rec && Array.isArray(rec.items)) {
+          writeWebCache('my_submissions', rec.items);
         }
-      }
+      });
       mgr.completeStage('LOADING_SUBMISSIONS');
 
       activeStage = 'SYNCING_WORKSPACE';
@@ -164,9 +163,6 @@ function sanitizeBrandColor(color?: string, fallback = '#142847'): string {
         console.info(
           `[SnapNPay Startup] mode=${mgr.getState().startupMode} totalMs=${mgr.getState().totalDurationMs}`
         );
-      }
-      if (!hasCache) {
-        await new Promise((resolve) => window.setTimeout(resolve, 140));
       }
     } catch (err) {
       if (err instanceof WebApiError && (err.status === 401 || err.status === 403)) {

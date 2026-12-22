@@ -284,6 +284,10 @@ export const webApi = {
       method: 'POST',
       body: JSON.stringify({ id, direction }),
     }),
+  adminDeleteDropdown: (id: string) =>
+    request<{ deleted: boolean }>(`/api/admin/lists/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    }),
   adminUpdateBranding: (patch: Partial<WebBranding>) =>
     request<{ branding: WebBranding }>('/api/admin/branding', {
       method: 'PUT',

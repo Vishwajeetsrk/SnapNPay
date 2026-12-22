@@ -577,6 +577,13 @@ function getOptionsForFieldWeb(byFieldMap: Record<string, WebDropdownOption[]>, 
       mkOpt('l7', 'Location', 'MUM'),
     ];
   }
+  if (target.includes('transport')) {
+    return [
+      mkOpt('tr1', 'Mode of transport', 'App-based'),
+      mkOpt('tr2', 'Mode of transport', 'Local'),
+      mkOpt('tr3', 'Mode of transport', 'Scooter'),
+    ];
+  }
   return [];
 }
 
@@ -1433,11 +1440,9 @@ export function NewExpenseView({
         <SmartSelectField
           label="Mode of transport"
           fieldName="Mode of transport"
-          options={getOptionsForFieldWeb(byField, 'Mode of transport').filter((o) =>
-            /^(App-based|Local|Scooter)$/i.test(o.value.trim())
-          )}
+          options={getOptionsForFieldWeb(byField, 'Mode of transport')}
           value={modeOfTransport}
-          placeholder="Choose App-based, Local, or Scooter…"
+          placeholder="Search Mode of Transport (Optional)…"
           onSelect={setModeOfTransport}
         />
       ) : null}

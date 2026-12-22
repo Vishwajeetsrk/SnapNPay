@@ -186,8 +186,10 @@ export function AdminConsole({
   const [provReport, setProvReport] = useState<Awaited<ReturnType<typeof webApi.adminProvisionWorkspace>>['result'] | null>(null);
 
   // Lists form + filter
+  const [editingListId, setEditingListId] = useState<string | null>(null);
   const [lField, setLField] = useState('Type of expense');
   const [lValue, setLValue] = useState('');
+  const [lLabel, setLLabel] = useState('');
   const [listFilterField, setListFilterField] = useState('');
   const [listSearch, setListSearch] = useState('');
 
@@ -904,35 +906,116 @@ export function AdminConsole({
       {subTab === 'LISTS' ? (
         <div className="grid-2">
           <div className="card">
-            <h3 className="card-title">Add Dropdown Option</h3>
+            <h3 className="card-title">{editingListId ? 'Edit Dropdown Option' : 'Add Dropdown Option'}</h3>
+            <div className="info-callout" style={{ marginBottom: 12 }}>
+              Add, rename, reorder, disable, or delete options for any form step. Changes sync across <strong>Web, Android, iOS, and Google Sheet</strong>. Options already used on past claims are protected from deletion (disable them instead).
+            </div>
             <div className="field">
               <label>Field</label>
-              <select className="select" value={lField} onChange={(e) => setLField(e.target.value)}>
+              <select className="select" value={lField} onChange={(e) => setLField(e.target.value)} disabled={Boolean(editingListId)}>
                 {['Type of expense', 'Location', 'CCI Name', 'Mode of transport', 'Project/Admin'].map((f) => (
                   <option key={f} value={f}>{f}</option>
                 ))}
               </select>
             </div>
             <div className="field">
-              <label>Option Label / Value</label>
-              <input className="input" value={lValue} onChange={(e) => setLValue(e.target.value)} placeholder="Enter value…" />
+              <label>Option Value *</label>
+              <input className="input" value={lValue} onChange={(e) => setLValue(e.target.value)} placeholder="Enter exact sheet value…" />
             </div>
-            <button
-              className="btn btn-primary"
-              onClick={async () => {
-                if (!lValue.trim()) return;
-                await webApi.adminSaveDropdown({ field: lField, value: lValue.trim(), active: true });
-                setLValue('');
-                setMsg('Dropdown added & synced to Web, Android, iOS, and Sheet.');
-                await refreshTab('LISTS');
-                onConfigMutated();
-              }}
-            >
-              Add Option
-            </button>
+            <div className="field">
+              <label>Display Label (Optional)</label>
+              <input className="input" value={lLabel} onChange={(e) => setLLabel(e.target.value)} placeholder="Blank uses same text as Value" />
+            </div>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <button
+                className="btn btn-primary"
+                disabled={busyAction === 'save-list'}
+                onClick={async () => {
+                  if (!lValue.trim()) {
+                    setErr('Option Value is required.');
+                    return;
+                  }
+                  setErr('');
+                  setMsg('');
+                  setBusyAction('save-list');
+                  try {
+                    const cleanVal = lValue.trim();
+                    const cleanLbl = lLabel.trim() || cleanVal;
+                    if (editingListId) {
+                      await webApi.adminEditDropdown(editingListId, {
+                        value: cleanVal,
+                        displayLabel: cleanLbl,
+                      });
+                      setMsg('Dropdown option updated & synced across Web, Android, iOS, and Sheet.');
+                      showSuccessPopup({ title: 'Option Updated', message: `${lField}: ${cleanLbl}` });
+                    } else {
+                      await webApi.adminSaveDropdown({
+                        field: lField,
+                        value: cleanVal,
+                        displayLabel: cleanLbl,
+                        active: true,
+                      });
+                      setMsg('Dropdown added & synced to Web, Android, iOS, and Sheet.');
+                      showSuccessPopup({ title: 'Option Added', message: `${lField}: ${cleanLbl}` });
+                    }
+                    setEditingListId(null);
+                    setLValue('');
+                    setLLabel('');
+                    await refreshTab('LISTS');
+                    onConfigMutated();
+                  } catch (e) {
+                    setErr(e instanceof Error ? e.message : 'Failed to save dropdown option.');
+                  } finally {
+                    setBusyAction('');
+                  }
+                }}
+              >
+                {busyAction === 'save-list' ? 'Saving…' : editingListId ? 'Save Changes' : 'Add Option'}
+              </button>
+              {editingListId ? (
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={() => {
+                    setEditingListId(null);
+                    setLValue('');
+                    setLLabel('');
+                  }}
+                >
+                  Cancel Edit
+                </button>
+              ) : null}
+            </div>
           </div>
           <div className="card">
-            <h3 className="card-title">Dropdown Options ({filteredLists.length} of {lists.length})</h3>
+            <div className="toolbar-row" style={{ marginBottom: 10 }}>
+              <h3 className="card-title" style={{ marginBottom: 0 }}>Dropdown Options ({filteredLists.length} of {lists.length})</h3>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                style={{ minHeight: 38, padding: '4px 12px', fontSize: 12.5 }}
+                disabled={busyAction === 'sync-lists'}
+                onClick={async () => {
+                  setErr('');
+                  setMsg('');
+                  setBusyAction('sync-lists');
+                  try {
+                    await extendedWebApi.adminRepairSheets(false);
+                    await refreshTab('LISTS');
+                    onConfigMutated();
+                    setMsg('Dropdowns synced & repaired from Google Sheet.');
+                    showSuccessPopup({ title: 'Lists Synced', message: 'Normalized and imported options from your Google Sheet.' });
+                  } catch (e) {
+                    setErr(e instanceof Error ? e.message : 'Unable to sync dropdowns from Sheet.');
+                  } finally {
+                    setBusyAction('');
+                  }
+                }}
+              >
+                <RefreshCw size={13} className={busyAction === 'sync-lists' ? 'snp-spin' : ''} />
+                {busyAction === 'sync-lists' ? 'Syncing…' : 'Sync & Repair from Sheet'}
+              </button>
+            </div>
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 12 }}>
               <select className="select" style={{ flex: '1 1 170px' }} value={listFilterField} onChange={(e) => setListFilterField(e.target.value)}>
                 <option value="">All Fields</option>
@@ -949,49 +1032,281 @@ export function AdminConsole({
               <table className="data-table">
                 <thead><tr><th>Field</th><th>Label</th><th>Status</th><th>Controls</th></tr></thead>
                 <tbody>
-                  {filteredLists.map((o) => (
+                  {filteredLists.map((o) => {
+                    const toggling = busyAction === `toggle-${o.id}`;
+                    const reordering = busyAction === `reorder-${o.id}`;
+                    const deleting = busyAction === `delete-${o.id}`;
+                    const rowBusy = toggling || reordering || deleting;
+                    return (
                     <tr key={o.id}>
                       <td>{o.field}</td>
-                      <td>{o.displayLabel || o.value}</td>
-                      <td><span className={`badge ${o.active ? 'badge-ok' : 'badge-warn'}`}>{o.active ? 'ACTIVE' : 'DISABLED'}</span></td>
-                      <td style={{ display: 'flex', gap: 6 }}>
-                        <button
-                          className="btn btn-secondary"
-                          style={{ minHeight: 38, padding: '4px 10px' }}
-                          onClick={async () => {
-                            await webApi.adminEditDropdown(o.id, { active: !o.active });
-                            await refreshTab('LISTS');
-                            onConfigMutated();
-                          }}
-                        >
-                          {o.active ? 'Disable' : 'Enable'}
-                        </button>
+                      <td>
+                        <div style={{ fontWeight: 600 }}>{o.displayLabel || o.value}</div>
+                        {o.displayLabel && o.displayLabel !== o.value ? (
+                          <div style={{ fontSize: 11.5, color: 'var(--muted)' }}>Sheet value: {o.value}</div>
+                        ) : null}
+                      </td>
+                      <td>
+                        <span className={`badge ${rowBusy ? 'badge-warn' : o.active ? 'badge-ok' : 'badge-warn'}`}>
+                          {toggling ? (o.active ? 'DISABLING…' : 'ENABLING…') : o.active ? 'ACTIVE' : 'DISABLED'}
+                        </span>
+                      </td>
+                      <td>
+                        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                          <button
+                            type="button"
+                            className="btn btn-secondary"
+                            style={{ minHeight: 36, padding: '4px 10px' }}
+                            disabled={rowBusy}
+                            onClick={() => {
+                              setEditingListId(o.id);
+                              setLField(o.field);
+                              setLValue(o.value);
+                              setLLabel(o.displayLabel || o.value);
+                              setErr('');
+                              setMsg('');
+                            }}
+                          >
+                            Edit
+                          </button>
+                          <button
+                            type="button"
+                            className={`btn ${o.active ? 'btn-secondary' : 'btn-primary'}`}
+                            style={{ minHeight: 36, padding: '4px 10px' }}
+                            disabled={rowBusy}
+                            onClick={async () => {
+                              const nextActive = !o.active;
+                              setErr('');
+                              setBusyAction(`toggle-${o.id}`);
+                              try {
+                                await webApi.adminEditDropdown(o.id, { active: nextActive });
+                                setLists((prev) => prev.map((x) => (x.id === o.id ? { ...x, active: nextActive } : x)));
+                                await refreshTab('LISTS');
+                                onConfigMutated();
+                                showSuccessPopup({
+                                  title: nextActive ? 'Option Enabled' : 'Option Disabled',
+                                  message: `${o.field}: ${o.displayLabel || o.value}`,
+                                });
+                              } catch (e) {
+                                setErr(e instanceof Error ? e.message : 'Status update failed.');
+                              } finally {
+                                setBusyAction('');
+                              }
+                            }}
+                          >
+                            {toggling ? (
+                              <><RefreshCw size={13} className="snp-spin" /> {o.active ? 'Disabling…' : 'Enabling…'}</>
+                            ) : (
+                              o.active ? 'Disable' : 'Enable'
+                            )}
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-secondary"
+                            style={{ minHeight: 36, padding: '4px 8px' }}
+                            title="Move Up"
+                            disabled={rowBusy}
+                            onClick={async () => {
+                              setErr('');
+                              setBusyAction(`reorder-${o.id}`);
+                              try {
+                                await webApi.adminReorderDropdown(o.id, 'UP');
+                                await refreshTab('LISTS');
+                                onConfigMutated();
+                              } catch (e) {
+                                setErr(e instanceof Error ? e.message : 'Reorder failed.');
+                              } finally {
+                                setBusyAction('');
+                              }
+                            }}
+                          >
+                            {reordering ? <RefreshCw size={13} className="snp-spin" /> : '↑'}
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-secondary"
+                            style={{ minHeight: 36, padding: '4px 8px' }}
+                            title="Move Down"
+                            disabled={rowBusy}
+                            onClick={async () => {
+                              setErr('');
+                              setBusyAction(`reorder-${o.id}`);
+                              try {
+                                await webApi.adminReorderDropdown(o.id, 'DOWN');
+                                await refreshTab('LISTS');
+                                onConfigMutated();
+                              } catch (e) {
+                                setErr(e instanceof Error ? e.message : 'Reorder failed.');
+                              } finally {
+                                setBusyAction('');
+                              }
+                            }}
+                          >
+                            {reordering ? <RefreshCw size={13} className="snp-spin" /> : '↓'}
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-secondary"
+                            style={{ minHeight: 36, padding: '4px 10px', color: '#991B1B', borderColor: '#FECACA' }}
+                            disabled={rowBusy}
+                            onClick={async () => {
+                              if (!window.confirm(`Permanently delete "${o.displayLabel || o.value}" from ${o.field}?`)) return;
+                              setErr('');
+                              setBusyAction(`delete-${o.id}`);
+                              try {
+                                await webApi.adminDeleteDropdown(o.id);
+                                setLists((prev) => prev.filter((x) => x.id !== o.id));
+                                setMsg(`Deleted "${o.displayLabel || o.value}".`);
+                                await refreshTab('LISTS');
+                                onConfigMutated();
+                              } catch (e) {
+                                setErr(e instanceof Error ? e.message : 'Delete failed (disable used options instead).');
+                              } finally {
+                                setBusyAction('');
+                              }
+                            }}
+                          >
+                            {deleting ? <RefreshCw size={13} className="snp-spin" /> : <Trash2 size={14} />}
+                          </button>
+                        </div>
                       </td>
                     </tr>
-                  ))}
+                  );
+                  })}
                 </tbody>
               </table>
             </div>
             <div className="grid gap-2.5 md:hidden">
-              {filteredLists.map((o) => (
-                <div key={o.id} className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white p-3">
-                  <div className="min-w-0">
-                    <div className="text-[11px] font-bold uppercase text-slate-500">{o.field}</div>
-                    <div className="truncate text-sm font-bold text-[#142847]">{o.displayLabel || o.value}</div>
+              {filteredLists.map((o) => {
+                const toggling = busyAction === `toggle-${o.id}`;
+                const reordering = busyAction === `reorder-${o.id}`;
+                const deleting = busyAction === `delete-${o.id}`;
+                const rowBusy = toggling || reordering || deleting;
+                return (
+                <div key={o.id} className="rounded-xl border border-slate-200 bg-white p-3">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="text-[11px] font-bold uppercase text-slate-500">{o.field}</div>
+                      <div className="truncate text-sm font-bold text-[#142847]">{o.displayLabel || o.value}</div>
+                    </div>
+                    <span className={`badge ${rowBusy ? 'badge-warn' : o.active ? 'badge-ok' : 'badge-warn'}`}>
+                      {toggling ? (o.active ? 'DISABLING…' : 'ENABLING…') : o.active ? 'ACTIVE' : 'DISABLED'}
+                    </span>
                   </div>
-                  <button
-                    type="button"
-                    className="btn btn-secondary min-h-[44px] shrink-0 px-3 text-xs"
-                    onClick={async () => {
-                      await webApi.adminEditDropdown(o.id, { active: !o.active });
-                      await refreshTab('LISTS');
-                      onConfigMutated();
-                    }}
-                  >
-                    {o.active ? 'Disable' : 'Enable'}
-                  </button>
+                  <div className="mt-2.5 flex flex-wrap gap-1.5">
+                    <button
+                      type="button"
+                      className="btn btn-secondary min-h-[38px] px-3 text-xs"
+                      disabled={rowBusy}
+                      onClick={() => {
+                        setEditingListId(o.id);
+                        setLField(o.field);
+                        setLValue(o.value);
+                        setLLabel(o.displayLabel || o.value);
+                        setErr('');
+                        setMsg('');
+                      }}
+                    >
+                      Edit
+                    </button>
+                    <button
+                      type="button"
+                      className={`btn ${o.active ? 'btn-secondary' : 'btn-primary'} min-h-[38px] px-3 text-xs`}
+                      disabled={rowBusy}
+                      onClick={async () => {
+                        const nextActive = !o.active;
+                        setErr('');
+                        setBusyAction(`toggle-${o.id}`);
+                        try {
+                          await webApi.adminEditDropdown(o.id, { active: nextActive });
+                          setLists((prev) => prev.map((x) => (x.id === o.id ? { ...x, active: nextActive } : x)));
+                          await refreshTab('LISTS');
+                          onConfigMutated();
+                          showSuccessPopup({
+                            title: nextActive ? 'Option Enabled' : 'Option Disabled',
+                            message: `${o.field}: ${o.displayLabel || o.value}`,
+                          });
+                        } catch (e) {
+                          setErr(e instanceof Error ? e.message : 'Status update failed.');
+                        } finally {
+                          setBusyAction('');
+                        }
+                      }}
+                    >
+                      {toggling ? (
+                        <><RefreshCw size={12} className="snp-spin" /> {o.active ? 'Disabling…' : 'Enabling…'}</>
+                      ) : (
+                        o.active ? 'Disable' : 'Enable'
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-secondary min-h-[38px] px-2.5 text-xs"
+                      disabled={rowBusy}
+                      onClick={async () => {
+                        setErr('');
+                        setBusyAction(`reorder-${o.id}`);
+                        try {
+                          await webApi.adminReorderDropdown(o.id, 'UP');
+                          await refreshTab('LISTS');
+                          onConfigMutated();
+                        } catch (e) {
+                          setErr(e instanceof Error ? e.message : 'Reorder failed.');
+                        } finally {
+                          setBusyAction('');
+                        }
+                      }}
+                    >
+                      {reordering ? <RefreshCw size={12} className="snp-spin" /> : '↑'}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-secondary min-h-[38px] px-2.5 text-xs"
+                      disabled={rowBusy}
+                      onClick={async () => {
+                        setErr('');
+                        setBusyAction(`reorder-${o.id}`);
+                        try {
+                          await webApi.adminReorderDropdown(o.id, 'DOWN');
+                          await refreshTab('LISTS');
+                          onConfigMutated();
+                        } catch (e) {
+                          setErr(e instanceof Error ? e.message : 'Reorder failed.');
+                        } finally {
+                          setBusyAction('');
+                        }
+                      }}
+                    >
+                      {reordering ? <RefreshCw size={12} className="snp-spin" /> : '↓'}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-secondary min-h-[38px] px-3 text-xs"
+                      style={{ color: '#991B1B', borderColor: '#FECACA' }}
+                      disabled={rowBusy}
+                      onClick={async () => {
+                        if (!window.confirm(`Permanently delete "${o.displayLabel || o.value}" from ${o.field}?`)) return;
+                        setErr('');
+                        setBusyAction(`delete-${o.id}`);
+                        try {
+                          await webApi.adminDeleteDropdown(o.id);
+                          setLists((prev) => prev.filter((x) => x.id !== o.id));
+                          setMsg(`Deleted "${o.displayLabel || o.value}".`);
+                          await refreshTab('LISTS');
+                          onConfigMutated();
+                        } catch (e) {
+                          setErr(e instanceof Error ? e.message : 'Delete failed (disable used options instead).');
+                        } finally {
+                          setBusyAction('');
+                        }
+                      }}
+                    >
+                      {deleting ? 'Deleting…' : 'Delete'}
+                    </button>
+                  </div>
                 </div>
-              ))}
+              );
+              })}
             </div>
           </div>
         </div>

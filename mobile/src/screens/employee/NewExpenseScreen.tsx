@@ -181,6 +181,13 @@ function getOptionsForFieldMobile(
       { value: 'MUM', displayLabel: 'MUM' },
     ];
   }
+  if (target.includes('transport')) {
+    return [
+      { value: 'App-based', displayLabel: 'App-based' },
+      { value: 'Local', displayLabel: 'Local' },
+      { value: 'Scooter', displayLabel: 'Scooter' },
+    ];
+  }
   return [];
 }
 
@@ -1213,11 +1220,9 @@ export function NewExpenseScreen() {
         {step === 5 ? (
           <SearchableDropdownField
             label="Mode of Transport"
-            options={getOptionsForFieldMobile(listsByField, 'Mode of transport').filter((o) =>
-              /^(App-based|Local|Scooter)$/i.test(o.value.trim())
-            )}
+            options={getOptionsForFieldMobile(listsByField, 'Mode of transport')}
             value={modeOfTransport}
-            placeholder="Choose App-based, Local, or Scooter…"
+            placeholder="Search Mode of Transport (Optional)…"
             onSelect={setModeOfTransport}
           />
         ) : null}

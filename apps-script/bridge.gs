@@ -551,11 +551,38 @@ function doPost(e) {
 
     const actor = resolveBridgeActor_(body.actorEmail, runtime, ss);
 
+function hasMissingCoreDropdownFieldBridge_(listsMeta) {
+  const present = {};
+  (listsMeta || []).forEach(function(x) {
+    const f = String(x && x.field || '').trim().toLowerCase();
+    if (!f) return;
+    if (f.indexOf('type') !== -1 || f.indexOf('expense') !== -1) present.type = true;
+    else if (f.indexOf('location') !== -1 || f === 'city') present.location = true;
+    else if (f.indexOf('cci') !== -1) present.cci = true;
+    else if (f.indexOf('transport') !== -1) present.transport = true;
+    else if (f.indexOf('project') !== -1) present.project = true;
+  });
+  return !(present.type && present.location && present.cci && present.transport && present.project);
+}
+
+function resolveListRowNumberBridge_(ss, payload) {
+  const targetId = String((payload && payload.id) || '').trim();
+  if (targetId && typeof readListRowsWithMeta_ === 'function') {
+    const all = readListRowsWithMeta_(ss, false);
+    for (let i = 0; i < all.length; i++) {
+      if (String(all[i].id || '').trim() === targetId) return all[i].rowNumber;
+    }
+  }
+  return Number(payload && payload.rowNumber);
+}
+
     if (action === 'bootstrap') {
+      if (typeof normalizeListsSheetLayoutIfMatrix_ === 'function') {
+        try { normalizeListsSheetLayoutIfMatrix_(ss); } catch (ignore) {}
+      }
       let listsMeta = typeof readListRowsWithMeta_ === 'function' ? readListRowsWithMeta_(ss, false) : [];
       if (typeof importDropdownsSheetIntoLists_ === 'function') {
-        const hasCci = listsMeta.some(function(x) { return String(x.field || '').toLowerCase().indexOf('cci') !== -1; });
-        if (!listsMeta.length || !hasCci) {
+        if (!listsMeta.length || hasMissingCoreDropdownFieldBridge_(listsMeta)) {
           try {
             if (importDropdownsSheetIntoLists_(ss) > 0) {
               listsMeta = readListRowsWithMeta_(ss, false);
@@ -622,11 +649,13 @@ function doPost(e) {
     }
 
     if (action === 'listDropdowns') {
+      if (typeof normalizeListsSheetLayoutIfMatrix_ === 'function') {
+        try { normalizeListsSheetLayoutIfMatrix_(ss); } catch (ignore) {}
+      }
       const includeInactive = Boolean(payload.includeInactive) && isAdmin_(actor, runtime);
       let all = readListRowsWithMeta_(ss, includeInactive);
       if (typeof importDropdownsSheetIntoLists_ === 'function') {
-        const hasCci = all.some(function(x) { return String(x.field || '').toLowerCase().indexOf('cci') !== -1; });
-        if (!all.length || !hasCci) {
+        if (!all.length || hasMissingCoreDropdownFieldBridge_(all)) {
           try {
             if (importDropdownsSheetIntoLists_(ss) > 0) {
               all = readListRowsWithMeta_(ss, includeInactive);
@@ -642,22 +671,34 @@ function doPost(e) {
 
     if (action === 'upsertDropdown') {
       requireBridgeAdmin_(actor, runtime);
+      if (typeof normalizeListsSheetLayoutIfMatrix_ === 'function') {
+        try { normalizeListsSheetLayoutIfMatrix_(ss); } catch (ignore) {}
+      }
       return bridgeJsonResponse_({ ok: true, data: adminUpsertListItem_(actor.email, payload.item || payload, ss) });
     }
 
     if (action === 'editDropdown') {
       requireBridgeAdmin_(actor, runtime);
-      return bridgeJsonResponse_({ ok: true, data: adminEditListItem_(actor.email, Number(payload.rowNumber), payload.patch || payload, ss) });
+      if (typeof normalizeListsSheetLayoutIfMatrix_ === 'function') {
+        try { normalizeListsSheetLayoutIfMatrix_(ss); } catch (ignore) {}
+      }
+      return bridgeJsonResponse_({ ok: true, data: adminEditListItem_(actor.email, resolveListRowNumberBridge_(ss, payload), payload.patch || payload, ss) });
     }
 
     if (action === 'reorderDropdown') {
       requireBridgeAdmin_(actor, runtime);
-      return bridgeJsonResponse_({ ok: true, data: adminReorderListItem_(actor.email, Number(payload.rowNumber), payload.direction, ss) });
+      if (typeof normalizeListsSheetLayoutIfMatrix_ === 'function') {
+        try { normalizeListsSheetLayoutIfMatrix_(ss); } catch (ignore) {}
+      }
+      return bridgeJsonResponse_({ ok: true, data: adminReorderListItem_(actor.email, resolveListRowNumberBridge_(ss, payload), payload.direction, ss) });
     }
 
     if (action === 'deleteDropdown') {
       requireBridgeAdmin_(actor, runtime);
-      return bridgeJsonResponse_({ ok: true, data: adminDeleteListItem_(actor.email, Number(payload.rowNumber), ss) });
+      if (typeof normalizeListsSheetLayoutIfMatrix_ === 'function') {
+        try { normalizeListsSheetLayoutIfMatrix_(ss); } catch (ignore) {}
+      }
+      return bridgeJsonResponse_({ ok: true, data: adminDeleteListItem_(actor.email, resolveListRowNumberBridge_(ss, payload), ss) });
     }
 
     if (action === 'deleteRecord') {
@@ -1042,6 +1083,17 @@ function doPost(e) {
 
     if (action === 'healthCheck') {
       requireBridgeAdmin_(actor, runtime);
+      if (typeof normalizeListsSheetLayoutIfMatrix_ === 'function') {
+        try { normalizeListsSheetLayoutIfMatrix_(ss); } catch (ignore) {}
+      }
+      if (typeof importDropdownsSheetIntoLists_ === 'function') {
+        try {
+          const curLists = typeof readListRowsWithMeta_ === 'function' ? readListRowsWithMeta_(ss, false) : [];
+          if (!curLists.length || hasMissingCoreDropdownFieldBridge_(curLists)) {
+            importDropdownsSheetIntoLists_(ss);
+          }
+        } catch (ignore) {}
+      }
       const authCtx = { user: actor, runtime: runtime, spreadsheet: ss };
       const fullScan = Boolean(payload && payload.full);
       const h = typeof runSystemHealthCheck_ === 'function'
@@ -1536,6 +1588,14 @@ function bridgeSaveEmailTemplate_(actor, tpl, ss) {
 function bridgeRepairAllSheets_(actor, options, runtime, ss) {
   const opts = options || {};
   const dryRun = Boolean(opts.dryRun);
+  if (!dryRun) {
+    if (typeof normalizeListsSheetLayoutIfMatrix_ === 'function') {
+      try { normalizeListsSheetLayoutIfMatrix_(ss); } catch (ignore) {}
+    }
+    if (typeof importDropdownsSheetIntoLists_ === 'function') {
+      try { importDropdownsSheetIntoLists_(ss); } catch (ignore) {}
+    }
+  }
   const users = getAllUsers_(ss).filter(function(u) { return u.active && u.sheetName; });
   const tplMeta = typeof detectTemplateSheet_ === 'function' ? detectTemplateSheet_(ss, runtime) : null;
   const listsData = typeof getLists === 'function' ? getLists(ss) : [];

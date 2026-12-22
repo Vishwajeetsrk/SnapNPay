@@ -18,16 +18,6 @@ import { hmacSignature, normalizeAppName, sanitizeHexColor } from '../utils/cryp
 import { MemoryRepository } from './memoryRepository.ts';
 import type { PaginatedResult, RecordFilter, UploadedFilePayload } from './types.ts';
 
-const ALLOWED_TRANSPORT_MODES = new Set(['app-based', 'local', 'scooter']);
-
-function filterTransportDropdowns(options: DropdownOption[], includeInactive = false): DropdownOption[] {
-  if (includeInactive) return options;
-  return options.filter((opt) => {
-    if (String(opt.field || '').trim().toLowerCase() !== 'mode of transport') return true;
-    return ALLOWED_TRANSPORT_MODES.has(String(opt.value || '').trim().toLowerCase());
-  });
-}
-
 const USER_CACHE_TTL_MS = 90_000;
 const DROPDOWN_CACHE_TTL_MS = 300_000;
 const BRANDING_CACHE_TTL_MS = 180_000;
@@ -68,6 +58,7 @@ export class AppsScriptBridgeRepository extends MemoryRepository {
   private readonly userCache = new Map<string, { user: UserRecord | null; expiresAt: number }>();
   private usersCache: { users: UserRecord[]; expiresAt: number } | null = null;
   private dropdownCache = new Map<boolean, { options: DropdownOption[]; expiresAt: number }>();
+  private dropdownRowNumbers = new Map<string, number>();
   private brandingCache: { branding: OrganizationBranding; expiresAt: number } | null = null;
   private recordsCache = new Map<string, { result: PaginatedResult<ExpenseRecord>; expiresAt: number }>();
   private auditsCache = new Map<string, { result: PaginatedResult<AuditLogRecord>; expiresAt: number }>();
@@ -239,8 +230,13 @@ export class AppsScriptBridgeRepository extends MemoryRepository {
     const srcRaw = String(raw.source || raw.sourceDetail || 'ADMIN').toUpperCase();
     const source: DropdownOption['source'] =
       srcRaw === 'WORKBOOK' || srcRaw === 'IMPORT' || srcRaw === 'SYSTEM' ? srcRaw : 'ADMIN';
+    const id = String(raw.id || (raw.rowNumber ? `ROW-${raw.rowNumber}` : ''));
+    const rowNum = Number(raw.rowNumber || 0);
+    if (id && Number.isInteger(rowNum) && rowNum >= 2) {
+      this.dropdownRowNumbers.set(id, rowNum);
+    }
     return {
-      id: String(raw.id || (raw.rowNumber ? `ROW-${raw.rowNumber}` : '')),
+      id,
       field: String(raw.field || ''),
       value: String(raw.value || ''),
       displayLabel: String(raw.displayLabel || raw.value || ''),
@@ -624,7 +620,7 @@ export class AppsScriptBridgeRepository extends MemoryRepository {
       }>('bootstrap', {}, this.getServiceActor(cleanActor));
       const branding = this.mapPublicConfigToBranding(boot?.config || {});
       this.brandingCache = { branding, expiresAt: Date.now() + BRANDING_CACHE_TTL_MS };
-      const lists = filterTransportDropdowns((boot?.lists || []).map((x) => this.mapBridgeDropdown(x)), false);
+      const lists = (boot?.lists || []).map((x) => this.mapBridgeDropdown(x)).filter((x) => x.active);
       this.dropdownCache.set(false, { options: lists, expiresAt: Date.now() + DROPDOWN_CACHE_TTL_MS });
       const mappedUser = boot?.user ? this.mapBridgeUser(boot.user) : undefined;
       if (mappedUser) {
@@ -756,7 +752,8 @@ export class AppsScriptBridgeRepository extends MemoryRepository {
       { includeInactive },
       this.getServiceActor(actorEmail)
     );
-    const options = filterTransportDropdowns((raw || []).map((x) => this.mapBridgeDropdown(x)), includeInactive);
+    const mapped = (raw || []).map((x) => this.mapBridgeDropdown(x));
+    const options = includeInactive ? mapped : mapped.filter((x) => x.active);
     this.dropdownCache.set(includeInactive, { options, expiresAt: Date.now() + DROPDOWN_CACHE_TTL_MS });
     return options;
   }
@@ -768,6 +765,7 @@ export class AppsScriptBridgeRepository extends MemoryRepository {
       this.getServiceActor(actorEmail)
     );
     this.dropdownCache.clear();
+    this.bootstrapCache.clear();
     this.brandingCache = null;
     return { ...opt, id: String(res.id || opt.id) };
   }
@@ -777,9 +775,10 @@ export class AppsScriptBridgeRepository extends MemoryRepository {
     const found = all.find((x) => x.id === id);
     if (!found) return null;
     const rowNumberMatch = found.id.match(/^ROW-(\d+)$/);
-    const rowNumber = rowNumberMatch ? Number(rowNumberMatch[1]) : (all.indexOf(found) + 2);
-    await this.callBridge('editDropdown', { rowNumber, patch }, this.getServiceActor(actorEmail));
+    const rowNumber = rowNumberMatch ? Number(rowNumberMatch[1]) : (this.dropdownRowNumbers.get(id) || all.indexOf(found) + 2);
+    await this.callBridge('editDropdown', { id, rowNumber, patch }, this.getServiceActor(actorEmail));
     this.dropdownCache.clear();
+    this.bootstrapCache.clear();
     this.brandingCache = null;
     return { ...found, ...patch, updatedAt: new Date().toISOString() };
   }
@@ -789,9 +788,10 @@ export class AppsScriptBridgeRepository extends MemoryRepository {
     const found = all.find((x) => x.id === id);
     if (!found) return false;
     const rowNumberMatch = found.id.match(/^ROW-(\d+)$/);
-    const rowNumber = rowNumberMatch ? Number(rowNumberMatch[1]) : (all.indexOf(found) + 2);
-    await this.callBridge('reorderDropdown', { rowNumber, direction }, this.getServiceActor(actorEmail));
+    const rowNumber = rowNumberMatch ? Number(rowNumberMatch[1]) : (this.dropdownRowNumbers.get(id) || all.indexOf(found) + 2);
+    await this.callBridge('reorderDropdown', { id, rowNumber, direction }, this.getServiceActor(actorEmail));
     this.dropdownCache.clear();
+    this.bootstrapCache.clear();
     this.brandingCache = null;
     return true;
   }
@@ -801,9 +801,10 @@ export class AppsScriptBridgeRepository extends MemoryRepository {
     const found = all.find((x) => x.id === id);
     if (!found) return false;
     const rowNumberMatch = found.id.match(/^ROW-(\d+)$/);
-    const rowNumber = rowNumberMatch ? Number(rowNumberMatch[1]) : (all.indexOf(found) + 2);
-    await this.callBridge('deleteDropdown', { rowNumber }, this.getServiceActor(actorEmail));
+    const rowNumber = rowNumberMatch ? Number(rowNumberMatch[1]) : (this.dropdownRowNumbers.get(id) || all.indexOf(found) + 2);
+    await this.callBridge('deleteDropdown', { id, rowNumber }, this.getServiceActor(actorEmail));
     this.dropdownCache.clear();
+    this.bootstrapCache.clear();
     this.brandingCache = null;
     return true;
   }
@@ -830,6 +831,13 @@ export class AppsScriptBridgeRepository extends MemoryRepository {
     );
     const branding = this.mapPublicConfigToBranding(cfg || {});
     this.brandingCache = { branding, expiresAt: Date.now() + BRANDING_CACHE_TTL_MS };
+    this.bootstrapCache.clear();
+    this.dropdownCache.clear();
+    this.usersCache = null;
+    this.userCache.clear();
+    this.recordsCache.clear();
+    this.auditsCache.clear();
+    this.healthCache = null;
     return branding;
   }
 
