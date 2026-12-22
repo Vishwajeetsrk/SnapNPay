@@ -92,7 +92,7 @@ interface DashboardSummary {
 function StatusPill({ status }: { status: string }) {
   const s = (status || 'PENDING').toUpperCase();
   const cls =
-    s === 'SYNCED' || s === 'MATCH' || s === 'PASS'
+    s === 'SYNCED' || s === 'MATCH' || s === 'PASS' || s === 'UPLOADED' || s === 'ACTIVE' || s === 'CONNECTED'
       ? 'badge badge-ok'
       : s.includes('JUSTIFICATION') || s === 'MISMATCH' || s === 'WARNING'
         ? 'badge badge-warn'
@@ -2307,6 +2307,14 @@ export function SubmissionsView({ user, lists = [] }: { user?: WebUserFull; list
                     try {
                       await webApi.adminReviewRecord(r.reimbursementId, { decision: 'MISMATCH', issueNote: issue.trim() });
                       setActionMsg(`Flagged ${r.reimbursementId} as Mismatch & notified ${r.email}.`);
+                      showSuccessPopup({
+                        title: 'Issue Flagged & Employee Notified',
+                        message: `${r.reimbursementId} flagged as Mismatch and emailed to ${r.email}.`,
+                      });
+                      showSuccessPopup({
+                        title: 'Issue Flagged & Notified',
+                        message: `Flagged ${r.reimbursementId} as Mismatch & sent email alert to ${r.email}.`,
+                      });
                       await load(true);
                     } catch (e) {
                       setErr(e instanceof Error ? e.message : 'Mismatch flag failed.');
