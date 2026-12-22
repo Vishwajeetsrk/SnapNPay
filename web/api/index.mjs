@@ -451,6 +451,23 @@ async function authenticateRequest(authHeader, env, repo, firebaseVerifier) {
   if (env.allowedDomains.length && !env.allowedDomains.includes(domain)) {
     throw new AuthError(403, "SNP-AUTH-003", "Only official work email accounts are allowed.");
   }
+  const driverName = repo.driverName;
+  if (jwtClaims && driverName === "apps_script" && jwtClaims.active === true && typeof jwtClaims.role === "string" && typeof jwtClaims.sheetName === "string") {
+    const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+    return {
+      userId: String(jwtClaims.sub || email),
+      email,
+      name: String(jwtClaims.name || email.split("@")[0]),
+      role: jwtClaims.role,
+      active: true,
+      sheetName: String(jwtClaims.sheetName || ""),
+      driveFolderId: String(jwtClaims.driveFolderId || ""),
+      notesFolderId: jwtClaims.notesFolderId ? String(jwtClaims.notesFolderId) : void 0,
+      defaultProject: String(jwtClaims.defaultProject || ""),
+      createdAt: nowIso,
+      updatedAt: nowIso
+    };
+  }
   const user = await repo.findUserByEmail(email);
   if (!user || !user.active) {
     throw new AuthError(403, "SNP-AUTH-004", "User account is missing or inactive.");
@@ -1602,7 +1619,7 @@ var AppsScriptBridgeRepository = class extends MemoryRepository {
       return cached.data;
     }
     try {
-      const boot = await this.callBridge("bootstrap", {}, this.getServiceActor(cleanActor));
+      const boot = await this.callBridge("bootstrap", { forceRefresh }, this.getServiceActor(cleanActor));
       const branding = this.mapPublicConfigToBranding(boot?.config || {});
       this.brandingCache = { branding, expiresAt: Date.now() + BRANDING_CACHE_TTL_MS };
       const lists = (boot?.lists || []).map((x) => this.mapBridgeDropdown(x)).filter((x) => x.active);
@@ -2450,7 +2467,20 @@ var AuthService = class {
         console.warn("[AuthService] Avatar sync skipped:", err instanceof Error ? err.message : err);
       }
     }
-    const token = signJwt({ sub: user.userId, email: user.email, role: user.role }, this.env.jwtSecret);
+    const token = signJwt(
+      {
+        sub: user.userId,
+        email: user.email,
+        role: user.role,
+        name: user.name,
+        sheetName: user.sheetName,
+        driveFolderId: user.driveFolderId,
+        notesFolderId: user.notesFolderId,
+        defaultProject: user.defaultProject,
+        active: true
+      },
+      this.env.jwtSecret
+    );
     try {
       await this.repo.appendAudit({
         logId: newUuid(),

@@ -679,7 +679,7 @@ export class AppsScriptBridgeRepository extends MemoryRepository {
         user?: Record<string, unknown>;
         config?: Record<string, unknown>;
         lists?: Record<string, unknown>[];
-      }>('bootstrap', {}, this.getServiceActor(cleanActor));
+      }>('bootstrap', { forceRefresh }, this.getServiceActor(cleanActor));
       const branding = this.mapPublicConfigToBranding(boot?.config || {});
       this.brandingCache = { branding, expiresAt: Date.now() + BRANDING_CACHE_TTL_MS };
       const lists = (boot?.lists || []).map((x) => this.mapBridgeDropdown(x)).filter((x) => x.active);

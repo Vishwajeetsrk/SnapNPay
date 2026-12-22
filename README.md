@@ -11,7 +11,7 @@
 </p>
 
 <p>
-  <a href="https://github.com/Vishwajeetsrk/SnapNPay/releases"><img src="https://img.shields.io/badge/Release-v3.4.7-142847?style=for-the-badge&logo=github" alt="Release v3.4.7"></a>
+  <a href="https://github.com/Vishwajeetsrk/SnapNPay/releases"><img src="https://img.shields.io/badge/Release-v3.4.8-142847?style=for-the-badge&logo=github" alt="Release v3.4.8"></a>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-1C3150?style=for-the-badge" alt="MIT License"></a>
   <img src="https://img.shields.io/badge/React_Native_0.76-Bare_CLI-142847?style=for-the-badge&logo=react&logoColor=white" alt="Bare React Native 0.76">
   <img src="https://img.shields.io/badge/React_+_Vite-Independent_Web-142847?style=for-the-badge&logo=vite&logoColor=white" alt="Independent React Web">
@@ -33,8 +33,10 @@
 
 ---
 
-## Recent Highlights (v3.4.7 / v3.4.6)
+## Recent Highlights (v3.4.8 / v3.4.7 / v3.4.6)
 
+- **Unblocked Submissions When `SnapNPay_Lists` Starts Empty & Fixed Duplicate Re-Uploads:** Fixed `getLists` (`app/CacheLayer.gs`) so empty `SnapNPay_Lists` tabs no longer crash `createRecord` before saving rows, guarded `Validation.gs` against URLs stored in `defaultProject`, persisted verified Drive IDs/URLs inside `NewExpenseScreen` (`activeAttachmentsRef`) + `offlineQueue` + `RootNavigator` so queued items never re-upload already-saved bills/comments as `UNLINKED`, and normalized `(SNP-BRIDGE-ERR)` strings into plain-language messages across Web & Mobile.
+- **10x Faster Bootstrap & Record Listing (`apps-script/bridge.gs`, `app/SheetService.gs`):** Throttled repeated 25-tab dropdown fallback scans during `/api/bootstrap` & `/api/health`, added shared 180s `ScriptCache` bootstrap config/list caching, scoped employee-sheet RNP verification strictly to the requesting user with 90s `ScriptCache` indexing, and skipped redundant blank-row Scans in `findWritableTransactionRow_SAFE_`.
 - **Automatic + Manual Sync Queue (`Web, Android & iOS`):** Added an interactive **Auto Sync: ON / Manual Queue** toggle pill alongside **Sync Queue Now (N)** across Mobile (`SubmissionsScreen`) and Web (`MySubmissions`). When **Auto Sync** is ON, queued offline/retryable claims automatically flush when network reconnects or when the app returns to foreground (`AppState === 'active'`), uploading receipts in 2-wide parallel batches.
 - **Persistent Draft & Queued Bills / Comment File Previews:** Fixed draft & queued bills/comment photo previews across Mobile (`NewExpenseScreen`, `SubmissionsScreen`, `SubmissionDetailScreen`) and Web (`EmployeeViews`): picked files copy into persistent app storage (`DocumentDirectoryPath/snapnpay_drafts` on mobile; IndexedDB `snapnpay_web_draft_db` on web), normalize `file://` + inline `data:` preview URIs so Android/iOS/Web thumbnails never show blank boxes, display `Uploaded ✓` / `View Uploaded File ↗` badges, and open full-screen previews on tap.
 - **Faster Receipt Uploads & Status Sync:** Eliminated the redundant blocking `appendAudit` HTTP call after `storeDocument` (now logged directly inside `apps-script/bridge.gs`), tightened receipt compression (`1024px @ 65%` JPEG on Mobile, `1000px @ 62%` on Web), and parallelized offline queue uploads (`concurrency = 2`).

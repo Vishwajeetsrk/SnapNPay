@@ -63,6 +63,32 @@ export async function authenticateRequest(
     throw new AuthError(403, 'SNP-AUTH-003', 'Only official work email accounts are allowed.');
   }
 
+  // Fast-path on stateless serverless invocations for signed SnapNPay JWTs:
+  // Apps Script resolveBridgeActor_ still enforces live SnapNPay_Users active & RBAC on every bridge request.
+  const driverName = (repo as { driverName?: string }).driverName;
+  if (
+    jwtClaims &&
+    driverName === 'apps_script' &&
+    jwtClaims.active === true &&
+    typeof jwtClaims.role === 'string' &&
+    typeof jwtClaims.sheetName === 'string'
+  ) {
+    const nowIso = new Date().toISOString();
+    return {
+      userId: String(jwtClaims.sub || email),
+      email,
+      name: String(jwtClaims.name || email.split('@')[0]),
+      role: jwtClaims.role as UserRole,
+      active: true,
+      sheetName: String(jwtClaims.sheetName || ''),
+      driveFolderId: String(jwtClaims.driveFolderId || ''),
+      notesFolderId: jwtClaims.notesFolderId ? String(jwtClaims.notesFolderId) : undefined,
+      defaultProject: String(jwtClaims.defaultProject || ''),
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+  }
+
   const user = await repo.findUserByEmail(email);
   if (!user || !user.active) {
     throw new AuthError(403, 'SNP-AUTH-004', 'User account is missing or inactive.');

@@ -472,6 +472,7 @@ export function NewExpenseScreen() {
   const [outcome, setOutcome] = useState<SubmissionOutcomeState | null>(null);
   const [showSuccessToast, setShowSuccessToast] = useState(false);
   const activeClientRequestIdRef = useRef<string | null>(null);
+  const activeAttachmentsRef = useRef<LocalAttachmentDraft[]>([]);
   const submitLockRef = useRef(false);
   const submitting =
     submitPhase === 'VALIDATING' ||
@@ -795,6 +796,7 @@ export function NewExpenseScreen() {
 
   async function resetDraftForm() {
     activeClientRequestIdRef.current = null;
+    activeAttachmentsRef.current = [];
     setStep(1);
     applyCanonicalDate(getLocalTodayIso());
     setExpenseType('');
@@ -878,6 +880,18 @@ export function NewExpenseScreen() {
         comments,
       };
       const attachments = toAttachmentDrafts();
+      activeAttachmentsRef.current = attachments.slice();
+      const applyUploadedToAttachment = (targetId: string, doc: { driveFileId: string; driveUrl: string }) => {
+        const idx = attachments.findIndex((a) => a.id === targetId);
+        if (idx >= 0) {
+          attachments[idx] = {
+            ...attachments[idx],
+            driveFileId: doc.driveFileId,
+            driveUrl: doc.driveUrl,
+          };
+          activeAttachmentsRef.current = attachments.slice();
+        }
+      };
 
       setSubmitPhase('SAVING');
       const onlineNow = await isDeviceOnlineNow();
@@ -906,21 +920,28 @@ export function NewExpenseScreen() {
       const uploadTasks: Array<() => Promise<{ kind: 'BILL' | 'COMMENT'; index?: number; doc: { driveFileId: string; driveUrl: string } }>> = [
         ...billFiles.map((file, idx) => async () => {
           if (file.driveFileId && file.driveUrl) {
+            applyUploadedToAttachment(file.id, { driveFileId: file.driveFileId, driveUrl: file.driveUrl });
             return { kind: 'BILL' as const, index: idx, doc: { driveFileId: file.driveFileId, driveUrl: file.driveUrl } };
           }
           const doc = await uploadSingleFile(file, 'BILL', reqId, idx + 1);
+          applyUploadedToAttachment(file.id, doc);
           return { kind: 'BILL' as const, index: idx, doc };
         }),
         ...(commentFile
           ? [
               async () => {
                 if (commentFile.driveFileId && commentFile.driveUrl) {
+                  applyUploadedToAttachment(commentFile.id, {
+                    driveFileId: commentFile.driveFileId,
+                    driveUrl: commentFile.driveUrl,
+                  });
                   return {
                     kind: 'COMMENT' as const,
                     doc: { driveFileId: commentFile.driveFileId, driveUrl: commentFile.driveUrl },
                   };
                 }
                 const doc = await uploadSingleFile(commentFile, 'COMMENT', reqId);
+                applyUploadedToAttachment(commentFile.id, doc);
                 return { kind: 'COMMENT' as const, doc };
               },
             ]
@@ -947,7 +968,7 @@ export function NewExpenseScreen() {
       await updateQueuedSubmissionState(reqId, {
         syncStatus: 'PROCESSING',
         payload,
-        attachments: toAttachmentDrafts(),
+        attachments,
       });
 
       if (!isRetry) setSubmitPhase('SYNCING');
@@ -1056,11 +1077,23 @@ export function NewExpenseScreen() {
           // Proceed to failure outcome card cleanly
         }
       }
-      const billsAlreadyUploaded = billFiles.length > 0 && (billsUploadedOk || billFiles.every((f) => Boolean(f.driveFileId && f.driveUrl)));
+      const trackedAttachments = activeAttachmentsRef.current.length ? activeAttachmentsRef.current : toAttachmentDrafts();
+      const latestAttachments = trackedAttachments.map((att) => {
+        const syncedMatch = billFiles.find((bf) => bf.id === att.id) || (commentFile?.id === att.id ? commentFile : undefined);
+        return syncedMatch && syncedMatch.driveFileId && syncedMatch.driveUrl
+          ? { ...att, driveFileId: syncedMatch.driveFileId, driveUrl: syncedMatch.driveUrl }
+          : att;
+      });
+      const billsAlreadyUploaded =
+        billFiles.length > 0 &&
+        (billsUploadedOk ||
+          latestAttachments
+            .filter((a) => a.kind === 'BILL')
+            .every((a) => Boolean(a.driveFileId && a.driveUrl)));
       await updateQueuedSubmissionState(reqId, {
         syncStatus: 'FAILED',
         lastError: msg,
-        attachments: toAttachmentDrafts(),
+        attachments: latestAttachments,
       });
       qc.invalidateQueries({ queryKey: ['records'] });
       setSubmitPhase('FAILED');

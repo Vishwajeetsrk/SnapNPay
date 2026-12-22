@@ -262,6 +262,14 @@ export async function flushOfflineQueue(
               att.driveFileId = uploaded.driveFileId;
               att.driveUrl = uploaded.driveUrl;
               attResults[i] = { att, uploaded };
+              try {
+                await db.executeSql(
+                  `UPDATE submission_queue SET attachments_json = ?, updated_at = ? WHERE client_request_id = ?;`,
+                  [JSON.stringify(attachments), new Date().toISOString(), item.clientRequestId]
+                );
+              } catch {
+                // Ignore transient SQLite lock while persisting attachment progress
+              }
             }
           })
         );
@@ -303,8 +311,8 @@ export async function flushOfflineQueue(
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
         await db.executeSql(
-          `UPDATE submission_queue SET sync_status = ?, retry_count = ?, last_error = ?, updated_at = ? WHERE client_request_id = ?;`,
-          ['FAILED', item.retryCount + 1, msg, new Date().toISOString(), item.clientRequestId]
+          `UPDATE submission_queue SET attachments_json = ?, sync_status = ?, retry_count = ?, last_error = ?, updated_at = ? WHERE client_request_id = ?;`,
+          [JSON.stringify(item.attachments || []), 'FAILED', item.retryCount + 1, msg, new Date().toISOString(), item.clientRequestId]
         );
       }
     }

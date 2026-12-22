@@ -34,6 +34,12 @@ export interface JwtPayload {
   sub: string;
   email: string;
   role: string;
+  name?: string;
+  sheetName?: string;
+  driveFolderId?: string;
+  notesFolderId?: string;
+  defaultProject?: string;
+  active?: boolean;
   iat: number;
   exp: number;
 }

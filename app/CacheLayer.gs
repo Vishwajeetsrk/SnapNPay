@@ -15,6 +15,9 @@ var CACHE_STATS_ = { hits: 0, misses: 0 };
 
 const CACHE_KEYS_ = {
   LISTS: 'SNAPNPAY_LISTS_V1',
+  LISTS_AUTO_IMPORT: 'SNAPNPAY_LISTS_AUTO_IMP_V1',
+  BOOT_SHARED: 'SNAPNPAY_BOOT_SHARED_V1',
+  RNP_INDEX_PREFIX: 'SNAPNPAY_RNP_IDX_V1_',
   USERS: 'SNAPNPAY_USERS_V1',
   RUNTIME: 'SNAPNPAY_RUNTIME_V1',
   TAB_IDS: 'SNAPNPAY_TAB_IDS_V1',
@@ -101,6 +104,8 @@ function invalidateAllSnapNPayCaches_(templateName) {
     const keys = [
       prefix + CACHE_KEYS_.LISTS,
       prefix + CACHE_KEYS_.LISTS + '_BACKUP',
+      prefix + CACHE_KEYS_.LISTS_AUTO_IMPORT,
+      prefix + CACHE_KEYS_.BOOT_SHARED,
       prefix + CACHE_KEYS_.USERS,
       prefix + CACHE_KEYS_.RUNTIME,
       prefix + CACHE_KEYS_.TAB_IDS
@@ -147,7 +152,9 @@ function getLists(ss, forceRefresh) {
     const spreadsheet = ss || getMainSpreadsheet_();
     const sh = spreadsheet.getSheetByName(SHEETS.LISTS);
     if (!sh || sh.getLastRow() < 2) {
-      throw new Error('SnapNPay_Lists is not configured.');
+      const emptyPayload = { lists: {}, lookup: {}, displayLabels: {}, fromFallbackCache: false };
+      if (!mainScope) return emptyPayload;
+      return cachePutJson_(CACHE_KEYS_.LISTS, emptyPayload, 60);
     }
 
     const rows = typeof readListRowsWithMeta_ === 'function'

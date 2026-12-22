@@ -114,7 +114,7 @@ export function buildOfflineOutcome(clientRequestId: string): SubmissionOutcomeO
 export function humanizeSyncError(rawError?: string): string {
   const s = String(rawError || '').trim();
   if (!s) return 'Could not finish saving to Google Sheet. Tap Retry Sync to try again.';
-  if (/Upstream workspace sync error\.?$/i.test(s)) {
+  if (/Upstream workspace sync error(?:\s*\([^)]+\))?\.?$/i.test(s)) {
     return 'Google Sheet could not save this row right now. Most often this happens when the user Sheet tab or Drive folder is missing after a Sheet switch, or a summary row is in the way. Tap Retry Sync — or ask Admin to check Users & System Health.';
   }
   if (/SAFE_WRITE_BLOCKED|summary|total|protected row/i.test(s)) {

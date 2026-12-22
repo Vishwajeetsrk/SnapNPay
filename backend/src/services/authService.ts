@@ -145,7 +145,20 @@ export class AuthService {
       }
     }
 
-    const token = signJwt({ sub: user.userId, email: user.email, role: user.role }, this.env.jwtSecret);
+    const token = signJwt(
+      {
+        sub: user.userId,
+        email: user.email,
+        role: user.role,
+        name: user.name,
+        sheetName: user.sheetName,
+        driveFolderId: user.driveFolderId,
+        notesFolderId: user.notesFolderId,
+        defaultProject: user.defaultProject,
+        active: true,
+      },
+      this.env.jwtSecret
+    );
     try {
       await this.repo.appendAudit({
         logId: newUuid(),

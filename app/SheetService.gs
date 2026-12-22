@@ -371,15 +371,23 @@ function findWritableTransactionRow_SAFE_(sheet, primaryEnd, minDataRow, rt, occ
   const plan = findWritableTransactionRow(sheet, primaryEnd, minDataRow, rt);
   if (!plan.ok || plan.mode === 'BLOCKED') return plan;
   if (plan.mode === 'USE_BLANK' || plan.mode === 'APPEND') {
-    const checkCols = Math.max(primaryEnd || 15, typeof sheet.getLastColumn === 'function' ? sheet.getLastColumn() : 15);
+    const lastCol = typeof sheet.getLastColumn === 'function' ? sheet.getLastColumn() : primaryEnd;
+    const checkCols = Math.max(primaryEnd || 15, Math.min(20, lastCol || 15));
     let candidate = plan.row;
-    let guard = 0;
-    while (guard < 500) {
-      const regOccupied = Boolean(occupiedMap && occupiedMap[candidate]);
-      const rowFilled = !isSheetRowBlank_(sheet, candidate, checkCols);
-      if (!regOccupied && !rowFilled) break;
-      candidate++;
-      guard++;
+    const hasOccupiedAtOrAbove = Object.keys(occupiedMap || {}).some(function(k) {
+      return Number(k) >= candidate;
+    });
+    const needsScan = hasOccupiedAtOrAbove || candidate <= sheet.getLastRow() || checkCols > primaryEnd;
+    if (needsScan) {
+      let guard = 0;
+      while (guard < 500) {
+        const regOccupied = Boolean(occupiedMap && occupiedMap[candidate]);
+        const beyondSheetEnd = candidate > sheet.getLastRow();
+        const rowFilled = beyondSheetEnd ? false : !isSheetRowBlank_(sheet, candidate, checkCols);
+        if (!regOccupied && !rowFilled) break;
+        candidate++;
+        guard++;
+      }
     }
     if (plan.summaryRow && candidate >= plan.summaryRow) {
       return Object.assign({}, plan, {

@@ -275,6 +275,18 @@ function getEmployeeSheetRnpIndex_(ss, sheetName, cache, minDataRow) {
   if (!key) return null;
   if (cache[key]) return cache[key];
 
+  const mainScope = typeof isMainSpreadsheetInstance_ === 'function' ? isMainSpreadsheetInstance_(ss) : false;
+  const scKey = typeof CACHE_KEYS_ !== 'undefined' && CACHE_KEYS_.RNP_INDEX_PREFIX
+    ? (CACHE_KEYS_.RNP_INDEX_PREFIX + key)
+    : '';
+  if (mainScope && scKey && typeof cacheGetJson_ === 'function') {
+    const cachedSc = cacheGetJson_(scKey);
+    if (cachedSc) {
+      cache[key] = cachedSc;
+      return cachedSc;
+    }
+  }
+
   const sh = typeof findSheetByNameCompat_ === 'function'
     ? findSheetByNameCompat_(ss, sheetName)
     : (ss && typeof ss.getSheetByName === 'function' ? ss.getSheetByName(sheetName) : null);
@@ -365,6 +377,9 @@ function getEmployeeSheetRnpIndex_(ss, sheetName, cache, minDataRow) {
     rowEmptyMap: rowEmptyMap,
     hasAnyRnpMarker: hasAnyRnpMarker
   };
+  if (mainScope && scKey && typeof cachePutJson_ === 'function') {
+    cachePutJson_(scKey, cache[key], 90);
+  }
   return cache[key];
 }
 
@@ -394,6 +409,7 @@ function bridgeListRegistryRecords_(filters, page, pageSize, ss) {
 
   for (let i = 0; i < all.length; i++) {
     let rec = all[i];
+    if (owner && normalizeEmail_(rec.email) !== owner) continue;
     const recStatus = String(rec.status || '').toUpperCase();
     if (recStatus === 'DELETED_BY_ADMIN') continue;
     const isArchived = recStatus === 'DUPLICATE_REMOVED' || recStatus === 'DELETED_IN_SHEET';
@@ -504,8 +520,12 @@ function doPost(e) {
     const action = String(body.action || '').trim();
     // Parse payloadString if present to avoid HMAC mismatch on complex objects
     const payload = body.payloadString ? JSON.parse(body.payloadString) : (body.payload || {});
-    const ss = getMainSpreadsheet_();
-    const runtime = getRuntimeSettings_(ss);
+    let lazySs_ = null;
+    const getSsLazy_ = function() {
+      if (!lazySs_) lazySs_ = getMainSpreadsheet_();
+      return lazySs_;
+    };
+    const runtime = getRuntimeSettings_(null);
 
     if (action === 'ping') {
       const fingerprint = expectedSecret && typeof Utilities !== 'undefined' && typeof Utilities.computeDigest === 'function'
@@ -530,26 +550,29 @@ function doPost(e) {
     if (action === 'resolveUser') {
       const lookupEmail = normalizeEmail_(payload.email || '');
       if (!lookupEmail) throw new Error('SNP-AUTH-001: Missing email.');
-      let lookupUser = getUserRecordByEmail_(lookupEmail, ss);
+      let lookupUser = getUserRecordByEmail_(lookupEmail, null);
       if (!lookupUser || !lookupUser.active) {
-        if (typeof getAllUsers_ === 'function') getAllUsers_(ss, true);
-        lookupUser = getUserRecordByEmail_(lookupEmail, ss);
+        const freshSs = getSsLazy_();
+        if (typeof getAllUsers_ === 'function') getAllUsers_(freshSs, true);
+        lookupUser = getUserRecordByEmail_(lookupEmail, freshSs);
       }
       if (!lookupUser) return bridgeJsonResponse_({ ok: true, data: null });
+      const activeSsId = (runtime && runtime.properties && runtime.properties.spreadsheetId) || '';
+      const fallbackSheetUrl = lookupUser.sheetUrl || (activeSsId && lookupUser.sheetName
+        ? ('https://docs.google.com/spreadsheets/d/' + encodeURIComponent(activeSsId) + '/edit')
+        : '');
       return bridgeJsonResponse_({
         ok: true,
         data: Object.assign({}, lookupUser, {
-          sheetUrl: lookupUser.sheetName && typeof buildEmployeeSheetRowUrl_ === 'function'
-            ? buildEmployeeSheetRowUrl_(ss, lookupUser.sheetName, 0)
-            : '',
-          driveFolderUrl: lookupUser.driveFolderId && typeof buildDriveFolderUrl_ === 'function'
+          sheetUrl: fallbackSheetUrl,
+          driveFolderUrl: lookupUser.driveFolderUrl || (lookupUser.driveFolderId && typeof buildDriveFolderUrl_ === 'function'
             ? buildDriveFolderUrl_(lookupUser.driveFolderId)
-            : ''
+            : '')
         })
       });
     }
 
-    const actor = resolveBridgeActor_(body.actorEmail, runtime, ss);
+    const actor = resolveBridgeActor_(body.actorEmail, runtime, null);
 
 function hasMissingCoreDropdownFieldBridge_(listsMeta) {
   const present = {};
@@ -577,37 +600,88 @@ function resolveListRowNumberBridge_(ss, payload) {
 }
 
     if (action === 'bootstrap') {
+      const forceBootRefresh = Boolean(payload && payload.forceRefresh);
+      const cfgProp = (runtime && runtime.properties) || (typeof getConfig_ === 'function' ? getConfig_() : {});
+      const userWithLinks = Object.assign({}, actor, {
+        userId: actor.email,
+        sheetUrl: actor.sheetUrl || (cfgProp.spreadsheetId && actor.sheetName
+          ? ('https://docs.google.com/spreadsheets/d/' + encodeURIComponent(cfgProp.spreadsheetId) + '/edit')
+          : ''),
+        driveFolderUrl: actor.driveFolderUrl || (actor.driveFolderId && typeof buildDriveFolderUrl_ === 'function'
+          ? buildDriveFolderUrl_(actor.driveFolderId)
+          : '')
+      });
+      const bootSharedKey = typeof CACHE_KEYS_ !== 'undefined' && CACHE_KEYS_.BOOT_SHARED ? CACHE_KEYS_.BOOT_SHARED : '';
+      if (!forceBootRefresh && bootSharedKey && typeof cacheGetJson_ === 'function') {
+        const cachedShared = cacheGetJson_(bootSharedKey);
+        if (cachedShared && cachedShared.config && Array.isArray(cachedShared.lists)) {
+          return bridgeJsonResponse_({
+            ok: true,
+            data: {
+              user: userWithLinks,
+              config: cachedShared.config,
+              lists: cachedShared.lists
+            }
+          });
+        }
+      }
+
+      const ss = getSsLazy_();
       if (typeof normalizeListsSheetLayoutIfMatrix_ === 'function') {
         try { normalizeListsSheetLayoutIfMatrix_(ss); } catch (ignore) {}
       }
-      let listsMeta = typeof readListRowsWithMeta_ === 'function' ? readListRowsWithMeta_(ss, false) : [];
+      let listsMeta = typeof readListRowsWithMeta_ === 'function' ? readListRowsWithMeta_(ss, forceBootRefresh) : [];
       if (typeof importDropdownsSheetIntoLists_ === 'function') {
         if (!listsMeta.length || hasMissingCoreDropdownFieldBridge_(listsMeta)) {
-          try {
-            if (importDropdownsSheetIntoLists_(ss) > 0) {
-              listsMeta = readListRowsWithMeta_(ss, false);
+          const autoKey = typeof CACHE_KEYS_ !== 'undefined' && CACHE_KEYS_.LISTS_AUTO_IMPORT ? CACHE_KEYS_.LISTS_AUTO_IMPORT : '';
+          const alreadyAttempted = (!forceBootRefresh && autoKey && typeof cacheGetJson_ === 'function')
+            ? cacheGetJson_(autoKey)
+            : null;
+          if (!alreadyAttempted) {
+            try {
+              if (importDropdownsSheetIntoLists_(ss) > 0) {
+                listsMeta = readListRowsWithMeta_(ss, true);
+              }
+            } catch (ignore) {}
+            if (autoKey && typeof cachePutJson_ === 'function') {
+              cachePutJson_(autoKey, { ts: Date.now() }, 600);
             }
-          } catch (ignore) {}
+          }
         }
       }
-      const userWithLinks = Object.assign({}, actor, {
-        userId: actor.email,
-        sheetUrl: actor.sheetName && typeof buildEmployeeSheetRowUrl_ === 'function'
-          ? buildEmployeeSheetRowUrl_(ss, actor.sheetName, 0)
-          : '',
-        driveFolderUrl: actor.driveFolderId && typeof buildDriveFolderUrl_ === 'function'
-          ? buildDriveFolderUrl_(actor.driveFolderId)
-          : ''
-      });
+      const pubCfg = getPublicBootstrapConfig_(runtime);
+      if (bootSharedKey && typeof cachePutJson_ === 'function') {
+        cachePutJson_(bootSharedKey, { config: pubCfg, lists: listsMeta }, 180);
+      }
       return bridgeJsonResponse_({
         ok: true,
         data: {
           user: userWithLinks,
-          config: getPublicBootstrapConfig_(runtime),
+          config: pubCfg,
           lists: listsMeta
         }
       });
     }
+
+    if (action === 'getConfigVersion') {
+      const envVer = runtime.environment.configVersion || '1';
+      const propCfg = (runtime && runtime.properties) || (typeof getConfig_ === 'function' ? getConfig_() : {});
+      const activeSsId = String(propCfg.spreadsheetId || '').trim();
+      const rootDriveId = String(propCfg.rootDriveFolderId || '').trim();
+      return bridgeJsonResponse_({
+        ok: true,
+        data: {
+          version: envVer,
+          spreadsheetId: activeSsId,
+          driveFolderId: rootDriveId,
+          syncSignature: envVer + ':' + activeSsId + ':' + rootDriveId,
+          appVersion: runtime.environment.appVersion || '1.0.0',
+          maintenanceMode: Boolean(runtime.environment.maintenanceMode)
+        }
+      });
+    }
+
+    const ss = getSsLazy_();
 
     if (action === 'updateProfile') {
       const target = getUserRecordByEmail_(actor.email, ss);
@@ -637,36 +711,26 @@ function resolveListRowNumberBridge_(ss, payload) {
       });
     }
 
-    if (action === 'getConfigVersion') {
-      const envVer = runtime.environment.configVersion || '1';
-      const activeSsId = typeof ss.getId === 'function' ? ss.getId() : '';
-      const rootDriveId = (typeof getConfig_ === 'function' && getConfig_().rootDriveFolderId) || '';
-      return bridgeJsonResponse_({
-        ok: true,
-        data: {
-          version: envVer,
-          spreadsheetId: activeSsId,
-          driveFolderId: rootDriveId,
-          syncSignature: envVer + ':' + activeSsId + ':' + rootDriveId,
-          appVersion: runtime.environment.appVersion || '1.0.0',
-          maintenanceMode: Boolean(runtime.environment.maintenanceMode)
-        }
-      });
-    }
-
     if (action === 'listDropdowns') {
+      const includeInactive = Boolean(payload.includeInactive) && isAdmin_(actor, runtime);
       if (typeof normalizeListsSheetLayoutIfMatrix_ === 'function') {
         try { normalizeListsSheetLayoutIfMatrix_(ss); } catch (ignore) {}
       }
-      const includeInactive = Boolean(payload.includeInactive) && isAdmin_(actor, runtime);
       let all = readListRowsWithMeta_(ss, includeInactive);
       if (typeof importDropdownsSheetIntoLists_ === 'function') {
         if (!all.length || hasMissingCoreDropdownFieldBridge_(all)) {
-          try {
-            if (importDropdownsSheetIntoLists_(ss) > 0) {
-              all = readListRowsWithMeta_(ss, includeInactive);
+          const autoKeyL = typeof CACHE_KEYS_ !== 'undefined' && CACHE_KEYS_.LISTS_AUTO_IMPORT ? CACHE_KEYS_.LISTS_AUTO_IMPORT : '';
+          const skippedL = (!includeInactive && autoKeyL && typeof cacheGetJson_ === 'function') ? cacheGetJson_(autoKeyL) : null;
+          if (!skippedL) {
+            try {
+              if (importDropdownsSheetIntoLists_(ss) > 0) {
+                all = readListRowsWithMeta_(ss, includeInactive);
+              }
+            } catch (ignore) {}
+            if (autoKeyL && typeof cachePutJson_ === 'function') {
+              cachePutJson_(autoKeyL, { ts: Date.now() }, 600);
             }
-          } catch (ignore) {}
+          }
         }
       }
       return bridgeJsonResponse_({
@@ -1174,8 +1238,14 @@ function resolveListRowNumberBridge_(ss, payload) {
       if (typeof importDropdownsSheetIntoLists_ === 'function') {
         try {
           const curLists = typeof readListRowsWithMeta_ === 'function' ? readListRowsWithMeta_(ss, false) : [];
-          if (!curLists.length || hasMissingCoreDropdownFieldBridge_(curLists)) {
+          const mainScopeH = typeof isMainSpreadsheetInstance_ === 'function' ? isMainSpreadsheetInstance_(ss) : false;
+          const autoKeyH = typeof CACHE_KEYS_ !== 'undefined' && CACHE_KEYS_.LISTS_AUTO_IMPORT ? CACHE_KEYS_.LISTS_AUTO_IMPORT : '';
+          const skippedH = (mainScopeH && autoKeyH && typeof cacheGetJson_ === 'function') ? cacheGetJson_(autoKeyH) : null;
+          if (!skippedH && (!curLists.length || hasMissingCoreDropdownFieldBridge_(curLists))) {
             importDropdownsSheetIntoLists_(ss);
+            if (mainScopeH && autoKeyH && typeof cachePutJson_ === 'function') {
+              cachePutJson_(autoKeyH, { ts: Date.now() }, 600);
+            }
           }
         } catch (ignore) {}
       }
@@ -1307,7 +1377,8 @@ function resolveListRowNumberBridge_(ss, payload) {
 
     return bridgeJsonResponse_({ ok: false, errorCode: 'SNP-BRIDGE-ACTION', error: 'Unsupported bridge action: ' + action });
   } catch (err) {
-    const msg = err && err.message ? String(err.message) : String(err);
+    const rawMsg = err && err.message ? String(err.message) : String(err || '');
+    const msg = rawMsg && rawMsg.trim() ? rawMsg.trim() : 'Apps Script bridge execution failed.';
     const codeMatch = msg.match(new RegExp('(?:^|\\[|\\b)(SAFE_WRITE_BLOCKED|SNP-[A-Z0-9-]+)(?::|\\]|\\b)', 'i'));
     const code = codeMatch ? codeMatch[1].toUpperCase() : 'SNP-BRIDGE-ERR';
     return bridgeJsonResponse_({
@@ -1622,6 +1693,9 @@ function bridgeCreateRecordForUser_(user, raw, runtime, ss) {
       ErrorMessage: ''
     };
     patchRegistryRowDirect_(syncedPatch);
+    if (typeof cacheRemove_ === 'function' && typeof CACHE_KEYS_ !== 'undefined' && CACHE_KEYS_.RNP_INDEX_PREFIX && user.sheetName) {
+      cacheRemove_(CACHE_KEYS_.RNP_INDEX_PREFIX + String(user.sheetName).trim().toLowerCase());
+    }
     appendAudit_(activeId, user.email, 'MOBILE_BRIDGE_SYNCED', 'PROCESSING', 'SYNCED', 'Row=' + targetRow, ss);
     pendingEmailJob = {
       templateKey: 'SUBMISSION_SYNCED',

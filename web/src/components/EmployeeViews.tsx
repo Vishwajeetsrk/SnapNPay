@@ -1457,7 +1457,7 @@ export function NewExpenseView({
         if (!s || /signal is aborted|aborted without reason|timeout|longer than|504|502|503/i.test(s)) {
           return 'Google Sheet took too long to reply. Your bills are safe — tap Retry Now.';
         }
-        if (/Upstream workspace sync error\.?$/i.test(s)) {
+        if (/Upstream workspace sync error(?:\s*\([^)]+\))?\.?$/i.test(s)) {
           return 'Google Sheet could not save this row right now (often caused by missing Sheet tab / Drive folder after a Sheet switch, or a blocking summary row). Tap Retry Now or ask Admin to check Users & System Health.';
         }
         if (/SAFE_WRITE_BLOCKED|summary|protected row/i.test(s)) {
@@ -2497,7 +2497,7 @@ export function SubmissionsView({ user, lists = [] }: { user?: WebUserFull; list
             {qItem.lastError ? (
               <div className="badge badge-err" style={{ marginTop: 8, whiteSpace: 'normal', lineHeight: 1.45 }}>
                 <strong>Why it paused:</strong>{' '}
-                {/Upstream workspace sync error\.?$/i.test(String(qItem.lastError))
+                {/Upstream workspace sync error(?:\s*\([^)]+\))?\.?$/i.test(String(qItem.lastError))
                   ? 'Google Sheet could not save this row right now (check Users -> Sheet Tab / Drive Folder or blocking summary row). Tap Retry Now.'
                   : String(qItem.lastError)}
               </div>

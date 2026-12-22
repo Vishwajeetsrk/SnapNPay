@@ -64,12 +64,13 @@ function getAppBootstrap() {
     let lists = {};
     let displayLabels = {};
     let listsFromFallbackCache = false;
-    let listsConfigured = true;
+    let listsConfigured = false;
     try {
       const lm = getActiveListsMap_(ss);
       lists = lm.lists || {};
       displayLabels = lm.displayLabels || {};
       listsFromFallbackCache = Boolean(lm.fromFallbackCache);
+      listsConfigured = Object.keys(lists).length > 0;
     } catch (listErr) {
       listsConfigured = false;
     }

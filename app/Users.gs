@@ -95,7 +95,7 @@ function mapUserRow_(row, hMap) {
 }
 
 function getAllUsers_(ss, forceRefresh) {
-  const canCache = !ss && typeof cacheGetJson_ === 'function';
+  const canCache = (!ss || (typeof isMainSpreadsheetInstance_ === 'function' && isMainSpreadsheetInstance_(ss))) && typeof cacheGetJson_ === 'function';
   if (!forceRefresh && canCache) {
     const cached = cacheGetJson_(CACHE_KEYS_.USERS);
     if (Array.isArray(cached)) return cached;

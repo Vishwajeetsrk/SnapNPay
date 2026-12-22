@@ -256,7 +256,10 @@ function validateSubmission_(payload, user, runtime, ss, opts) {
     ? assertAllowedFromMap_(listsData.lookup, 'Mode of transport', payload.modeOfTransport, true)
     : '';
 
-  const rawProject = String(payload.projectAdmin || user.defaultProject || '').trim();
+  const rawProjectCandidate = String(payload.projectAdmin || '').trim();
+  const userDefaultProj = String(user.defaultProject || '').trim();
+  const safeDefaultProj = /^https?:\/\//i.test(userDefaultProj) ? '' : userDefaultProj;
+  const rawProject = rawProjectCandidate || safeDefaultProj;
   let projectAdmin = '';
   if (rawProject) {
     projectAdmin = assertAllowedFromMap_(listsData.lookup, 'Project/Admin', rawProject);
