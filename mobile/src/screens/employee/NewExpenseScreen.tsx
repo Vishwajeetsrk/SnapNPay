@@ -110,9 +110,9 @@ function splitMultiValuesMobile(raw: string): string[] {
 }
 
 function resolveCanonicalMobileProject(raw: string, opts: Array<{ value: string }>): string {
-  const clean = raw.trim();
-  if (!clean) return '';
-  if (!opts || opts.length === 0) return clean;
+  const clean = String(raw || '').trim();
+  if (!clean || /Dec 2026|2026|GMT|Standard Time|\d{4}-\d{2}-\d{2}/i.test(clean)) return '';
+  if (!opts || opts.length === 0) return '';
   const exact = opts.find((o) => o.value === clean);
   if (exact) return exact.value;
   const lower = clean.toLowerCase();

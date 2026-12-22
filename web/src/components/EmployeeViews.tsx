@@ -497,9 +497,9 @@ function splitMultiValuesUi(raw: string): string[] {
 }
 
 function resolveCanonicalSingleValue(raw: string, options: WebDropdownOption[]): string {
-  const clean = raw.trim();
-  if (!clean) return '';
-  if (!options || options.length === 0) return clean;
+  const clean = String(raw || '').trim();
+  if (!clean || /Dec 2026|2026|GMT|Standard Time|\d{4}-\d{2}-\d{2}/i.test(clean)) return '';
+  if (!options || options.length === 0) return '';
   const exact = options.find((o) => o.value === clean);
   if (exact) return exact.value;
   const lower = clean.toLowerCase();

@@ -45,7 +45,8 @@ function mapCropResult(
     localUri: asset.path,
     base64Content: asset.data || '',
     stage: 'PREPARING',
-    progress: 0,
+    progress: 100,
+    errorMessage: 'Ready to upload on Submit.',
   };
 }
 
@@ -150,7 +151,10 @@ export async function editReceiptImageCropRotate(file: SelectedReceiptFile): Pro
     });
     if (!edited) return null;
     const next = mapCropResult(edited, file.kind, 'receipt-edited');
-    return { ...next, id: file.id };
+    if (!next.base64Content && next.localUri) {
+      next.base64Content = await RNFS.readFile(next.localUri.replace(/^file:\/\//, ''), 'base64');
+    }
+    return { ...next, id: file.id, progress: 100, stage: 'PREPARING', errorMessage: 'Ready to upload on Submit.' };
   } catch (err) {
     const code = (err as { code?: string })?.code;
     if (code === 'E_PICKER_CANCELLED') return null;
