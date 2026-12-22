@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Alert, Linking, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Alert, Image, Linking, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import Ionicons from 'react-native-vector-icons/Ionicons';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -17,6 +17,7 @@ import { DEFAULT_MOBILE_THEME as T } from '../../constants/theme';
 import type { MainStackParamList } from '../../navigation/types';
 import { flushOfflineQueue, loadOfflineQueue, type QueuedExpenseSubmission } from '../../services/offlineQueue';
 import { getTimelineStepsForLocalQueueItem, humanizeSyncError } from '../../services/submissionState';
+import { resolvePreviewImageUri } from '../../services/mediaPicker';
 import { formatIsoToDmyNamed, formatIsoToDmyNumeric, parseFlexibleDateToIso } from '../../utils/dateFormat';
 import { readLocalFileSafe } from './syncHelpers';
 
@@ -45,6 +46,7 @@ export function SubmissionDetailScreen({ route, navigation }: Props) {
   const [editAmount, setEditAmount] = useState('');
   const [editDetails, setEditDetails] = useState('');
   const [editComments, setEditComments] = useState('');
+  const [previewModal, setPreviewModal] = useState<{ uri: string; name: string } | null>(null);
   const [popup, setPopup] = useState<{ visible: boolean; title: string; message?: string }>({ visible: false, title: '' });
   const r = q.data?.record;
   const boot = qc.getQueryData<{ user?: { role?: string } }>(['bootstrap']);
@@ -247,6 +249,61 @@ export function SubmissionDetailScreen({ route, navigation }: Props) {
             </Text>
             <Text style={styles.line}>Details: {String(localItem.payload.expenseDetails || '—')}</Text>
             <Text style={styles.line}>Attachments Saved: {localItem.attachments.length} file(s)</Text>
+            {localItem.attachments.length > 0 ? (
+              <View style={{ marginTop: 10, gap: 8 }}>
+                <Text style={{ fontSize: 13, fontWeight: '700', color: T.primary }}>Draft Bills &amp; Comment Files ({localItem.attachments.length}):</Text>
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
+                  {localItem.attachments.map((att) => {
+                    const thumbUri = resolvePreviewImageUri(att);
+                    return (
+                      <Pressable
+                        key={att.id}
+                        onPress={() => {
+                          if (att.driveUrl && !thumbUri) {
+                            void Linking.openURL(att.driveUrl);
+                          } else if (thumbUri) {
+                            setPreviewModal({ uri: thumbUri, name: att.filename });
+                          } else if (att.driveUrl) {
+                            void Linking.openURL(att.driveUrl);
+                          }
+                        }}
+                        style={{ width: 112, borderRadius: 10, borderWidth: 1, borderColor: T.border, overflow: 'hidden', backgroundColor: '#FFF' }}
+                      >
+                        {thumbUri ? (
+                          <Image source={{ uri: thumbUri }} style={{ width: 112, height: 100 }} resizeMode="cover" />
+                        ) : (
+                          <View style={{ width: 112, height: 100, backgroundColor: '#EFF6FF', justifyContent: 'center', alignItems: 'center' }}>
+                            <Ionicons name="document-text-outline" size={32} color={T.primary} />
+                          </View>
+                        )}
+                        <View style={{ padding: 6 }}>
+                          <Text style={{ fontSize: 10, fontWeight: '700', color: T.primary }} numberOfLines={1}>
+                            {att.kind === 'BILL' ? 'Receipt Bill' : att.kind === 'GPAY' ? 'Payment Proof' : 'Comment Photo'}
+                          </Text>
+                          <Text style={{ fontSize: 9, color: T.muted }} numberOfLines={1}>{att.filename}</Text>
+                          <Text style={{ fontSize: 8.5, color: att.driveUrl ? '#166534' : T.success, fontWeight: '700', marginTop: 2 }}>
+                            {att.driveUrl ? 'Uploaded to Drive ✓' : `${Math.max(1, Math.round(att.fileSize / 1024))} KB • Tap preview`}
+                          </Text>
+                        </View>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              </View>
+            ) : null}
+            <Modal visible={Boolean(previewModal)} transparent animationType="fade" onRequestClose={() => setPreviewModal(null)}>
+              <Pressable
+                style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.85)', justifyContent: 'center', alignItems: 'center', padding: 16 }}
+                onPress={() => setPreviewModal(null)}
+              >
+                {previewModal ? (
+                  <View style={{ width: '100%', alignItems: 'center' }}>
+                    <Image source={{ uri: previewModal.uri }} style={{ width: '100%', height: 460, borderRadius: 12 }} resizeMode="contain" />
+                    <Text style={{ color: '#fff', fontWeight: '700', marginTop: 10 }}>{previewModal.name}</Text>
+                  </View>
+                ) : null}
+              </Pressable>
+            </Modal>
             {localItem.lastError ? (
               <View style={styles.errBox}>
                 <Text style={styles.errText}>Why it paused: {humanizeSyncError(localItem.lastError)}</Text>

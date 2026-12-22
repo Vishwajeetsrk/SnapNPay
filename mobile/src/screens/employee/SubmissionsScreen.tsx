@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Animated, Easing, FlatList, Pressable, RefreshControl, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Animated, Easing, FlatList, Image, Pressable, RefreshControl, StyleSheet, Text, TextInput, View } from 'react-native';
 import Ionicons from 'react-native-vector-icons/Ionicons';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
@@ -11,7 +11,12 @@ import { Card, EmptyState, PrimaryButton, SkeletonCard, StatusBadge } from '../.
 import { DEFAULT_MOBILE_THEME as T } from '../../constants/theme';
 import { formatIsoToDmyNumeric } from '../../utils/dateFormat';
 import type { MainStackParamList } from '../../navigation/types';
-import { type QueuedExpenseSubmission } from '../../services/offlineQueue';
+import {
+  isAutoSyncEnabled,
+  setAutoSyncEnabled,
+  type QueuedExpenseSubmission,
+} from '../../services/offlineQueue';
+import { resolvePreviewImageUri } from '../../services/mediaPicker';
 import { getTimelineStepsForLocalQueueItem, humanizeSyncError } from '../../services/submissionState';
 import {
   flushOfflineQueue,
@@ -33,6 +38,7 @@ export function SubmissionsScreen() {
   const [localQueue, setLocalQueue] = useState<QueuedExpenseSubmission[]>([]);
   const [syncMsg, setSyncMsg] = useState('');
   const [syncing, setSyncing] = useState(false);
+  const [autoSync, setAutoSync] = useState(true);
   const [lastSyncedAt, setLastSyncedAt] = useState('');
   const spinAnim = useRef(new Animated.Value(0)).current;
 
@@ -40,6 +46,20 @@ export function SubmissionsScreen() {
     const q = await loadOfflineQueue();
     setLocalQueue(q);
   }, []);
+
+  useEffect(() => {
+    void isAutoSyncEnabled().then(setAutoSync);
+  }, []);
+
+  async function toggleAutoSyncMode() {
+    const next = !autoSync;
+    setAutoSync(next);
+    await setAutoSyncEnabled(next);
+    setSyncMsg(next ? 'Auto Sync enabled — queued expenses upload automatically when online.' : 'Manual Queue enabled — tap Sync Queue Now when ready.');
+    if (next && localQueue.length > 0) {
+      void handleSyncOffline();
+    }
+  }
 
   useEffect(() => {
     const t = setTimeout(() => setDebouncedQuery(query.trim()), 280);
@@ -70,7 +90,14 @@ export function SubmissionsScreen() {
 
   useFocusEffect(
     useCallback(() => {
-      void refreshQueue();
+      void refreshQueue().then(async () => {
+        if (await isAutoSyncEnabled()) {
+          const curQ = await loadOfflineQueue();
+          if (curQ.length > 0 && !syncing) {
+            void handleSyncOffline();
+          }
+        }
+      });
       void refetchRecordsRef.current();
     }, [refreshQueue])
   );
@@ -194,12 +221,18 @@ export function SubmissionsScreen() {
           })}
         </View>
         <View style={styles.refreshBarRow}>
-          <View style={styles.livePill}>
-            <View style={styles.liveDot} />
-            <Text style={styles.livePillText}>
-              {isSpinning ? 'Syncing…' : lastSyncedAt ? `Live • ${lastSyncedAt}` : 'Real-Time Sync'}
+          <Pressable
+            onPress={() => void toggleAutoSyncMode()}
+            style={[
+              styles.livePill,
+              !autoSync && { backgroundColor: '#FEF3C7', borderColor: '#FCD34D' },
+            ]}
+          >
+            <View style={[styles.liveDot, !autoSync && { backgroundColor: '#D97706' }]} />
+            <Text style={[styles.livePillText, !autoSync && { color: '#92400E' }]}>
+              {autoSync ? 'Auto Sync: ON' : 'Manual Queue'}
             </Text>
-          </View>
+          </Pressable>
           <Pressable
             onPress={() => void handleAnimatedRefresh()}
             disabled={isSpinning}
@@ -208,12 +241,12 @@ export function SubmissionsScreen() {
             <Animated.View style={{ transform: [{ rotate: spinRotate }] }}>
               <Ionicons name="refresh" size={16} color={T.primary} />
             </Animated.View>
-            <Text style={styles.refreshBtnText}>{isSpinning ? 'Refreshing…' : 'Refresh'}</Text>
+            <Text style={styles.refreshBtnText}>{isSpinning ? 'Refreshing…' : lastSyncedAt ? `Synced ${lastSyncedAt}` : 'Refresh'}</Text>
           </Pressable>
         </View>
         {localQueue.length > 0 ? (
           <PrimaryButton
-            label={`Submit Pending Offline (${localQueue.length})`}
+            label={`Sync Queue Now (${localQueue.length})`}
             iconName="cloud-upload-outline"
             variant="secondary"
             onPress={handleSyncOffline}
@@ -272,6 +305,33 @@ export function SubmissionsScreen() {
                         <Text style={[styles.meta, { fontSize: 11, marginTop: 2 }]}>
                           Draft ID: {qItem.clientRequestId}
                         </Text>
+                        {qItem.attachments && qItem.attachments.length > 0 ? (
+                          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 8, alignItems: 'center' }}>
+                            {qItem.attachments.map((att) => {
+                              const thumbUri = resolvePreviewImageUri(att);
+                              return (
+                                <View key={att.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 6, padding: 4, paddingRight: 8, borderRadius: 8, borderWidth: 1, borderColor: T.border, backgroundColor: '#F8FAFC', maxWidth: '100%' }}>
+                                  <View style={{ width: 40, height: 40, borderRadius: 6, overflow: 'hidden', backgroundColor: '#EFF6FF', justifyContent: 'center', alignItems: 'center' }}>
+                                    {thumbUri ? (
+                                      <Image source={{ uri: thumbUri }} style={{ width: 40, height: 40 }} resizeMode="cover" />
+                                    ) : (
+                                      <Ionicons name="document-text-outline" size={20} color={T.primary} />
+                                    )}
+                                  </View>
+                                  <View style={{ maxWidth: 140 }}>
+                                    <Text style={{ fontSize: 10, fontWeight: '700', color: T.primary }} numberOfLines={1}>
+                                      {att.kind === 'COMMENT' ? 'Comment Photo' : att.kind === 'GPAY' ? 'Payment Proof' : 'Receipt Bill'}
+                                    </Text>
+                                    <Text style={{ fontSize: 9.5, color: T.muted }} numberOfLines={1}>{att.filename}</Text>
+                                    {att.driveUrl ? (
+                                      <Text style={{ fontSize: 9, color: '#166534', fontWeight: '700' }}>Uploaded ✓</Text>
+                                    ) : null}
+                                  </View>
+                                </View>
+                              );
+                            })}
+                          </View>
+                        ) : null}
                         {qItem.lastError ? (
                           <Text style={styles.errLine}>Why it paused: {humanizeSyncError(qItem.lastError)}</Text>
                         ) : null}

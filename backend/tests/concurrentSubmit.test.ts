@@ -363,7 +363,7 @@ test('Backend Bridge Resilience: createRecord exposes SAFE_WRITE_BLOCKED in PROD
   });
   const blockedJson = (await blockedRes.json()) as { errorCode: string; message: string };
   assert.equal(createCalls, 1);
-  assert.equal(blockedRes.status, 502);
+  assert.equal(blockedRes.status, 409);
   assert.equal(blockedJson.errorCode, 'SAFE_WRITE_BLOCKED');
   assert.match(blockedJson.message, /summary\/total or protected row/i);
 

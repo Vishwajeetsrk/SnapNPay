@@ -29,6 +29,48 @@ function makeFileId(): string {
   return `FILE-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
 }
 
+export function normalizeLocalFileUri(uri?: string): string {
+  const s = String(uri || '').trim();
+  if (!s) return '';
+  if (/^(https?:\/\/|data:|file:\/\/|content:\/\/|ph:\/\/|assets-library:\/\/)/i.test(s)) return s;
+  return s.startsWith('/') ? `file://${s}` : s;
+}
+
+export function resolvePreviewImageUri(att: {
+  mimeType?: string;
+  base64Content?: string;
+  localUri?: string;
+  driveUrl?: string;
+}): string | undefined {
+  const mime = String(att.mimeType || 'image/jpeg').toLowerCase();
+  if (att.base64Content && mime.startsWith('image/')) {
+    return `data:${mime};base64,${att.base64Content}`;
+  }
+  const local = normalizeLocalFileUri(att.localUri);
+  if (local && mime.startsWith('image/')) return local;
+  return undefined;
+}
+
+async function persistDraftFileCopy(sourceUri: string, filename: string): Promise<string> {
+  const cleanSrc = String(sourceUri || '').replace(/^file:\/\//, '');
+  if (!cleanSrc) return sourceUri;
+  try {
+    const dir = `${RNFS.DocumentDirectoryPath}/snapnpay_drafts`;
+    if (!(await RNFS.exists(dir))) {
+      await RNFS.mkdir(dir);
+    }
+    const safeName = filename.replace(/[^a-zA-Z0-9._-]/g, '_');
+    const dest = `${dir}/${Date.now()}_${safeName}`;
+    if (cleanSrc !== dest && (await RNFS.exists(cleanSrc))) {
+      await RNFS.copyFile(cleanSrc, dest);
+      return `file://${dest}`;
+    }
+  } catch {
+    // Non-fatal: keep original URI cleanly
+  }
+  return normalizeLocalFileUri(sourceUri);
+}
+
 function mapCropResult(
   asset: CropPickerImage,
   kind: AttachmentKind,
@@ -42,7 +84,7 @@ function mapCropResult(
     filename: rawName,
     mimeType: mimeType === 'image/jpg' ? 'image/jpeg' : mimeType,
     fileSize: Number(asset.size || 0),
-    localUri: asset.path,
+    localUri: normalizeLocalFileUri(asset.path),
     base64Content: asset.data || '',
     stage: 'PREPARING',
     progress: 100,
@@ -64,9 +106,9 @@ export async function captureOrPickReceiptImages(
   const baseOptions = {
     mediaType: 'photo' as const,
     includeBase64: true,
-    compressImageQuality: 0.72,
-    compressImageMaxWidth: 1200,
-    compressImageMaxHeight: 1200,
+    compressImageQuality: 0.65,
+    compressImageMaxWidth: 1024,
+    compressImageMaxHeight: 1024,
   };
 
   try {
@@ -84,6 +126,7 @@ export async function captureOrPickReceiptImages(
         if (!mapped.base64Content && mapped.localUri) {
           mapped.base64Content = await RNFS.readFile(mapped.localUri.replace(/^file:\/\//, ''), 'base64');
         }
+        mapped.localUri = await persistDraftFileCopy(mapped.localUri, mapped.filename);
         mappedList.push(mapped);
       }
       return mappedList;
@@ -110,6 +153,7 @@ export async function captureOrPickReceiptImages(
     if (!mapped.base64Content && mapped.localUri) {
       mapped.base64Content = await RNFS.readFile(mapped.localUri.replace(/^file:\/\//, ''), 'base64');
     }
+    mapped.localUri = await persistDraftFileCopy(mapped.localUri, mapped.filename);
     return [mapped];
   } catch (err) {
     const code = (err as { code?: string })?.code;
@@ -197,9 +241,10 @@ export async function pickReceiptDocumentFiles(
       const fallbackName = picked.name || (mimeType === 'application/pdf' ? 'receipt.pdf' : 'receipt.jpg');
       const [copied] = await keepLocalCopy({
         files: [{ uri: picked.uri, fileName: fallbackName }],
-        destination: 'cachesDirectory',
+        destination: 'documentDirectory',
       });
-      const localUri = copied.status === 'success' ? copied.localUri : picked.uri;
+      const rawUri = copied.status === 'success' ? copied.localUri : picked.uri;
+      const localUri = await persistDraftFileCopy(rawUri, fallbackName);
 
       // For single image selection, open the cropper; for multi-select, keep fast direct upload (user can still Crop / Rotate each).
       if (slice.length === 1 && mimeType.startsWith('image/')) {
@@ -212,9 +257,9 @@ export async function pickReceiptDocumentFiles(
             showCropGuidelines: true,
             enableRotationGesture: true,
             includeBase64: true,
-            compressImageQuality: 0.72,
-            compressImageMaxWidth: 1200,
-            compressImageMaxHeight: 1200,
+            compressImageQuality: 0.65,
+            compressImageMaxWidth: 1024,
+            compressImageMaxHeight: 1024,
             cropperStatusBarColor: '#142847',
             cropperToolbarColor: '#1C3150',
             cropperToolbarWidgetColor: '#FFFFFF',

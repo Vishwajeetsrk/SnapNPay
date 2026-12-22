@@ -53,6 +53,77 @@ import { sendWebPasswordReset } from '../firebase';
 
 const WEB_DRAFT_KEY = 'snapnpay_web_expense_draft_v3';
 const WEB_QUEUE_KEY = 'snapnpay_web_offline_queue_v2';
+const WEB_AUTOSYNC_KEY = 'snapnpay_web_autosync_v1';
+const WEB_DRAFT_IDB_NAME = 'snapnpay_web_draft_db';
+const WEB_DRAFT_IDB_STORE = 'draft_files';
+
+function openWebDraftDb(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    if (typeof window === 'undefined' || !('indexedDB' in window)) {
+      reject(new Error('IndexedDB unavailable'));
+      return;
+    }
+    const req = window.indexedDB.open(WEB_DRAFT_IDB_NAME, 1);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains(WEB_DRAFT_IDB_STORE)) {
+        db.createObjectStore(WEB_DRAFT_IDB_STORE);
+      }
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error || new Error('IndexedDB open failed'));
+  });
+}
+
+async function saveWebDraftFilesIdb(bills: UploadFileEntry[], commentPhoto: UploadFileEntry | null): Promise<void> {
+  try {
+    const db = await openWebDraftDb();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(WEB_DRAFT_IDB_STORE, 'readwrite');
+      tx.objectStore(WEB_DRAFT_IDB_STORE).put({ bills, commentPhoto }, 'active_draft_files');
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+    db.close();
+  } catch {
+    // Non-fatal in private browsing or test SSR
+  }
+}
+
+async function loadWebDraftFilesIdb(): Promise<{ bills: UploadFileEntry[]; commentPhoto: UploadFileEntry | null } | null> {
+  try {
+    const db = await openWebDraftDb();
+    const res = await new Promise<{ bills?: UploadFileEntry[]; commentPhoto?: UploadFileEntry | null } | undefined>((resolve, reject) => {
+      const tx = db.transaction(WEB_DRAFT_IDB_STORE, 'readonly');
+      const req = tx.objectStore(WEB_DRAFT_IDB_STORE).get('active_draft_files');
+      req.onsuccess = () => resolve(req.result as { bills?: UploadFileEntry[]; commentPhoto?: UploadFileEntry | null } | undefined);
+      req.onerror = () => reject(req.error);
+    });
+    db.close();
+    if (!res) return null;
+    return {
+      bills: Array.isArray(res.bills) ? res.bills : [],
+      commentPhoto: res.commentPhoto || null,
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function clearWebDraftFilesIdb(): Promise<void> {
+  try {
+    const db = await openWebDraftDb();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(WEB_DRAFT_IDB_STORE, 'readwrite');
+      tx.objectStore(WEB_DRAFT_IDB_STORE).delete('active_draft_files');
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+    db.close();
+  } catch {
+    // Ignore
+  }
+}
 
 type UploadKind = 'BILL' | 'COMMENT';
 
@@ -912,7 +983,16 @@ export function NewExpenseView({
     } catch {
       // Ignore draft parse error
     }
+    void loadWebDraftFilesIdb().then((savedFiles) => {
+      if (!savedFiles) return;
+      if (savedFiles.bills.length) setBills(savedFiles.bills);
+      if (savedFiles.commentPhoto) setCommentPhoto(savedFiles.commentPhoto);
+    });
   }, []);
+
+  useEffect(() => {
+    void saveWebDraftFilesIdb(bills, commentPhoto);
+  }, [bills, commentPhoto]);
 
   useEffect(() => {
     try {
@@ -1041,6 +1121,7 @@ export function NewExpenseView({
 
   function clearDraft() {
     window.localStorage.removeItem(WEB_DRAFT_KEY);
+    void clearWebDraftFilesIdb();
     setExpenseDate(new Date().toISOString().slice(0, 10));
     setExpenseType('');
     setLocation('');
@@ -1132,6 +1213,7 @@ export function NewExpenseView({
     setInfoMsg('');
     setErr('');
     window.localStorage.removeItem(WEB_DRAFT_KEY);
+    void clearWebDraftFilesIdb();
     setSubmitPhase(typeof navigator !== 'undefined' && !navigator.onLine ? 'OFFLINE' : 'READY');
   }
 
@@ -2013,6 +2095,16 @@ export function SubmissionsView({ user, lists = [] }: { user?: WebUserFull; list
     }
   });
   const [retryingId, setRetryingId] = useState<string | null>(null);
+  const [syncingAll, setSyncingAll] = useState(false);
+  const [autoSyncQueue, setAutoSyncQueue] = useState<boolean>(() => {
+    try {
+      const saved = window.localStorage.getItem(WEB_AUTOSYNC_KEY);
+      return saved === null ? true : saved === '1';
+    } catch {
+      return true;
+    }
+  });
+  const [previewLocalImg, setPreviewLocalImg] = useState<{ src: string; name: string } | null>(null);
   const [justifyingId, setJustifyingId] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editDate, setEditDate] = useState('');
@@ -2160,6 +2252,58 @@ export function SubmissionsView({ user, lists = [] }: { user?: WebUserFull; list
     }
   }
 
+  async function syncAllWebQueue() {
+    if (syncingAll || !localQueue.length) return;
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      setErr('Device appears offline. Queued items will sync automatically once internet returns.');
+      return;
+    }
+    setSyncingAll(true);
+    setActionMsg('');
+    setErr('');
+    let syncedCount = 0;
+    try {
+      const snapshot = JSON.parse(window.localStorage.getItem(WEB_QUEUE_KEY) || '[]') as Array<Record<string, unknown>>;
+      for (const qItem of snapshot) {
+        try {
+          await retryLocalWebItem(qItem);
+          syncedCount++;
+        } catch {
+          // Continue syncing remaining queue items
+        }
+      }
+      if (syncedCount > 0) {
+        setActionMsg(`Synced ${syncedCount} queued expense(s) to Google Sheet.`);
+      }
+    } finally {
+      setSyncingAll(false);
+    }
+  }
+
+  function toggleWebAutoSync() {
+    const next = !autoSyncQueue;
+    setAutoSyncQueue(next);
+    try {
+      window.localStorage.setItem(WEB_AUTOSYNC_KEY, next ? '1' : '0');
+    } catch {
+      // Ignore storage error
+    }
+    setActionMsg(next ? 'Auto Sync Queue enabled — queued claims sync automatically when online.' : 'Manual Queue enabled — tap Sync Queue Now when ready.');
+    if (next && localQueue.length > 0 && typeof navigator !== 'undefined' && navigator.onLine) {
+      void syncAllWebQueue();
+    }
+  }
+
+  useEffect(() => {
+    const onBackOnline = () => {
+      if (autoSyncQueue && localQueue.length > 0) {
+        void syncAllWebQueue();
+      }
+    };
+    window.addEventListener('online', onBackOnline);
+    return () => window.removeEventListener('online', onBackOnline);
+  }, [autoSyncQueue, localQueue.length]);
+
   async function load(manualRefresh = false) {
     reloadLocalQueue();
     if (!items.length && !manualRefresh) setLoading(true);
@@ -2212,12 +2356,35 @@ export function SubmissionsView({ user, lists = [] }: { user?: WebUserFull; list
             <option value="PROCESSING">PROCESSING</option>
             <option value="FAILED_RETRYABLE">FAILED RETRYABLE</option>
           </select>
-          <span className="live-sync-pill" title="Real-time auto-sync active">
-            <span className="live-dot-pulse" />
-            {refreshing ? 'Syncing…' : lastSyncedLabel ? `Live • ${lastSyncedLabel}` : 'Live Sync'}
-          </span>
+          <button
+            type="button"
+            className="live-sync-pill"
+            style={{
+              cursor: 'pointer',
+              background: autoSyncQueue ? '#DCFCE7' : '#FEF3C7',
+              borderColor: autoSyncQueue ? '#86EFAC' : '#FCD34D',
+              color: autoSyncQueue ? '#166534' : '#92400E',
+            }}
+            onClick={toggleWebAutoSync}
+            title="Toggle automatic or manual queue sync"
+          >
+            <span className="live-dot-pulse" style={!autoSyncQueue ? { background: '#D97706' } : undefined} />
+            {autoSyncQueue ? 'Auto Sync: ON' : 'Manual Queue'}
+          </button>
+          {localQueue.length > 0 ? (
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={syncingAll}
+              onClick={() => void syncAllWebQueue()}
+            >
+              <RefreshCw size={15} className={syncingAll ? 'snp-spin' : ''} />{' '}
+              {syncingAll ? 'Syncing Queue…' : `Sync Queue Now (${localQueue.length})`}
+            </button>
+          ) : null}
           <button type="button" className="btn btn-secondary" disabled={refreshing} onClick={() => void load(true)}>
-            <RefreshCw size={15} className={refreshing ? 'snp-spin' : ''} /> {refreshing ? 'Refreshing…' : 'Refresh'}
+            <RefreshCw size={15} className={refreshing ? 'snp-spin' : ''} />{' '}
+            {refreshing ? 'Refreshing…' : lastSyncedLabel ? `Refresh • ${lastSyncedLabel}` : 'Refresh'}
           </button>
         </div>
         {actionMsg ? <div className="badge badge-ok" style={{ marginTop: 10 }}>{actionMsg}</div> : null}
@@ -2228,6 +2395,43 @@ export function SubmissionsView({ user, lists = [] }: { user?: WebUserFull; list
         const reqId = String(qItem.clientRequestId || '');
         const p = (qItem.payload as Record<string, unknown>) || {};
         const qStatus = String(qItem.syncStatus || 'SAVED_OFFLINE').toUpperCase();
+        const qBills = Array.isArray(qItem.bills) ? (qItem.bills as Array<Record<string, unknown>>) : [];
+        const qComment = (qItem.commentPhoto as Record<string, unknown> | null) || null;
+        const driveUrlsFromPayload = String(p.driveUrl || '').split(/\s+|\n+/).filter((u) => /^https?:\/\//i.test(u));
+        const commentUrlFromPayload = String(p.commentUrl || '').trim();
+        const allQueuedAttachments: Array<{ label: string; filename: string; mimeType: string; b64?: string; url?: string }> = [
+          ...qBills.map((b, idx) => ({
+            label: qBills.length > 1 ? `Bill ${idx + 1}` : 'Receipt Bill',
+            filename: String(b.filename || `bill_${idx + 1}`),
+            mimeType: String(b.mimeType || 'image/jpeg'),
+            b64: String(b.base64Content || ''),
+            url: String(b.driveUrl || driveUrlsFromPayload[idx] || ''),
+          })),
+          ...(!qBills.length
+            ? driveUrlsFromPayload.map((u, idx) => ({
+                label: driveUrlsFromPayload.length > 1 ? `Bill ${idx + 1}` : 'Receipt Bill',
+                filename: `Uploaded Bill ${idx + 1}`,
+                mimeType: 'application/octet-stream',
+                url: u,
+              }))
+            : []),
+          ...(qComment
+            ? [{
+                label: 'Comment Photo',
+                filename: String(qComment.filename || 'comment-photo'),
+                mimeType: String(qComment.mimeType || 'image/jpeg'),
+                b64: String(qComment.base64Content || ''),
+                url: String(qComment.driveUrl || commentUrlFromPayload || ''),
+              }]
+            : commentUrlFromPayload
+              ? [{
+                  label: 'Comment Photo',
+                  filename: 'Uploaded Comment Photo',
+                  mimeType: 'application/octet-stream',
+                  url: commentUrlFromPayload,
+                }]
+              : []),
+        ];
         return (
           <div key={reqId} className="card" style={{ borderColor: qStatus === 'FAILED' ? '#FECACA' : '#FDE68A' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
@@ -2247,6 +2451,49 @@ export function SubmissionsView({ user, lists = [] }: { user?: WebUserFull; list
                 </span>
               </div>
             </div>
+            {allQueuedAttachments.length > 0 ? (
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, marginTop: 10 }}>
+                {allQueuedAttachments.map((att, idx) => {
+                  const isImg = att.mimeType.startsWith('image/') && Boolean(att.b64);
+                  const dataSrc = isImg ? `data:${att.mimeType};base64,${att.b64}` : '';
+                  return (
+                    <div
+                      key={`${reqId}-att-${idx}`}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 8,
+                        padding: 6,
+                        borderRadius: 10,
+                        border: '1px solid var(--border)',
+                        background: '#FFFDF7',
+                      }}
+                    >
+                      {dataSrc ? (
+                        <button
+                          type="button"
+                          onClick={() => setPreviewLocalImg({ src: dataSrc, name: att.filename })}
+                          style={{ padding: 0, border: 'none', background: 'none', cursor: 'pointer', borderRadius: 6, overflow: 'hidden' }}
+                        >
+                          <img src={dataSrc} alt={att.filename} style={{ width: 44, height: 44, objectFit: 'cover', display: 'block' }} />
+                        </button>
+                      ) : null}
+                      <div style={{ fontSize: 12, lineHeight: 1.3 }}>
+                        <div style={{ fontWeight: 700, color: 'var(--deep-green)' }}>{att.label}</div>
+                        <div style={{ color: 'var(--muted)', maxWidth: 160, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                          {att.filename}
+                        </div>
+                        {att.url ? (
+                          <a href={att.url} target="_blank" rel="noreferrer" style={{ color: 'var(--green)', fontWeight: 700, fontSize: 11.5 }}>
+                            View Uploaded File ↗
+                          </a>
+                        ) : null}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            ) : null}
             {qItem.lastError ? (
               <div className="badge badge-err" style={{ marginTop: 8, whiteSpace: 'normal', lineHeight: 1.45 }}>
                 <strong>Why it paused:</strong>{' '}
@@ -2259,7 +2506,7 @@ export function SubmissionsView({ user, lists = [] }: { user?: WebUserFull; list
               <button
                 type="button"
                 className="btn btn-primary"
-                disabled={retryingId === reqId}
+                disabled={retryingId === reqId || syncingAll}
                 onClick={() => void retryLocalWebItem(qItem)}
               >
                 {retryingId === reqId ? 'Retrying...' : 'Retry Now'}
@@ -2267,7 +2514,7 @@ export function SubmissionsView({ user, lists = [] }: { user?: WebUserFull; list
               <button
                 type="button"
                 className="btn btn-secondary"
-                disabled={retryingId === reqId}
+                disabled={retryingId === reqId || syncingAll}
                 onClick={() => removeLocalWebItem(reqId)}
               >
                 Discard Draft
@@ -2276,6 +2523,31 @@ export function SubmissionsView({ user, lists = [] }: { user?: WebUserFull; list
           </div>
         );
       })}
+      {previewLocalImg ? (
+        <div
+          role="dialog"
+          aria-modal="true"
+          onClick={() => setPreviewLocalImg(null)}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            background: 'rgba(15, 23, 42, 0.8)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            zIndex: 9999,
+            padding: 20,
+          }}
+        >
+          <div style={{ maxWidth: 680, width: '100%', background: '#fff', borderRadius: 14, padding: 14 }} onClick={(e) => e.stopPropagation()}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+              <strong>{previewLocalImg.name}</strong>
+              <button type="button" className="btn btn-secondary" onClick={() => setPreviewLocalImg(null)}>Close</button>
+            </div>
+            <img src={previewLocalImg.src} alt={previewLocalImg.name} style={{ width: '100%', maxHeight: '72vh', objectFit: 'contain', borderRadius: 8 }} />
+          </div>
+        </div>
+      ) : null}
 
       {loading ? (
         <div className="card">Loading expense claims…</div>

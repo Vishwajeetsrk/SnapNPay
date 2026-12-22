@@ -648,18 +648,20 @@ export function createAppServer(
           const oldest = recentUploadDedupeCache.keys().next().value;
           if (oldest) recentUploadDedupeCache.delete(oldest);
         }
-        await repo.appendAudit({
-          logId: newUuid(),
-          userId: user.userId,
-          actorEmail: user.email,
-          action: 'FILE_UPLOADED',
-          entity: 'DOCUMENTS',
-          entityId: doc.documentId,
-          oldStatus: '',
-          newStatus: doc.status,
-          metadata: `${doc.originalFilename} (${doc.fileSize} bytes, sha256=${fileHash.slice(0, 12)})`,
-          timestamp: new Date().toISOString(),
-        });
+        if (repo.driverName !== 'apps_script') {
+          await repo.appendAudit({
+            logId: newUuid(),
+            userId: user.userId,
+            actorEmail: user.email,
+            action: 'FILE_UPLOADED',
+            entity: 'DOCUMENTS',
+            entityId: doc.documentId,
+            oldStatus: '',
+            newStatus: doc.status,
+            metadata: `${doc.originalFilename} (${doc.fileSize} bytes, sha256=${fileHash.slice(0, 12)})`,
+            timestamp: new Date().toISOString(),
+          });
+        }
         respond(201, { ok: true, document: { ...doc, fileHash } });
         return;
       }

@@ -504,11 +504,18 @@ function appendToEmployeeSheet_(user, payload, reimbursementId, billUrls, amount
   const opts = optionsOpt || {};
   const spreadsheet = ss || getMainSpreadsheet_();
   const rt = runtime || getRuntimeSettings_(spreadsheet);
-  let sheet = findSheetByNameCompat_(spreadsheet, user.sheetName);
-  if (!sheet && typeof ensureEmployeeTabReady_ === 'function') {
-    sheet = ensureEmployeeTabReady_(user, rt, spreadsheet).sheet;
+  let cleanSheetName = String(user.sheetName || '').trim();
+  if (!cleanSheetName || new RegExp('Dec 2026|2026|GMT|Standard Time|\\d{4}-\\d{2}-\\d{2}', 'i').test(cleanSheetName)) {
+    cleanSheetName = user.name || (user.email ? user.email.split('@')[0] : 'Employee');
   }
-  if (!sheet) throw new Error('Employee sheet "' + user.sheetName + '" does not exist.');
+  let sheet = findSheetByNameCompat_(spreadsheet, cleanSheetName);
+  if (!sheet && typeof ensureEmployeeTabReady_ === 'function') {
+    const userForTab = {};
+    Object.keys(user || {}).forEach(function(k) { userForTab[k] = user[k]; });
+    userForTab.sheetName = cleanSheetName;
+    sheet = ensureEmployeeTabReady_(userForTab, rt, spreadsheet).sheet;
+  }
+  if (!sheet) throw new Error('[SNP-SHEET-001] Mapped employee sheet "' + cleanSheetName + '" does not exist.');
 
   if (typeof classifySheet_ === 'function') {
     const tplMeta = typeof detectTemplateSheet_ === 'function' ? detectTemplateSheet_(spreadsheet, rt) : null;

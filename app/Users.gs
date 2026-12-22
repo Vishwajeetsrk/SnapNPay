@@ -55,7 +55,11 @@ function mapUserRow_(row, hMap) {
 
   const name = String(col(['Name', 'User Name', 'Full Name'], 1) || '').trim();
   const userKey = name.toLowerCase();
-  const sheetName = String(col(['SheetName', 'Sheet Tab Name'], 2) || '').trim();
+  let rawSheetName = String(col(['SheetName', 'Sheet Tab Name'], 2) || '').trim();
+  if (new RegExp('Dec 2026|2026|GMT|Standard Time|\\d{4}-\\d{2}-\\d{2}', 'i').test(rawSheetName)) {
+    rawSheetName = '';
+  }
+  const sheetName = rawSheetName || name || (email ? email.split('@')[0] : 'Employee');
   let driveFolderId = pickValidDriveIdFromCols_(row, hMap, ['DriveFolderId', 'Bills Folder URL', 'User Drive Folder URL'], 3);
   if (!driveFolderId && typeof CANONICAL_BILLS_FOLDERS_ !== 'undefined' && CANONICAL_BILLS_FOLDERS_[userKey]) {
     driveFolderId = CANONICAL_BILLS_FOLDERS_[userKey];

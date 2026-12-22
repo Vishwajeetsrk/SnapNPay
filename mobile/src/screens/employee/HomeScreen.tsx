@@ -10,7 +10,7 @@ import { Card, PrimaryButton, ProfileBadge, SkeletonCard, StatusBadge } from '..
 import { DEFAULT_MOBILE_THEME as T } from '../../constants/theme';
 import type { EmployeeTabParamList, MainStackParamList } from '../../navigation/types';
 import { loadOfflineQueue, flushOfflineQueue, readLocalFileSafe, reconcileOfflineQueueWithRecords } from './syncHelpers';
-import { cacheBootstrapConfig, cacheDashboardData, loadCachedDashboardData } from '../../services/offlineQueue';
+import { cacheBootstrapConfig, cacheDashboardData, isDeviceOnlineNow, loadCachedDashboardData } from '../../services/offlineQueue';
 import type { MobileExpenseRecord } from '../../types/models';
 import { formatIsoToDmyNumeric } from '../../utils/dateFormat';
 
@@ -43,6 +43,11 @@ export function HomeScreen() {
   async function refreshQueueCount() {
     const q = await loadOfflineQueue();
     setQueuedCount(q.length);
+    if (q.length > 0 && !syncingQueue) {
+      void isDeviceOnlineNow().then((online) => {
+        if (online) void handleFlushQueue();
+      });
+    }
   }
 
   useEffect(() => {

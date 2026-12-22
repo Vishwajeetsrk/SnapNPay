@@ -1061,6 +1061,19 @@ function resolveListRowNumberBridge_(ss, payload) {
       const recId = String(f.recordId || 'TEMP');
       const uploaded = uploadSubmissionFile_(actor, recId, valid, f.kind || 'Bill', runtime);
       const docId = String(f.documentId || ('DOC-' + (uploaded.driveFileId || uploaded.id)));
+      if (typeof appendAudit_ === 'function') {
+        try {
+          appendAudit_(
+            recId,
+            actor.email,
+            'FILE_UPLOADED',
+            '',
+            'UPLOADED',
+            (uploaded.filename || f.originalFilename) + ' (' + Number(valid.sizeBytes || uploaded.sizeBytes || 0) + ' bytes)',
+            ss
+          );
+        } catch (ignoreAuditErr) {}
+      }
       return bridgeJsonResponse_({
         ok: true,
         data: {
@@ -1295,7 +1308,7 @@ function resolveListRowNumberBridge_(ss, payload) {
     return bridgeJsonResponse_({ ok: false, errorCode: 'SNP-BRIDGE-ACTION', error: 'Unsupported bridge action: ' + action });
   } catch (err) {
     const msg = err && err.message ? String(err.message) : String(err);
-    const codeMatch = msg.match(/(?:^|\[|\b)(SAFE_WRITE_BLOCKED|SNP-[A-Z0-9-]+)(?::|\]|\b)/i);
+    const codeMatch = msg.match(new RegExp('(?:^|\\[|\\b)(SAFE_WRITE_BLOCKED|SNP-[A-Z0-9-]+)(?::|\\]|\\b)', 'i'));
     const code = codeMatch ? codeMatch[1].toUpperCase() : 'SNP-BRIDGE-ERR';
     return bridgeJsonResponse_({
       ok: false,

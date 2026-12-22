@@ -236,6 +236,7 @@ export async function flushOfflineQueue(
         ]);
 
         const payload: Record<string, unknown> = { ...item.payload, clientRequestId: item.clientRequestId };
+        const attachments = item.attachments || [];
         const uploadedBillIds: string[] = [];
         const uploadedBillUrls: string[] = [];
         const uploadedGpayIds: string[] = [];
@@ -243,13 +244,28 @@ export async function flushOfflineQueue(
         const uploadedCommentIds: string[] = [];
         const uploadedCommentUrls: string[] = [];
 
-        for (const att of item.attachments || []) {
-          const uploaded =
-            att.driveFileId && att.driveUrl
-              ? { driveFileId: att.driveFileId, driveUrl: att.driveUrl }
-              : await uploadFileFn(att, item.clientRequestId);
-          att.driveFileId = uploaded.driveFileId;
-          att.driveUrl = uploaded.driveUrl;
+        // Upload attachments with bounded 2-wide concurrency instead of slow serial requests.
+        const attResults: Array<{ att: LocalAttachmentDraft; uploaded: { driveFileId: string; driveUrl: string } }> = new Array(
+          attachments.length
+        );
+        let nextAttIdx = 0;
+        const workerCount = Math.min(2, Math.max(1, attachments.length));
+        await Promise.all(
+          Array.from({ length: workerCount }, async () => {
+            while (nextAttIdx < attachments.length) {
+              const i = nextAttIdx++;
+              const att = attachments[i];
+              const uploaded =
+                att.driveFileId && att.driveUrl
+                  ? { driveFileId: att.driveFileId, driveUrl: att.driveUrl }
+                  : await uploadFileFn(att, item.clientRequestId);
+              att.driveFileId = uploaded.driveFileId;
+              att.driveUrl = uploaded.driveUrl;
+              attResults[i] = { att, uploaded };
+            }
+          })
+        );
+        for (const { att, uploaded } of attResults) {
           if (att.kind === 'GPAY') {
             uploadedGpayIds.push(uploaded.driveFileId);
             uploadedGpayUrls.push(uploaded.driveUrl);
@@ -349,14 +365,34 @@ export async function loadCachedDashboardData<T>(): Promise<T | null> {
   return res ? res.value : null;
 }
 
-export function startAutoSyncMonitor(onReconnect: () => Promise<void>): () => void {
-  let wasOffline = false;
+export async function isAutoSyncEnabled(): Promise<boolean> {
+  try {
+    const res = await sqliteGetCache<{ enabled?: boolean }>('auto_sync_enabled');
+    if (res && typeof res.value?.enabled === 'boolean') return res.value.enabled;
+  } catch {
+    // Default ON
+  }
+  return true;
+}
+
+export async function setAutoSyncEnabled(enabled: boolean): Promise<void> {
+  await sqliteSetCache('auto_sync_enabled', { enabled: Boolean(enabled) });
+}
+
+export function startAutoSyncMonitor(onSyncTrigger: () => Promise<void>): () => void {
+  let lastOnlineState: boolean | null = null;
+  void isDeviceOnlineNow().then((online) => {
+    lastOnlineState = online;
+    if (online) {
+      void onSyncTrigger();
+    }
+  });
   const unsub = NetInfo.addEventListener((state) => {
     const online = Boolean(state.isConnected && state.isInternetReachable !== false);
-    if (online && wasOffline) {
-      void onReconnect();
+    if (online && lastOnlineState !== true) {
+      void onSyncTrigger();
     }
-    wasOffline = !online;
+    lastOnlineState = online;
   });
   return () => unsub();
 }

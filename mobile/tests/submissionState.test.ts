@@ -7,6 +7,7 @@ import {
   formatEmailDeliveryMessage,
   getSubmitButtonConfig,
   getTimelineStepsForLocalQueueItem,
+  humanizeSyncError,
 } from '../src/services/submissionState.ts';
 
 test('SubmissionState Case A/B/C/E: Online success, Offline save, Failure recovery, and Double-tap lock', () => {
@@ -61,6 +62,12 @@ test('SubmissionState Case A/B/C/E: Online success, Offline save, Failure recove
   assert.match(formatEmailDeliveryMessage('FAILED'), /could not be sent/i);
   assert.match(formatEmailDeliveryMessage('QUEUED'), /will be sent/i);
   assert.equal(formatEmailDeliveryMessage('SKIPPED'), '');
+
+  // Plain-English error translation for employees
+  assert.match(humanizeSyncError('Upstream workspace sync error.'), /Sheet tab or Drive folder/i);
+  assert.match(humanizeSyncError('SAFE_WRITE_BLOCKED: row 4 summary'), /Summary\/Total/i);
+  assert.match(humanizeSyncError('SNP-DRIVE-FOLDER-001 missing'), /Drive bills folder/i);
+  assert.match(humanizeSyncError('504 Gateway Timeout'), /took too long/i);
 
   // Submission status timelines
   assert.deepEqual(getTimelineStepsForLocalQueueItem('SAVED_OFFLINE'), ['Saved Offline', 'Waiting for connection']);

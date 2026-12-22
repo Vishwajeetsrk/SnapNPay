@@ -32,6 +32,7 @@ import {
   editReceiptImageCropRotate,
   MAX_BILL_FILES,
   pickReceiptDocumentFiles,
+  resolvePreviewImageUri,
   type AttachmentKind,
   type SelectedReceiptFile,
   type UploadStage,
@@ -378,11 +379,12 @@ function FileUploadRow({
   disabled?: boolean;
 }) {
   const isImage = file.mimeType.startsWith('image/');
+  const previewUri = resolvePreviewImageUri(file);
   return (
     <View style={styles.fileCard}>
       <View style={styles.fileTop}>
-        {isImage && file.localUri ? (
-          <Image source={{ uri: file.localUri }} style={styles.thumb} />
+        {isImage && previewUri ? (
+          <Image source={{ uri: previewUri }} style={styles.thumb} />
         ) : (
           <View style={styles.pdfThumb}>
             <Ionicons name="document-text-outline" size={22} color={T.primary} />
@@ -571,10 +573,23 @@ export function NewExpenseScreen() {
       if (typeof d.expenseDetails === 'string') setExpenseDetails(d.expenseDetails);
       if (typeof d.enteredAmount === 'string') setEnteredAmount(d.enteredAmount);
       if (typeof d.comments === 'string') setComments(d.comments);
+      if (Array.isArray(d.billFiles)) {
+        const restoredBills = (d.billFiles as SelectedReceiptFile[]).filter((x) => x && x.filename);
+        if (restoredBills.length) setBillFiles(restoredBills);
+      }
+      if (d.commentFile && typeof d.commentFile === 'object') {
+        const restoredComment = d.commentFile as SelectedReceiptFile;
+        if (restoredComment.filename) setCommentFile(restoredComment);
+      }
     });
   }, []);
 
   useEffect(() => {
+    const compactAttachment = (f: SelectedReceiptFile): SelectedReceiptFile => ({
+      ...f,
+      // Keep base64 inline for fast instant previews when <= 1.2MB; larger PDFs load from persistent DocumentDirectoryPath.
+      base64Content: f.base64Content && f.base64Content.length <= 1_600_000 ? f.base64Content : '',
+    });
     const t = setTimeout(() => {
       void saveFormDraft(
         {
@@ -587,6 +602,8 @@ export function NewExpenseScreen() {
           expenseDetails,
           enteredAmount,
           comments,
+          billFiles: billFiles.map(compactAttachment),
+          commentFile: commentFile ? compactAttachment(commentFile) : null,
         },
         step
       );
@@ -603,6 +620,8 @@ export function NewExpenseScreen() {
     expenseDetails,
     enteredAmount,
     comments,
+    billFiles,
+    commentFile,
   ]);
 
   function applyLastChoices() {
@@ -1359,11 +1378,7 @@ export function NewExpenseScreen() {
               {billFiles.length ? (
                 <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 6 }}>
                   {billFiles.map((f) => {
-                    const thumbUri =
-                      f.localUri ||
-                      (f.base64Content && f.mimeType.startsWith('image/')
-                        ? `data:${f.mimeType};base64,${f.base64Content}`
-                        : undefined);
+                    const thumbUri = resolvePreviewImageUri(f);
                     return (
                       <View key={f.id} style={styles.reviewThumbBox}>
                         {thumbUri && f.mimeType.startsWith('image/') ? (
@@ -1384,18 +1399,18 @@ export function NewExpenseScreen() {
                 {comments || 'None'}
                 {commentFile ? ` • Note file: ${commentFile.filename}` : ''}
               </Text>
-              {commentFile && (commentFile.localUri || commentFile.base64Content) ? (
-                <View style={[styles.reviewThumbBox, { marginTop: 6 }]}>
-                  {commentFile.mimeType.startsWith('image/') ? (
-                    <Image
-                      source={{ uri: commentFile.localUri || `data:${commentFile.mimeType};base64,${commentFile.base64Content}` }}
-                      style={styles.reviewThumbImg}
-                    />
-                  ) : (
-                    <Ionicons name="document-text-outline" size={24} color={T.primary} />
-                  )}
-                </View>
-              ) : null}
+              {commentFile ? (() => {
+                const cUri = resolvePreviewImageUri(commentFile);
+                return (
+                  <View style={[styles.reviewThumbBox, { marginTop: 6 }]}>
+                    {cUri && commentFile.mimeType.startsWith('image/') ? (
+                      <Image source={{ uri: cUri }} style={styles.reviewThumbImg} />
+                    ) : (
+                      <Ionicons name="document-text-outline" size={24} color={T.primary} />
+                    )}
+                  </View>
+                );
+              })() : null}
             </View>
 
             {submitting ? (() => {

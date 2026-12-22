@@ -27,7 +27,12 @@ import { SubmissionsScreen } from '../screens/employee/SubmissionsScreen';
 import { flushOfflineQueue, readLocalFileSafe } from '../screens/employee/syncHelpers';
 import { getFreshFirebaseIdToken, signOutFirebaseAndGoogle, subscribeFirebaseAuthChanges } from '../services/firebaseAuth';
 import { registerForFcmPushNotificationsAsync, subscribeRealtimeFcmEvents } from '../services/notifications';
-import { cacheBootstrapConfig, loadCachedBootstrapConfig, startAutoSyncMonitor } from '../services/offlineQueue';
+import {
+  cacheBootstrapConfig,
+  isAutoSyncEnabled,
+  loadCachedBootstrapConfig,
+  startAutoSyncMonitor,
+} from '../services/offlineQueue';
 import { clearSessionToken, getSessionToken, saveSessionToken } from '../services/secureSession';
 import type { MobileBranding, MobileDropdownOption, MobileUser } from '../types/models';
 import type { AuthStackParamList, EmployeeTabParamList, MainStackParamList } from './types';
@@ -620,26 +625,32 @@ export function RootNavigator() {
       // Safe fallback
     }
 
+    const triggerAutoQueueFlush = async () => {
+      if (!(await isAutoSyncEnabled())) return;
+      const res = await flushOfflineQueue(
+        async (att) => {
+          if (att.driveFileId && att.driveUrl) {
+            return { driveFileId: att.driveFileId, driveUrl: att.driveUrl };
+          }
+          const base64 = att.base64Content || (await readLocalFileSafe(att.localUri));
+          const up = await mobileExtendedApi.uploadDocument({
+            filename: att.filename,
+            mimeType: att.mimeType,
+            base64Content: base64,
+            kind: att.kind,
+          });
+          return { driveFileId: up.document.driveFileId, driveUrl: up.document.driveUrl };
+        },
+        (payload) => mobileApi.createRecord(payload)
+      );
+      if (res.synced > 0) {
+        qc.invalidateQueries({ queryKey: ['records'] });
+        qc.invalidateQueries({ queryKey: ['dashboard'] });
+      }
+    };
+
     try {
-      unsubNet = startAutoSyncMonitor(async () => {
-        const res = await flushOfflineQueue(
-          async (att) => {
-            const base64 = att.base64Content || (await readLocalFileSafe(att.localUri));
-            const up = await mobileExtendedApi.uploadDocument({
-              filename: att.filename,
-              mimeType: att.mimeType,
-              base64Content: base64,
-              kind: att.kind,
-            });
-            return { driveFileId: up.document.driveFileId, driveUrl: up.document.driveUrl };
-          },
-          (payload) => mobileApi.createRecord(payload)
-        );
-        if (res.synced > 0) {
-          qc.invalidateQueries({ queryKey: ['records'] });
-          qc.invalidateQueries({ queryKey: ['dashboard'] });
-        }
-      });
+      unsubNet = startAutoSyncMonitor(triggerAutoQueueFlush);
     } catch {
       // Safe fallback
     }
@@ -679,6 +690,7 @@ export function RootNavigator() {
     const appStateSub = AppState.addEventListener('change', (state) => {
       if (state === 'active') {
         void performRealtimeRefresh(true);
+        void triggerAutoQueueFlush();
       }
     });
 
