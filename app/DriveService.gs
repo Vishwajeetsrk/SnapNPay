@@ -550,6 +550,13 @@ function provisionWorkspaceStructure_(actorEmail, opts, runtime, ss) {
   const billsParent = billsRes.id ? getValidatedDriveFolder_(billsRes.id) : null;
   const notesParent = gpayNotesRes.id ? getValidatedDriveFolder_(gpayNotesRes.id) : null;
 
+  if (!dryRun && typeof repairTemplateSheetIfPresent_ === 'function') {
+    try {
+      const listsForTpl = typeof getLists === 'function' ? getLists(spreadsheet) : null;
+      repairTemplateSheetIfPresent_(spreadsheet, rt, listsForTpl);
+    } catch (ignoreTplRepair) {}
+  }
+
   const allUsers = typeof getAllUsers_ === 'function' ? getAllUsers_(spreadsheet, true) : [];
   const activeUsers = allUsers.filter(function(u) { return u && u.active; });
   const targetEmail = opts && opts.email ? normalizeEmail_(opts.email) : '';

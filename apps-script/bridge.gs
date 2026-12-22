@@ -60,6 +60,7 @@ const BRIDGE_ALLOWED_ACTIONS_ = {
   provisionWorkspace: true,
   listAudits: true,
   healthCheck: true,
+  repairSheets: true,
   resolveNotes: true,
   verifyDuplicates: true,
   fixDuplicates: true,
@@ -2086,17 +2087,29 @@ function bridgeSaveEmailTemplate_(actor, tpl, ss) {
 function bridgeRepairAllSheets_(actor, options, runtime, ss) {
   const opts = options || {};
   const dryRun = Boolean(opts.dryRun);
-  if (!dryRun) {
+  let listsData = typeof getLists === 'function' ? getLists(ss) : { lists: {}, totalActive: 0 };
+  if (!dryRun && (!listsData || !listsData.totalActive)) {
     if (typeof normalizeListsSheetLayoutIfMatrix_ === 'function') {
       try { normalizeListsSheetLayoutIfMatrix_(ss); } catch (ignore) {}
     }
     if (typeof importDropdownsSheetIntoLists_ === 'function') {
       try { importDropdownsSheetIntoLists_(ss); } catch (ignore) {}
     }
+    listsData = typeof getLists === 'function' ? getLists(ss) : listsData;
+  }
+  let templateRepair = null;
+  if (!dryRun && typeof repairTemplateSheetIfPresent_ === 'function') {
+    try {
+      templateRepair = repairTemplateSheetIfPresent_(ss, runtime, listsData);
+    } catch (tplErr) {
+      templateRepair = { repaired: false, error: tplErr && tplErr.message ? tplErr.message : String(tplErr) };
+    }
+  }
+  if (!dryRun && typeof findStyleReferenceSheetObj_ === 'function') {
+    try { findStyleReferenceSheetObj_(ss, runtime); } catch (ignoreRef) {}
   }
   const users = getAllUsers_(ss).filter(function(u) { return u.active && u.sheetName; });
-  const tplMeta = typeof detectTemplateSheet_ === 'function' ? detectTemplateSheet_(ss, runtime) : null;
-  const listsData = typeof getLists === 'function' ? getLists(ss) : [];
+  const tplMeta = typeof detectTemplateSheet_ === 'function' ? detectTemplateSheet_(ss, runtime, !dryRun) : null;
   const results = [];
   const seenTabs = {};
 
@@ -2135,7 +2148,7 @@ function bridgeRepairAllSheets_(actor, options, runtime, ss) {
       listsData: listsData,
       forceFormulaRepair: Boolean(opts.forceFormulaRepair)
     });
-    if (!dryRun && typeof resolveNotesBySheetCategory_ === 'function') {
+    if (!dryRun && (res.repairedHeaders.length || res.repairedFormulas.length || res.repairedDropdowns.length) && typeof resolveNotesBySheetCategory_ === 'function') {
       resolveNotesBySheetCategory_(
         u.sheetName,
         ['FORMULA_MISSING', 'HEADER_REPAIRED', 'HEADER_MISSING', 'DROPDOWN_MISSING', 'SHEET_MISSING'],
@@ -2156,6 +2169,7 @@ function bridgeRepairAllSheets_(actor, options, runtime, ss) {
   return {
     ok: true,
     dryRun: dryRun,
+    templateRepair: templateRepair,
     checkedCount: results.length,
     results: results
   };
@@ -2474,7 +2488,11 @@ function bridgeAiTraceReimbursement_(payload, runtime, ss) {
     const sh = findSheetByNameCompat_(ss, norm.sheetName);
     if (sh && norm.targetRow <= sh.getLastRow()) {
       const vals = sh.getRange(norm.targetRow, 1, 1, Math.min(12, sh.getLastColumn())).getValues()[0];
-      const cellNotes = typeof sh.getRange(norm.targetRow, 1, 1, 1).getNotes === 'function' ? sh.getRange(norm.targetRow, 1, 1, 1).getNotes()[0] : [];
+      const hMapTrace = typeof normalizeHeaderMap_ === 'function' ? normalizeHeaderMap_(sh).map : {};
+      const noteColTrace = (typeof firstColumn_ === 'function' ? (firstColumn_(hMapTrace, ['Comments']) || firstColumn_(hMapTrace, ['Amount (INR)'])) : 0) || 1;
+      const cellNotes = typeof sh.getRange(norm.targetRow, noteColTrace, 1, 1).getNotes === 'function'
+        ? sh.getRange(norm.targetRow, noteColTrace, 1, 1).getNotes()[0]
+        : [];
       sheetRowCheck = {
         checked: true,
         exists: true,

@@ -2802,3 +2802,157 @@ test('Test 71: repairEmployeeSheet inserts missing Project/Admin column, preserv
   assert.equal(newTabHeaders[10], 'Project/Admin');
   assert.equal(newTabRes.sheet.getRange(3, 9).getFormula(), '=SUM(H4:H)');
 });
+
+test('Test 72: repairAllConfiguredSheets / provisionWorkspace upgrades New Template lacking Project/Admin, keeps Summary at Q:S (=SUM(M:M)), and repairs Vishwajeet + new tabs', () => {
+  const h = setupStandardEnvironment({ properties: { TEMPLATE_SHEET_NAME: 'New Template' } });
+  const ss = h.mainSs;
+  const rt = h.api.getRuntimeSettings_(ss, true);
+
+  // Build canonical sibling sheet (Liya) WITH Project/Admin at Col K (11), Finance L:O (12..15), Summary Q:S (17..19)
+  const liyaSh = ss.insertSheet('Liya');
+  liyaSh.getRange(1, 1, 2, 19).setValues([
+    ['To be filled by the Team', '', '', '', '', '', '', '', '', '', '', 'To be filled by Finance', '', '', '', '', '', '', ''],
+    [
+      'Date', 'Type of Expense', 'Location', 'CCI Name', 'Mode of Transport',
+      'Expense Details', 'Bills', 'Amount (INR)', 'Total Expense Claim Amount (INR)',
+      'Comments', 'Project/Admin', 'Date of Claim / Reimbursement', 'Claimed / Reimbursed Amount (INR)',
+      'Date of Advance', 'Advance (INR)', '', 'Total Expense Claim', 'Total Claimed Amount', 'Difference'
+    ]
+  ]);
+  liyaSh.getRange(3, 17).setFormula('=SUM(I:I)');
+  liyaSh.getRange(3, 18).setFormula('=SUM(M:M)');
+  liyaSh.getRange(3, 19).setFormula('=Q3-R3');
+  liyaSh.getRange(4, 11).setValue('CAP (all direct & indirect CAP expenses)');
+  liyaSh.getRange(4, 11).setDataValidation({
+    getCriteriaType: () => 'VALUE_IN_LIST',
+    getCriteriaValues: () => [['CAP (all direct & indirect CAP expenses)', 'Fundraising & Partnerships'], true],
+    getAllowInvalid: () => false
+  });
+
+  // Hidden legacy 2025 "Template" tab that has Finance "Date" + "Project/Admin" (must NOT override modern "New Template")
+  const legacyTpl = ss.insertSheet('Template');
+  legacyTpl.getRange(2, 1, 1, 12).setValues([[
+    'Date of Advance', 'Advance amount', 'Date of Spent', 'Header', '', 'Transaction Details',
+    'Notes', 'Debit Amount', 'Total Amount Raised', 'Bills', 'Project/Admin', 'Date'
+  ]]);
+
+  // Reproduce live New Template missing Project/Admin (Finance at K:N, two spacer cols O:P, Summary Q:S with =SUM(L:L), plus Row 3 & Row 23 sample garbage)
+  const nt = ss.insertSheet('New Template');
+  nt.getRange(1, 1, 2, 19).setValues([
+    ['To be filled by the Team', '', '', '', '', '', '', '', '', '', 'To be filled by Finance', '', '', '', '', '', '', '', ''],
+    [
+      'Date', 'Type of Expense', 'Location', 'CCI Name', 'Mode of Transport',
+      'Expense Details', 'Bills', 'Amount (INR)', 'Total Expense Claim Amount (INR)',
+      'Comments', 'Date of Claim / Reimbursement', 'Claimed / Reimbursed Amount (INR)',
+      'Date of Advance', 'Advance (INR)', '', '', 'Total Expense Claim', 'Total Claimed Amount', 'Difference'
+    ]
+  ]);
+  nt.getRange(3, 13).setValue('2026-04-06');
+  nt.getRange(3, 14).setValue(8000);
+  nt.getRange(3, 17).setFormula('=SUM(I:I)');
+  nt.getRange(3, 18).setFormula('=SUM(L:L)');
+  nt.getRange(3, 19).setFormula('=Q3-R3');
+  nt.getRange(23, 4).setValue('BETHEL MISSION TRUST');
+
+  // Reproduce live Vishwajeet tab missing Project/Admin with stale Row 6 amount 125 vs Registry 180
+  const vishSh = ss.insertSheet('Vishwajeet');
+  vishSh.getRange(1, 1, 2, 19).setValues([
+    ['To be filled by the Team', '', '', '', '', '', '', '', '', '', 'To be filled by Finance', '', '', '', '', '', '', '', ''],
+    [
+      'Date', 'Type of Expense', 'Location', 'CCI Name', 'Mode of Transport',
+      'Expense Details', 'Bills', 'Amount (INR)', 'Total Expense Claim Amount (INR)',
+      'Comments', 'Date of Claim / Reimbursement', 'Claimed / Reimbursed Amount (INR)',
+      'Date of Advance', 'Advance (INR)', '', '', 'Total Expense Claim', 'Total Claimed Amount', 'Difference'
+    ]
+  ]);
+  vishSh.getRange(3, 14).setFormula('=SUM(G:G)');
+  vishSh.getRange(3, 17).setFormula('=SUM(I:I)');
+  vishSh.getRange(3, 18).setFormula('=SUM(L:L)');
+  vishSh.getRange(3, 19).setFormula('=Q3-R3');
+  vishSh.getRange(6, 1, 1, 10).setValues([['2026-12-22', 'Intercity', 'KOL', 'Home of Faith Charitable Trust', 'Scooter', 'Home to CCI', 'Bill', 125, '', 'Extra 20 ruppe']]);
+
+  h.ensureFolder('FOLDER_VISH', 'Vishwajeet');
+  h.api.upsertUserRecord_('admin@example.org', {
+    email: 'vish@example.org',
+    name: 'Vishwajeet',
+    sheetName: 'Vishwajeet',
+    driveFolderId: 'FOLDER_VISH',
+    role: 'ADMIN',
+    active: true
+  }, ss);
+  h.api.registerSubmissionIfNew_({
+    reimbursementId: 'RNP-20261222-C575B3D2',
+    clientRequestId: 'EXP-20261222-NLDM',
+    email: 'vish@example.org',
+    name: 'Vishwajeet',
+    sheetName: 'Vishwajeet',
+    targetRow: 6,
+    expenseDate: '2026-12-22',
+    expenseType: 'Intercity',
+    location: 'KOL',
+    cciName: 'Home of Faith Charitable Trust',
+    modeOfTransport: 'Scooter',
+    expenseDetails: 'Home to CCI',
+    enteredAmount: 180,
+    comments: 'Extra 50 ruppe',
+    commentUrl: 'https://drive.google.com/open?id=1COMMENT_PHOTO',
+    status: 'SYNCED',
+    amountCheck: 'PENDING',
+    driveUrl: 'https://drive.google.com/open?id=1BILL_PHOTO'
+  }, ss);
+
+  // Add a brand-new user and provision via provisionWorkspaceStructure_ (which repairs New Template + Vishwajeet + creates new tab)
+  h.ensureFolder('FOLDER_FRESH', 'FreshUser');
+  h.api.upsertUserRecord_('admin@example.org', {
+    email: 'fresh@example.org',
+    name: 'Fresh User',
+    sheetName: 'Fresh User',
+    driveFolderId: 'FOLDER_FRESH',
+    role: 'EMPLOYEE',
+    active: true
+  }, ss);
+  h.api.provisionWorkspaceStructure_('admin@example.org', { dryRun: false }, rt, ss);
+
+  // 1. New Template itself is upgraded cleanly: Col K = Project/Admin, Cols Q:S stay Summary with =SUM(M:M), sample garbage cleared
+  const ntH = nt.getRange(2, 1, 1, 19).getValues()[0];
+  assert.equal(ntH[10], 'Project/Admin');
+  assert.equal(ntH[11], 'Date of Claim / Reimbursement');
+  assert.equal(ntH[16], 'Total Expense Claim');
+  assert.equal(ntH[17], 'Total Claimed Amount');
+  assert.equal(nt.getRange(3, 13).getValue(), '');
+  assert.equal(nt.getRange(3, 14).getValue(), '');
+  assert.equal(nt.getRange(23, 4).getValue(), '');
+  assert.equal(nt.getRange(3, 18).getFormula(), '=SUM(M:M)');
+
+  // 2. Vishwajeet tab got Project/Admin in Col K, Summary stayed Q:S, and Row 6 resynced 125 -> 180 & Extra 50 ruppe + Comment link
+  const vH = vishSh.getRange(2, 1, 1, 19).getValues()[0];
+  assert.equal(vH[10], 'Project/Admin');
+  assert.equal(vH[16], 'Total Expense Claim');
+  assert.equal(vishSh.getRange(3, 14).getFormula(), '');
+  assert.equal(vishSh.getRange(3, 18).getFormula(), '=SUM(M:M)');
+  assert.equal(Number(vishSh.getRange(6, 8).getValue()), 180);
+  assert.equal(vishSh.getRange(6, 10).getRichTextValue().getText(), 'Extra 50 ruppe');
+  assert.equal(vishSh.getRange(6, 10).getRichTextValue().getLinkUrl(), 'https://drive.google.com/open?id=1COMMENT_PHOTO');
+  assert.ok(vishSh.getRange(4, 11).getDataValidation(), 'Vishwajeet Row 4+ Project/Admin should have dropdown validation');
+
+  // 3. Brand-new user tab "Fresh User" inherited clean layout with Project/Admin at Col K, zero Row 3 garbage, and Q:S summary formulas
+  const freshSh = ss.getSheetByName('Fresh User');
+  assert.ok(freshSh);
+  const fH = freshSh.getRange(2, 1, 1, 19).getValues()[0];
+  assert.equal(fH[10], 'Project/Admin');
+  assert.equal(fH[16], 'Total Expense Claim');
+  assert.equal(freshSh.getRange(3, 13).getValue(), '');
+  assert.equal(freshSh.getRange(3, 18).getFormula(), '=SUM(M:M)');
+
+  // 4. Also verify bridge doPost({ action: 'repairSheets' }) executes end-to-end (never rejected by allowlist)
+  const crypto = require('node:crypto');
+  h.api.setConfigProperty_('BRIDGE_SHARED_SECRET', 'bridge-test-secret-72');
+  const ts = Date.now();
+  const nonce = 'test72-' + Math.random().toString(36).slice(2);
+  const payload = { dryRun: true };
+  const actorEmail = 'admin@example.org';
+  const sig = crypto.createHmac('sha256', 'bridge-test-secret-72').update(`${ts}:${nonce}:repairSheets:${JSON.stringify(payload)}:${actorEmail}`, 'utf8').digest('hex');
+  const bridgeRes = JSON.parse(h.api.doPost({ postData: { contents: JSON.stringify({ action: 'repairSheets', payload, actorEmail, ts, nonce, sig }) } }).getContent());
+  assert.equal(bridgeRes.ok, true, JSON.stringify(bridgeRes));
+  assert.equal(bridgeRes.data.ok, true);
+});

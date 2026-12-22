@@ -114,13 +114,6 @@ function extractTemplateMetadataFromSheet_(tplSheet) {
   });
 
   const widths = {};
-  if (typeof tplSheet.getColumnWidth === 'function') {
-    for (let c = 1; c <= lastCol; c++) {
-      try {
-        widths[c] = tplSheet.getColumnWidth(c);
-      } catch (ignore) {}
-    }
-  }
 
   return {
     found: true,
@@ -140,32 +133,117 @@ function extractTemplateMetadataFromSheet_(tplSheet) {
   };
 }
 
+function findStyleReferenceSheetObj_(ss, rt) {
+  if (!ss || typeof ss.getSheets !== 'function') return null;
+  if (ss._snapStyleRefSheet) {
+    const cachedMap = normalizeHeaderMap_(ss._snapStyleRefSheet).map || {};
+    if (firstColumn_(cachedMap, ['Project/Admin', 'Project / Admin', 'Project'])) return ss._snapStyleRefSheet;
+  }
+  const tpl = findCanonicalTemplateSheetObj_(ss, rt);
+  if (tpl) {
+    const tMap = normalizeHeaderMap_(tpl).map || {};
+    if (
+      firstColumn_(tMap, ['Project/Admin', 'Project / Admin', 'Project']) &&
+      firstColumn_(tMap, ['Date', 'Date of Expense']) &&
+      firstColumn_(tMap, ['Type of Expense'])
+    ) {
+      ss._snapStyleRefSheet = tpl;
+      return tpl;
+    }
+  }
+  // Check active user tabs first (fast: avoids scanning 40+ unrelated/archive tabs)
+  const activeSet = {};
+  if (typeof getAllUsers_ === 'function') {
+    try {
+      const users = getAllUsers_(ss, true) || [];
+      for (let i = 0; i < users.length; i++) {
+        const u = users[i];
+        if (!u || !u.active || !u.sheetName) continue;
+        activeSet[String(u.sheetName).trim().toLowerCase()] = true;
+        const sh = findSheetByNameCompat_(ss, u.sheetName);
+        if (!sh) continue;
+        const hMap = normalizeHeaderMap_(sh).map || {};
+        if (
+          firstColumn_(hMap, ['Date', 'Date of Expense']) &&
+          firstColumn_(hMap, ['Type of Expense']) &&
+          firstColumn_(hMap, ['CCI Name']) &&
+          firstColumn_(hMap, ['Amount (INR)']) &&
+          firstColumn_(hMap, ['Comments']) &&
+          firstColumn_(hMap, ['Project/Admin', 'Project / Admin', 'Project'])
+        ) {
+          ss._snapStyleRefSheet = sh;
+          return sh;
+        }
+      }
+    } catch (ignore) {}
+  }
+  const allSheets = ss.getSheets();
+  for (let i = 0; i < allSheets.length; i++) {
+    const sh = allSheets[i];
+    const sName = String(sh.getName() || '');
+    if (sName.indexOf('SnapNPay_') === 0 || /\b(closed|archive|archived|old|template|reference|advance|summary|dropdown|lists)\b|^\[test\]/i.test(sName)) continue;
+    if (activeSet[sName.trim().toLowerCase()]) continue;
+    const hMap = normalizeHeaderMap_(sh).map || {};
+    const hasCanonicalCols = Boolean(
+      firstColumn_(hMap, ['Date', 'Date of Expense']) &&
+      firstColumn_(hMap, ['Type of Expense']) &&
+      firstColumn_(hMap, ['CCI Name']) &&
+      firstColumn_(hMap, ['Amount (INR)']) &&
+      firstColumn_(hMap, ['Comments']) &&
+      firstColumn_(hMap, ['Project/Admin', 'Project / Admin', 'Project'])
+    );
+    if (hasCanonicalCols && sh.getLastRow() >= 10) {
+      ss._snapStyleRefSheet = sh;
+      return sh;
+    }
+  }
+  return tpl;
+}
+
+function isModernReimbursementTemplate_(sh) {
+  if (!sh) return false;
+  const hMap = normalizeHeaderMap_(sh).map || {};
+  return Boolean(
+    firstColumn_(hMap, ['Date', 'Date of Expense']) &&
+    firstColumn_(hMap, ['Type of Expense']) &&
+    firstColumn_(hMap, ['Amount (INR)', 'Amount']) &&
+    firstColumn_(hMap, ['Comments'])
+  );
+}
+
 function findCanonicalTemplateSheetObj_(ss, rt, preferredName) {
   if (!ss || typeof ss.getSheets !== 'function') return null;
   const targetName = preferredName || (rt && rt.app && rt.app.canonicalTemplateName) || 'New Template';
-  const candidates = [
-    findSheetByNameCompat_(ss, targetName),
-    findSheetByNameCompat_(ss, 'New Template'),
-    findSheetByNameCompat_(ss, 'Template'),
-  ].filter(Boolean);
+  const targetObj = findSheetByNameCompat_(ss, targetName);
+  const newTplObj = findSheetByNameCompat_(ss, 'New Template');
+  const legacyTplObj = findSheetByNameCompat_(ss, 'Template');
+  const candidates = [targetObj, newTplObj, legacyTplObj].filter(Boolean);
 
+  // 1. Prefer an explicitly configured / modern template that ALREADY has Project/Admin + Type of Expense
   for (let i = 0; i < candidates.length; i++) {
     const hInfo = normalizeHeaderMap_(candidates[i]);
-    if (firstColumn_(hInfo.map, ['Project/Admin']) && firstColumn_(hInfo.map, ['Date', 'Date of Expense'])) {
+    if (
+      firstColumn_(hInfo.map, ['Project/Admin']) &&
+      firstColumn_(hInfo.map, ['Date', 'Date of Expense']) &&
+      firstColumn_(hInfo.map, ['Type of Expense']) &&
+      firstColumn_(hInfo.map, ['Amount (INR)', 'Amount'])
+    ) {
       return candidates[i];
     }
   }
 
-  // Also check any other template-named tab (never pick an employee tab as template)
+  // 2. If configured template (e.g. "New Template") is modern (Type of Expense + Amount) even before Project/Admin repair,
+  // return IT rather than falling through to a hidden 2025 legacy "Template" tab!
+  if (isModernReimbursementTemplate_(targetObj)) return targetObj;
+  if (isModernReimbursementTemplate_(newTplObj)) return newTplObj;
+
+  // 3. Check any other non-closed template-named tab
   const allSheets = ss.getSheets();
   for (let i = 0; i < allSheets.length; i++) {
     const sh = allSheets[i];
     const sName = String(sh.getName() || '');
     if (!/template/i.test(sName) || /\b(closed|archive|archived|old)\b/i.test(sName)) continue;
-    const hInfo = normalizeHeaderMap_(sh);
-    if (firstColumn_(hInfo.map, ['Project/Admin']) && firstColumn_(hInfo.map, ['Date', 'Date of Expense'])) {
-      return sh;
-    }
+    if (isModernReimbursementTemplate_(sh)) return sh;
   }
   return candidates[0] || null;
 }
@@ -255,13 +333,26 @@ function classifySheet_(sheet, templateMeta, activeUserSheetsSet, rt) {
 
 function applyHeaderRangeStyleIfUnstyled_(sheet, rowNum, cols, bgColor, textColor) {
   if (!cols || !cols.length) return;
+  const maxCol = Math.max.apply(null, cols);
+  let rowBgs = null;
+  if (maxCol > 0 && typeof sheet.getRange(rowNum, 1, 1, maxCol).getBackgrounds === 'function') {
+    try {
+      rowBgs = sheet.getRange(rowNum, 1, 1, maxCol).getBackgrounds()[0] || null;
+    } catch (ignore) {}
+  }
   cols.forEach(function(col) {
-    const cell = sheet.getRange(rowNum, col);
-    const curBg = typeof cell.getBackground === 'function' ? String(cell.getBackground() || '').toLowerCase() : '';
+    const curBg = rowBgs
+      ? String(rowBgs[col - 1] || '').toLowerCase()
+      : (typeof sheet.getRange(rowNum, col).getBackground === 'function'
+          ? String(sheet.getRange(rowNum, col).getBackground() || '').toLowerCase()
+          : '');
     const hasBg = curBg && curBg !== '#ffffff' && curBg !== 'white';
-    if (!hasBg && typeof cell.setBackground === 'function' && bgColor) cell.setBackground(bgColor);
-    if (!hasBg && typeof cell.setFontColor === 'function' && textColor) cell.setFontColor(textColor);
-    if (!hasBg && typeof cell.setFontWeight === 'function') cell.setFontWeight('bold');
+    if (!hasBg) {
+      const cell = sheet.getRange(rowNum, col);
+      if (typeof cell.setBackground === 'function' && bgColor) cell.setBackground(bgColor);
+      if (typeof cell.setFontColor === 'function' && textColor) cell.setFontColor(textColor);
+      if (typeof cell.setFontWeight === 'function') cell.setFontWeight('bold');
+    }
   });
 }
 
@@ -280,15 +371,26 @@ function applyFinanceHeaderFormatting(sheet, financeCols, rt) {
 function applyConsistentNumberFormats_(sheet, headerMap, startRow, numRows, currencySymbol) {
   const sym = currencySymbol || '₹';
   const moneyFmt = sym + '#,##0.00';
+  const maxCol = Math.max(1, sheet.getLastColumn());
+  let existingFmts = null;
+  if (typeof sheet.getRange(startRow, 1, 1, maxCol).getNumberFormats === 'function') {
+    try { existingFmts = sheet.getRange(startRow, 1, 1, maxCol).getNumberFormats()[0] || null; } catch (ignore) {}
+  }
   const dateCol = firstColumn_(headerMap, ['Date', 'Date of Expense']);
   if (dateCol && typeof sheet.getRange(startRow, dateCol, numRows, 1).setNumberFormat === 'function') {
-    sheet.getRange(startRow, dateCol, numRows, 1).setNumberFormat('dd-MM-yyyy');
+    const curDateFmt = existingFmts ? String(existingFmts[dateCol - 1] || '') : '';
+    if (!curDateFmt || (curDateFmt.indexOf('dd') === -1 && curDateFmt.indexOf('MM') === -1)) {
+      sheet.getRange(startRow, dateCol, numRows, 1).setNumberFormat('dd-MM-yyyy');
+    }
   }
 
   ['Amount (INR)', 'Total Expense Claim Amount (INR)', 'Claimed / Reimbursed Amount (INR)', 'Claimed Amount (INR)', 'Advance (INR)'].forEach(function(colName) {
     const c = firstColumn_(headerMap, [colName]);
     if (c && typeof sheet.getRange(startRow, c, numRows, 1).setNumberFormat === 'function') {
-      sheet.getRange(startRow, c, numRows, 1).setNumberFormat(moneyFmt);
+      const curFmt = existingFmts ? String(existingFmts[c - 1] || '') : '';
+      if (!curFmt || curFmt === 'General' || (curFmt.indexOf('#,##0') === -1 && curFmt.indexOf('0.00') === -1)) {
+        sheet.getRange(startRow, c, numRows, 1).setNumberFormat(moneyFmt);
+      }
     }
   });
 }
@@ -300,24 +402,66 @@ function ensureSheetFormulas(sheet, templateMeta, options) {
   const autoRepair = Boolean(opts.forceFormulaRepair || (rt.app && rt.app.autoRepairFormulas));
   const ss = opts.ss || null;
 
+  const useFallbackFormulas = !templateMeta || templateMeta.source === 'FALLBACK_SCHEMA';
   const expected = (templateMeta && templateMeta.formulas && templateMeta.formulas.length)
     ? templateMeta.formulas
-    : FALLBACK_TEMPLATE_SCHEMA_.formulas;
+    : (useFallbackFormulas ? FALLBACK_TEMPLATE_SCHEMA_.formulas : []);
+
+  // Clean stray legacy N3:P3 fallback formulas (=SUM(G:G), =SUM(K:K), =N3-O3) if a modern sheet has Date of Advance at N and Total Expense Claim at Q
+  if (!dryRun && sheet.getLastRow() >= 3) {
+    try {
+      const hInfoCur = normalizeHeaderMap_(sheet);
+      const mapCur = hInfoCur.map || {};
+      const advDateCol = firstColumn_(mapCur, ['Date of Advance']);
+      const claimSummCol = firstColumn_(mapCur, ['Total Expense Claim']);
+      if (advDateCol === 14 && claimSummCol >= 17) {
+        for (let cClean = 14; cClean <= 16; cClean++) {
+          const cellC = sheet.getRange(3, cClean);
+          const fStr = typeof cellC.getFormula === 'function' ? normalizeFormula_(cellC.getFormula()) : '';
+          if (fStr === 'SUM(G:G)' || fStr === 'SUM(K:K)' || fStr === 'N3-O3') {
+            if (typeof cellC.clearContent === 'function') cellC.clearContent();
+            else cellC.setValue('');
+          }
+        }
+      }
+    } catch (ignoreCleanFml) {}
+  }
+
+  let targetClaimedCol = 0;
+  try {
+    const tMap = normalizeHeaderMap_(sheet).map || {};
+    targetClaimedCol = firstColumn_(tMap, ['Claimed / Reimbursed Amount (INR)', 'Claimed Amount (INR)']) || 0;
+  } catch (ignoreMap) {}
 
   const missing = [];
   const modified = [];
   const repaired = [];
 
   expected.forEach(function(def) {
+    let expectedFormula = def.formula;
+    if (
+      targetClaimedCol &&
+      normalizeHeader_(def.label).indexOf('total claimed amount') !== -1 &&
+      /^=?\s*SUM\(\s*[A-Z]+:[A-Z]+\s*\)$/i.test(String(expectedFormula || '').trim())
+    ) {
+      let colNum = targetClaimedCol;
+      let colLet = '';
+      while (colNum > 0) {
+        const rem = (colNum - 1) % 26;
+        colLet = String.fromCharCode(65 + rem) + colLet;
+        colNum = Math.floor((colNum - 1) / 26);
+      }
+      expectedFormula = '=SUM(' + colLet + ':' + colLet + ')';
+    }
     const cell = sheet.getRange(def.row, def.col);
     const current = typeof cell.getFormula === 'function' ? String(cell.getFormula() || '') : '';
     const normCur = normalizeFormula_(current);
-    const normExp = normalizeFormula_(def.formula);
+    const normExp = normalizeFormula_(expectedFormula);
 
     if (!normCur) {
       missing.push(def);
       if (!dryRun) {
-        cell.setFormula(def.formula);
+        cell.setFormula(expectedFormula);
         repaired.push(def.label || ('R' + def.row + 'C' + def.col));
       }
       if (ss) {
@@ -329,7 +473,7 @@ function ensureSheetFormulas(sheet, templateMeta, options) {
           operation: 'ensureSheetFormulas',
           errorCode: 'FORMULA_MISSING',
           message: 'Missing formula at ' + (def.label || ('R' + def.row + 'C' + def.col)),
-          details: dryRun ? 'Detected in dry-run.' : 'Formula restored: ' + def.formula,
+          details: dryRun ? 'Detected in dry-run.' : 'Formula restored: ' + expectedFormula,
           resolved: !dryRun
         }, ss);
       }
@@ -338,7 +482,7 @@ function ensureSheetFormulas(sheet, templateMeta, options) {
         label: def.label,
         row: def.row,
         col: def.col,
-        expected: def.formula,
+        expected: expectedFormula,
         actual: current
       });
       if (ss) {
@@ -350,12 +494,12 @@ function ensureSheetFormulas(sheet, templateMeta, options) {
           operation: 'ensureSheetFormulas',
           errorCode: 'FORMULA_MODIFIED',
           message: 'Formula differs from template at ' + (def.label || ('R' + def.row + 'C' + def.col)),
-          details: 'Expected=' + def.formula + ', Actual=' + current + (autoRepair && !dryRun ? ' (auto-repaired)' : ' (preserved)'),
+          details: 'Expected=' + expectedFormula + ', Actual=' + current + (autoRepair && !dryRun ? ' (auto-repaired)' : ' (preserved)'),
           resolved: Boolean(autoRepair && !dryRun)
         }, ss);
       }
       if (!dryRun && autoRepair) {
-        cell.setFormula(def.formula);
+        cell.setFormula(expectedFormula);
         repaired.push(def.label || ('R' + def.row + 'C' + def.col));
       }
     }
@@ -371,14 +515,24 @@ function ensureSheetDropdowns_(sheet, headerMap, listsData, startRow, numRows, o
   const missing = [];
   const repaired = [];
 
+  const cols = HEADER_TO_LIST_FIELD_.map(function(item) { return firstColumn_(headerMap, item.headerAliases); }).filter(Boolean);
+  const maxCol = cols.length ? Math.max.apply(null, cols) : 0;
+  let rowDvs = null;
+  if (maxCol > 0 && typeof sheet.getRange(startRow, 1, 1, maxCol).getDataValidations === 'function') {
+    try { rowDvs = sheet.getRange(startRow, 1, 1, maxCol).getDataValidations()[0] || null; } catch (ignore) {}
+  }
+
   HEADER_TO_LIST_FIELD_.forEach(function(item) {
     const col = firstColumn_(headerMap, item.headerAliases);
     if (!col) return;
     const values = lists[item.listField];
     if (!values || !values.length) return;
 
-    const checkRange = sheet.getRange(startRow, col, 1, 1);
-    const existingDv = typeof checkRange.getDataValidation === 'function' ? checkRange.getDataValidation() : null;
+    const existingDv = rowDvs
+      ? (rowDvs[col - 1] || null)
+      : (typeof sheet.getRange(startRow, col, 1, 1).getDataValidation === 'function'
+          ? sheet.getRange(startRow, col, 1, 1).getDataValidation()
+          : null);
     const existingAllowed = extractAllowedValidationValues_(existingDv);
 
     if (!existingAllowed || !existingAllowed.length) {
@@ -418,7 +572,7 @@ function inspectSheetProtections_(sheet) {
   }
 }
 
-function repairMissingProjectAdminColumn_(sheet, tplSheet, listsData, rt, dryRun) {
+function repairMissingProjectAdminColumn_(sheet, tplSheet, listsData, rt, dryRun, ss) {
   const headerInfo = normalizeHeaderMap_(sheet);
   const map = headerInfo.map || {};
   if (firstColumn_(map, ['Project/Admin', 'Project / Admin', 'Project'])) {
@@ -432,30 +586,72 @@ function repairMissingProjectAdminColumn_(sheet, tplSheet, listsData, rt, dryRun
   if (!shouldInsert) return { inserted: false, col: null };
   if (dryRun) return { inserted: true, col: commentsCol + 1, dryRun: true };
 
+  // Break any Row 1 merges beforehand so Column K isn't left outside "To be filled by the Team"
+  if (typeof sheet.getRange === 'function') {
+    try {
+      const r1All = sheet.getRange(1, 1, 1, Math.max(1, sheet.getLastColumn()));
+      if (typeof r1All.breakApart === 'function') r1All.breakApart();
+    } catch (ignore) {}
+  }
+
   if (typeof sheet.insertColumnAfter === 'function') {
     sheet.insertColumnAfter(commentsCol);
   }
   const projCol = commentsCol + 1;
   sheet.getRange(2, projCol).setValue('Project/Admin');
 
-  // Copy exact header, Row 3 separator/summary, and Row 4-500 style + dropdowns from template's Project/Admin (or Comments style)
-  let copiedFromTpl = false;
-  if (tplSheet && tplSheet.getName() !== sheet.getName()) {
-    const tplMap = normalizeHeaderMap_(tplSheet).map || {};
-    const tplProjCol = firstColumn_(tplMap, ['Project/Admin', 'Project / Admin', 'Project']);
-    if (tplProjCol) {
-      if (typeof tplSheet.getColumnWidth === 'function' && typeof sheet.setColumnWidth === 'function') {
-        try { sheet.setColumnWidth(projCol, tplSheet.getColumnWidth(tplProjCol)); } catch (ignore) {}
+  // If inserting Col K pushed Summary (Total Expense Claim) past Col Q while leaving two blank spacer cols (P & Q),
+  // delete the duplicate empty spacer col (17) so Summary stays at canonical Q:S (17:19) just like Liya/Vaishnavi.
+  const postHeaderInfo = normalizeHeaderMap_(sheet);
+  const postH = postHeaderInfo.headerRow || [];
+  if (
+    projCol === 11 &&
+    !String(postH[15] || '').trim() &&
+    !String(postH[16] || '').trim() &&
+    normalizeHeader_(postH[17]) === 'total expense claim' &&
+    typeof sheet.deleteColumn === 'function'
+  ) {
+    let spacerColEmpty = true;
+    const scanLast = Math.max(3, sheet.getLastRow());
+    const col17Vals = sheet.getRange(1, 17, scanLast, 1).getValues();
+    for (let r = 0; r < col17Vals.length; r++) {
+      if (String(col17Vals[r][0] || '').trim()) {
+        spacerColEmpty = false;
+        break;
       }
-      const copyRows = Math.min(20, Math.max(4, sheet.getLastRow()));
-      const srcHeader = tplSheet.getRange(1, tplProjCol, 3, 1);
+    }
+    if (spacerColEmpty) {
+      try { sheet.deleteColumn(17); } catch (ignore) {}
+    }
+  }
+
+  // Pick a canonical reference sheet that ACTUALLY has Project/Admin (e.g. New Template if upgraded, or Liya/Vaishnavi)
+  let refSheet = tplSheet;
+  const tplMap0 = refSheet && refSheet.getName() !== sheet.getName() ? (normalizeHeaderMap_(refSheet).map || {}) : {};
+  if ((!refSheet || !firstColumn_(tplMap0, ['Project/Admin', 'Project / Admin', 'Project'])) && ss) {
+    const candidateRef = findStyleReferenceSheetObj_(ss, rt);
+    if (candidateRef && candidateRef.getName() !== sheet.getName()) {
+      refSheet = candidateRef;
+    }
+  }
+
+  let copiedFromTpl = false;
+  if (refSheet && refSheet.getName() !== sheet.getName()) {
+    const refMap = normalizeHeaderMap_(refSheet).map || {};
+    const refProjCol = firstColumn_(refMap, ['Project/Admin', 'Project / Admin', 'Project']);
+    if (refProjCol) {
+      if (typeof refSheet.getColumnWidth === 'function' && typeof sheet.setColumnWidth === 'function') {
+        try { sheet.setColumnWidth(projCol, refSheet.getColumnWidth(refProjCol)); } catch (ignore) {}
+      }
+      const targetRows = Math.max(30, sheet.getLastRow());
+      const srcHeader = refSheet.getRange(1, refProjCol, 3, 1);
       const dstHeader = sheet.getRange(1, projCol, 3, 1);
       if (typeof srcHeader.copyTo === 'function') {
         try { srcHeader.copyTo(dstHeader, { formatOnly: true }); } catch (ignore) {}
       }
-      if (copyRows >= 4 && tplSheet.getLastRow() >= 4) {
-        const srcDataCell = tplSheet.getRange(4, tplProjCol, 1, 1);
-        const dstDataRange = sheet.getRange(4, projCol, Math.max(25, sheet.getLastRow() - 3), 1);
+      if (refSheet.getLastRow() >= 4) {
+        const srcDataCell = refSheet.getRange(4, refProjCol, 1, 1);
+        const dstDataRange = sheet.getRange(4, projCol, Math.max(25, targetRows - 3), 1);
         if (typeof srcDataCell.copyTo === 'function') {
           try { srcDataCell.copyTo(dstDataRange, { formatOnly: true }); } catch (ignore) {}
         }
@@ -474,35 +670,132 @@ function repairMissingProjectAdminColumn_(sheet, tplSheet, listsData, rt, dryRun
       try { srcCmt.copyTo(dstProj, { formatOnly: true }); } catch (ignore) {}
     }
     if (typeof sheet.setColumnWidth === 'function') {
-      try { sheet.setColumnWidth(projCol, 240); } catch (ignore) {}
+      try { sheet.setColumnWidth(projCol, 260); } catch (ignore) {}
     }
   }
-  // Ensure Project/Admin dropdown validation from SnapNPay_Lists applies even if template didn't have it
-  const freshMap = normalizeHeaderMap_(sheet).map || {};
+
+  // Re-style and re-merge Row 1 headers cleanly ("To be filled by the Team" A1:K1, "To be filled by Finance" L1:O1)
+  const freshAfterInsert = normalizeHeaderMap_(sheet);
+  const freshMap = freshAfterInsert.map || {};
+  const freshClaimCol = firstColumn_(freshMap, ['Date of Claim / Reimbursement', 'Date of Claim']);
+  const teamEnd = projCol;
+  const finStart = freshClaimCol || (teamEnd + 1);
+  const finEnd = firstColumn_(freshMap, ['Advance (INR)', 'Claimed / Reimbursed Amount (INR)', 'Claimed Amount (INR)']) || (finStart + 3);
+  if (typeof sheet.getRange === 'function') {
+    try {
+      sheet.getRange(1, 1).setValue('To be filled by the Team');
+      const teamR1 = sheet.getRange(1, 1, 1, teamEnd);
+      const srcTeamStyle = sheet.getRange(1, Math.min(2, teamEnd), 1, 1);
+      if (typeof srcTeamStyle.copyTo === 'function') srcTeamStyle.copyTo(sheet.getRange(1, teamEnd, 1, 1), { formatOnly: true });
+      if (typeof teamR1.mergeAcross === 'function') teamR1.mergeAcross();
+      else if (typeof teamR1.merge === 'function') teamR1.merge();
+    } catch (ignore) {}
+    if (finStart > teamEnd && finEnd >= finStart) {
+      try {
+        sheet.getRange(1, finStart).setValue('To be filled by Finance');
+        const finR1 = sheet.getRange(1, finStart, 1, finEnd - finStart + 1);
+        if (typeof finR1.mergeAcross === 'function') finR1.mergeAcross();
+        else if (typeof finR1.merge === 'function') finR1.merge();
+      } catch (ignore) {}
+    }
+  }
+
+  // Ensure Summary Row 3 formulas point to the shifted Finance column (e.g. =SUM(M:M) after inserting K)
+  const totalExpenseClaimCol = firstColumn_(freshMap, ['Total Expense Claim']);
+  const totalClaimedCol = firstColumn_(freshMap, ['Total Claimed Amount']);
+  const diffCol = firstColumn_(freshMap, ['Difference']);
+  const totalClaimLineCol = firstColumn_(freshMap, ['Total Expense Claim Amount (INR)']);
+  const claimedAmtCol = firstColumn_(freshMap, ['Claimed / Reimbursed Amount (INR)', 'Claimed Amount (INR)']);
+  const colToLetter_ = function(colNum) {
+    let n = colNum;
+    let out = '';
+    while (n > 0) {
+      const rem = (n - 1) % 26;
+      out = String.fromCharCode(65 + rem) + out;
+      n = Math.floor((n - 1) / 26);
+    }
+    return out;
+  };
+  if (totalExpenseClaimCol && totalClaimLineCol) {
+    try { sheet.getRange(3, totalExpenseClaimCol).setFormula('=SUM(' + colToLetter_(totalClaimLineCol) + ':' + colToLetter_(totalClaimLineCol) + ')'); } catch (ignore) {}
+  }
+  if (totalClaimedCol && claimedAmtCol) {
+    try { sheet.getRange(3, totalClaimedCol).setFormula('=SUM(' + colToLetter_(claimedAmtCol) + ':' + colToLetter_(claimedAmtCol) + ')'); } catch (ignore) {}
+  }
+  if (diffCol && totalExpenseClaimCol && totalClaimedCol) {
+    try { sheet.getRange(3, diffCol).setFormula('=' + colToLetter_(totalExpenseClaimCol) + '3-' + colToLetter_(totalClaimedCol) + '3'); } catch (ignore) {}
+  }
+
+  // Apply SnapNPay_Lists validation only if Project/Admin still has no DataValidation (preserving copied chip dropdowns!)
   ensureSheetDropdowns_(sheet, freshMap, listsData || {}, 4, Math.max(50, sheet.getLastRow(), 497), { dryRun: false });
   return { inserted: true, col: projCol };
 }
 
-function syncRow3AndFormattingFromTemplate_(sheet, tplSheet, rt) {
-  if (!sheet || !tplSheet || sheet.getName() === tplSheet.getName()) return;
-  const tplCols = Math.max(1, tplSheet.getLastColumn());
-  const shCols = Math.max(1, sheet.getLastColumn());
-  const commonCols = Math.min(tplCols, shCols);
-  // Sync Row 3 visual format (borders, background, number formats) without overwriting existing data or valid formulas
-  if (tplSheet.getLastRow() >= 3 && sheet.getLastRow() >= 3) {
-    const tplR3 = tplSheet.getRange(3, 1, 1, commonCols);
-    const shR3 = sheet.getRange(3, 1, 1, commonCols);
-    if (typeof tplR3.copyTo === 'function') {
-      try { tplR3.copyTo(shR3, { formatOnly: true }); } catch (ignore) {}
+function repairTemplateSheetIfPresent_(ss, rt, listsData) {
+  if (!ss) return { repaired: false, reason: 'no_ss' };
+  const preferredName = (rt && rt.app && rt.app.canonicalTemplateName) || 'New Template';
+  const tplSheet =
+    (typeof findSheetByNameCompat_ === 'function' ? findSheetByNameCompat_(ss, 'New Template') : null) ||
+    (typeof findSheetByNameCompat_ === 'function' ? findSheetByNameCompat_(ss, preferredName) : null) ||
+    (typeof findCanonicalTemplateSheetObj_ === 'function' ? findCanonicalTemplateSheetObj_(ss, rt) : null);
+  if (!tplSheet) return { repaired: false, reason: 'not_found' };
+  const tplMap = normalizeHeaderMap_(tplSheet).map || {};
+  if (!firstColumn_(tplMap, ['Date', 'Date of Expense']) || !firstColumn_(tplMap, ['Type of Expense']) || !firstColumn_(tplMap, ['Comments'])) {
+    return { repaired: false, reason: 'not_modern_template', sheetName: tplSheet.getName() };
+  }
+  const hasProj = Boolean(firstColumn_(tplMap, ['Project/Admin', 'Project / Admin', 'Project']));
+  clearNonFormulaSampleRowsOnNewTab_(tplSheet, 2, (rt && rt.app && rt.app.minEmployeeDataRow) || 4);
+  const refSheet = findStyleReferenceSheetObj_(ss, rt);
+  let projRes = { inserted: false };
+  if (!hasProj) {
+    projRes = repairMissingProjectAdminColumn_(tplSheet, refSheet, listsData, rt, false, ss);
+  }
+  if (refSheet && refSheet.getName() !== tplSheet.getName() && (!hasProj || projRes.inserted)) {
+    syncRow3AndFormattingFromTemplate_(tplSheet, refSheet, rt, ss);
+  }
+  try {
+    if (typeof detectTemplateSheet_ === 'function') detectTemplateSheet_(ss, rt, true);
+  } catch (ignore) {}
+  return {
+    repaired: true,
+    sheetName: tplSheet.getName(),
+    hadProjectAdmin: hasProj,
+    insertedProjectAdmin: Boolean(projRes && projRes.inserted),
+    refSheetName: refSheet ? refSheet.getName() : ''
+  };
+}
+
+function syncRow3AndFormattingFromTemplate_(sheet, tplSheet, rt, ss) {
+  let ref = tplSheet;
+  if (ref && ref.getName() !== sheet.getName()) {
+    const rMap = normalizeHeaderMap_(ref).map || {};
+    if (!firstColumn_(rMap, ['Project/Admin', 'Project / Admin', 'Project']) && ss) {
+      const siblingRef = findStyleReferenceSheetObj_(ss, rt);
+      if (siblingRef && siblingRef.getName() !== sheet.getName()) ref = siblingRef;
     }
-    if (typeof tplSheet.getRowHeight === 'function' && typeof sheet.setRowHeight === 'function') {
-      try { sheet.setRowHeight(3, tplSheet.getRowHeight(3)); } catch (ignore) {}
+  } else if (ss) {
+    const siblingRef = findStyleReferenceSheetObj_(ss, rt);
+    if (siblingRef && siblingRef.getName() !== sheet.getName()) ref = siblingRef;
+  }
+  if (!sheet || !ref || sheet.getName() === ref.getName()) return;
+  const refCols = Math.min(19, Math.max(1, ref.getLastColumn()));
+  const shCols = Math.min(19, Math.max(1, sheet.getLastColumn()));
+  const commonCols = Math.min(refCols, shCols);
+  // Sync Row 3 visual format (borders, background, number formats) without overwriting existing data or valid formulas
+  if (ref.getLastRow() >= 3 && sheet.getLastRow() >= 3) {
+    const refR3 = ref.getRange(3, 1, 1, commonCols);
+    const shR3 = sheet.getRange(3, 1, 1, commonCols);
+    if (typeof refR3.copyTo === 'function') {
+      try { refR3.copyTo(shR3, { formatOnly: true }); } catch (ignore) {}
+    }
+    if (typeof ref.getRowHeight === 'function' && typeof sheet.setRowHeight === 'function') {
+      try { sheet.setRowHeight(3, ref.getRowHeight(3)); } catch (ignore) {}
     }
   }
-  // Sync column widths cleanly from template so long dropdown values & headers never look cramped
-  if (typeof tplSheet.getColumnWidth === 'function' && typeof sheet.setColumnWidth === 'function') {
+  // Sync column widths cleanly from reference sheet so long dropdown values & headers never look cramped
+  if (typeof ref.getColumnWidth === 'function' && typeof sheet.setColumnWidth === 'function') {
     for (let c = 1; c <= commonCols; c++) {
-      try { sheet.setColumnWidth(c, tplSheet.getColumnWidth(c)); } catch (ignore) {}
+      try { sheet.setColumnWidth(c, ref.getColumnWidth(c)); } catch (ignore) {}
     }
   }
 }
@@ -629,7 +922,7 @@ function ensureSheetStructure(sheet, templateSheet, options) {
 
   let projRepair = { inserted: false, col: null };
   if (firstColumn_(normalizeHeaderMap_(sheet).map || {}, ['Comments']) && !firstColumn_(normalizeHeaderMap_(sheet).map || {}, ['Project/Admin', 'Project / Admin', 'Project'])) {
-    projRepair = repairMissingProjectAdminColumn_(sheet, tplSheetObj, listsData, rt, dryRun);
+    projRepair = repairMissingProjectAdminColumn_(sheet, tplSheetObj, listsData, rt, dryRun, ss);
   }
 
   const headerInfo = normalizeHeaderMap_(sheet);
@@ -706,7 +999,9 @@ function ensureSheetStructure(sheet, templateSheet, options) {
   }
 
   if (!dryRun) {
-    syncRow3AndFormattingFromTemplate_(sheet, tplSheetObj, rt);
+    if (projRepair.inserted || opts.forceFormulaRepair) {
+      syncRow3AndFormattingFromTemplate_(sheet, tplSheetObj, rt, ss);
+    }
     applyTeamHeaderFormatting(sheet, templateMeta.teamColumns || FALLBACK_TEMPLATE_SCHEMA_.teamColumns, rt);
     applyFinanceHeaderFormatting(sheet, templateMeta.financeColumns || FALLBACK_TEMPLATE_SCHEMA_.financeColumns, rt);
     applyConsistentNumberFormats_(sheet, freshHeaderInfo.map, rt.app.minEmployeeDataRow || 4, 497, rt.organization.currency_symbol || '₹');
@@ -891,8 +1186,14 @@ function ensureEmployeeTabReady_(user, runtime, ss) {
     }, spreadsheet);
 
     let createdSheet;
-    const tplSheet = findCanonicalTemplateSheetObj_(spreadsheet, rt, templateMeta.templateName);
+    let tplSheet = findCanonicalTemplateSheetObj_(spreadsheet, rt, templateMeta.templateName);
     if (tplSheet && typeof tplSheet.copyTo === 'function') {
+      if (typeof repairTemplateSheetIfPresent_ === 'function') {
+        try {
+          repairTemplateSheetIfPresent_(spreadsheet, rt, typeof getLists === 'function' ? getLists(spreadsheet) : null);
+          tplSheet = findCanonicalTemplateSheetObj_(spreadsheet, rt, templateMeta.templateName) || tplSheet;
+        } catch (ignoreTpl) {}
+      }
       createdSheet = tplSheet.copyTo(spreadsheet);
       createdSheet.setName(user.sheetName);
       const minDataRow = (rt.app && rt.app.minEmployeeDataRow) || 4;
@@ -901,8 +1202,11 @@ function ensureEmployeeTabReady_(user, runtime, ss) {
         createdSheet.setFrozenRows(templateMeta.frozenRows);
       }
       // Guarantee new tab has Project/Admin, Row 3 format/formulas, and all active dropdowns without altering template colors
+      const styleRef = typeof findStyleReferenceSheetObj_ === 'function'
+        ? (findStyleReferenceSheetObj_(spreadsheet, rt) || tplSheet)
+        : tplSheet;
       try {
-        ensureSheetStructure(createdSheet, tplSheet, {
+        ensureSheetStructure(createdSheet, styleRef, {
           dryRun: false,
           ss: spreadsheet,
           runtime: rt,

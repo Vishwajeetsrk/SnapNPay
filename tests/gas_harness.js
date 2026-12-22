@@ -190,10 +190,37 @@ class MockRange {
     return this.clearDataValidation();
   }
   getBackground() { return '#FFFFFF'; }
+  getBackgrounds() {
+    const out = [];
+    for (let r = 0; r < this.numRows; r++) {
+      out.push(new Array(this.numCols).fill('#FFFFFF'));
+    }
+    return out;
+  }
   setBackground() { return this; }
   setFontColor() { return this; }
   setFontWeight() { return this; }
+  getNumberFormats() {
+    const out = [];
+    for (let r = 0; r < this.numRows; r++) {
+      out.push(new Array(this.numCols).fill('General'));
+    }
+    return out;
+  }
   setNumberFormat() { return this; }
+  breakApart() { return this; }
+  merge() { return this; }
+  mergeAcross() { return this; }
+  copyTo(targetRange, opts) {
+    if (!targetRange || !targetRange.sheet) return this;
+    if (opts && opts.formatOnly) return this;
+    for (let r = 0; r < Math.min(this.numRows, targetRange.numRows); r++) {
+      for (let c = 0; c < Math.min(this.numCols, targetRange.numCols); c++) {
+        targetRange.sheet._setCell(targetRange.startRow + r, targetRange.startCol + c, this.sheet._getCell(this.startRow + r, this.startCol + c));
+      }
+    }
+    return this;
+  }
 }
 
 class MockSheet {
@@ -256,6 +283,7 @@ class MockSheet {
   setFrozenRows(n) { this.frozenRows = n; }
   copyTo(targetSs) {
     const copy = new MockSheet(this.name + '_copy');
+    copy._ss = targetSs;
     for (const [k, v] of this.cells.entries()) copy.cells.set(k, v);
     for (const [k, v] of this.formulas.entries()) copy.formulas.set(k, v);
     for (const [k, v] of this.validations.entries()) copy.validations.set(k, v);
@@ -265,6 +293,10 @@ class MockSheet {
     return copy;
   }
   setName(newName) {
+    if (this._ss && this._ss.sheets && this._ss.sheets.has(this.name)) {
+      this._ss.sheets.delete(this.name);
+      this._ss.sheets.set(newName, this);
+    }
     this.name = newName;
   }
   getRange(r, c, nr, nc) {
@@ -313,6 +345,26 @@ class MockSheet {
     return this;
   }
 
+  deleteColumn(colIndex) {
+    const shiftLeft = m => {
+      const next = new Map();
+      for (const [k, v] of m.entries()) {
+        const parts = k.split(':');
+        const r = Number(parts[0]);
+        const c = Number(parts[1]);
+        if (c === colIndex) continue;
+        next.set(r + ':' + (c > colIndex ? c - 1 : c), v);
+      }
+      return next;
+    };
+    this.cells = shiftLeft(this.cells);
+    this.formulas = shiftLeft(this.formulas);
+    this.richText = shiftLeft(this.richText);
+    this.validations = shiftLeft(this.validations);
+    this.notes = shiftLeft(this.notes);
+    return this;
+  }
+
   deleteRow(rowIndex) {
     const shiftDown = m => {
       const next = new Map();
@@ -343,6 +395,7 @@ class MockSpreadsheet {
   getSheets() { return Array.from(this.sheets.values()); }
   insertSheet(name) {
     const sh = new MockSheet(name);
+    sh._ss = this;
     this.sheets.set(name, sh);
     return sh;
   }
