@@ -128,6 +128,8 @@ export interface AiPreviewTableDto {
 export interface AiQueryResultDto {
   agentRequestId: string;
   mode: AiMode;
+  responseKind?: 'CHAT' | 'ANSWER' | 'DIAGNOSTIC' | 'REPAIR';
+  skillsUsed?: string[];
   summary: string;
   simpleExplanation: string;
   technicalExplanation: string;

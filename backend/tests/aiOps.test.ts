@@ -533,7 +533,7 @@ test('AI Ops unrestricted multi-model catalog, Excel totals tool & AI check endp
     });
     assert.equal(badIdPreview.status, 400);
 
-    // Greeting ("hi") completes cleanly without crashing & failing external LLM degrades gracefully instead of 500
+    // Greeting ("hi") completes cleanly as CHAT with 0 unnecessary tool steps & no diagnostic boilerplate
     const greetRes = await apiJson(
       baseUrl,
       '/api/admin/ai/query',
@@ -543,7 +543,47 @@ test('AI Ops unrestricted multi-model catalog, Excel totals tool & AI check endp
     );
     assert.equal(greetRes.status, 200);
     assert.equal((greetRes.json as { ok: boolean }).ok, true);
-    assert.match(String((greetRes.json.result as { simpleExplanation: string }).simpleExplanation), /online/i);
+    const greetBody = greetRes.json.result as {
+      responseKind?: string;
+      simpleExplanation: string;
+      steps: unknown[];
+      whatHappened: string;
+    };
+    assert.equal(greetBody.responseKind, 'CHAT');
+    assert.equal(greetBody.steps.length, 0);
+    assert.equal(greetBody.whatHappened, '');
+    assert.match(String(greetBody.simpleExplanation), /online/i);
+
+    // Google Sheets skill audit & key-based dry-run lookup (managing-google-sheets read -> decide -> dry-run)
+    const auditRes = await apiJson(
+      baseUrl,
+      '/api/admin/ai/query',
+      'POST',
+      { prompt: 'Audit Google Sheet formulas, tabs, and duplicate expenses', mode: 'AUDIT' },
+      adminToken
+    );
+    assert.equal(auditRes.status, 200);
+    const auditBody = auditRes.json.result as {
+      skillsUsed?: string[];
+      previewTable?: { rows: unknown[] };
+      evidence?: { sheetAudit?: { checkedRecords: number } };
+    };
+    assert.ok(auditBody.skillsUsed?.includes('managing-google-sheets'));
+    assert.ok((auditBody.evidence?.sheetAudit?.checkedRecords ?? 0) >= 1);
+    assert.ok((auditBody.previewTable?.rows.length ?? 0) >= 1);
+
+    const keyPreview = await apiJson(
+      baseUrl,
+      '/api/admin/ai/tools/sheets.key_update_preview',
+      'POST',
+      { reimbursementId: 'RNP-20261215-TEST02', columnHeader: 'Comments', newValue: 'Checked' },
+      adminToken
+    );
+    assert.equal(keyPreview.status, 200);
+    const keyData = keyPreview.json.data as { found: boolean; _row: number; safeWriteEligible: boolean };
+    assert.equal(keyData.found, true);
+    assert.equal(keyData._row, 9);
+    assert.equal(keyData.safeWriteEligible, true);
 
     // Even when an enabled provider has an invalid/unusable key, /api/admin/ai/query returns 200 diagnostic instead of HTTP 500
     await apiJson(

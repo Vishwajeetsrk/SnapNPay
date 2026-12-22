@@ -168,6 +168,8 @@ export interface AiPreviewTable {
 export interface AiStructuredResponse {
   agentRequestId: string;
   mode: AiMode;
+  responseKind?: 'CHAT' | 'ANSWER' | 'DIAGNOSTIC' | 'REPAIR';
+  skillsUsed?: string[];
   summary: string;
   simpleExplanation: string;
   technicalExplanation: string;

@@ -99,6 +99,7 @@ const EXTRA_MODES: Array<{ id: AiMode; label: string }> = [
 const QUICK_SHORTCUTS: Array<{ label: string; prompt: string; mode?: AiMode }> = [
   { label: "Why are today's reimbursements failing?", prompt: "Why are today's reimbursements failing?" },
   { label: "Calculate total Sheet expenses", prompt: "Calculate total expenses & breakdown across Excel sheet" },
+  { label: "Audit Sheet formulas & duplicates", prompt: "Audit Google Sheet formulas, tabs, and duplicate expenses", mode: "AUDIT" },
   { label: "Check pending receipt bills", prompt: "Run AI Vision OCR check on pending receipts" },
   { label: "Check broken receipt links", prompt: "Check broken Drive receipt links & folders" },
   { label: "Check Google Sheet formulas", prompt: "Inspect Google Sheet workbook, headers & formulas" },
@@ -201,7 +202,20 @@ function AssistantMessageCard({
 
   const toolCalls = useMemo(() => mapStepsToToolCalls(res.steps), [res.steps]);
   const hasDiagnosticSummary = Boolean(res.whatHappened || res.why || res.result);
-  const isComplexTurn = toolCalls.length > 0 || hasDiagnosticSummary || Boolean(res.nextStep);
+  const isChatTurn =
+    res.responseKind === "CHAT" ||
+    (!res.whatHappened &&
+      !res.why &&
+      toolCalls.length === 0 &&
+      !res.previewTable?.rows?.length &&
+      !(res.proposedApprovals?.length));
+  const hasStepFailures = toolCalls.some((tc) => tc.status === "FAILED" || tc.status === "WARNING");
+  const isDiagnosticTurn =
+    !isChatTurn &&
+    (res.responseKind === "DIAGNOSTIC" ||
+      res.responseKind === "REPAIR" ||
+      hasStepFailures ||
+      Boolean(res.proposedApprovals?.length));
   const summaryImpactText = toFriendlyText(res.result || res.nextStep || "");
 
   const handleCopyFullAnswer = async () => {
@@ -227,30 +241,37 @@ function AssistantMessageCard({
       <div className="flex-shrink-0 mt-1">
         <div
           className={`w-8 h-8 md:w-9 md:h-9 rounded-full flex items-center justify-center shadow-xs ${
-            isComplexTurn ? "bg-[#1A1F2E] text-white" : "bg-white border border-[#E8E6E3] text-[#1A1F2E]"
+            isDiagnosticTurn ? "bg-[#1A1F2E] text-white" : "bg-white border border-[#E8E6E3] text-[#1A1F2E]"
           }`}
         >
           <AiProviderBrandSvg provider={res.providerUsed as AiProviderId} size={18} />
         </div>
       </div>
 
-      <div className="min-w-0 flex-1 rounded-2xl border border-[#E8E6E3] bg-white p-4 sm:p-5 shadow-xs space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#F3F1EF] pb-3">
+      <div className="min-w-0 flex-1 rounded-2xl border border-[#E8E6E3] bg-white p-4 sm:p-5 shadow-xs space-y-3.5">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#F3F1EF] pb-2.5">
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-xs font-bold text-[#1A1F2E]">SnapNPay AI</span>
             <span className="inline-flex items-center gap-1 rounded-full border border-[#E8E6E3] bg-[#faf9f7] px-2 py-0.5 text-[11px] font-medium text-[#64748b]">
               {res.providerUsed}
             </span>
-            <span
-              className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold ${
-                /HIGH|CRITICAL/i.test(res.risk)
-                  ? "bg-amber-100 text-amber-900"
-                  : "bg-[#dcfce7] text-[#166534]"
-              }`}
-            >
-              <CheckCircle2 size={11} />
-              {res.risk === "LOW" || res.risk === "LEVEL_1_READ" ? "Read-only check" : `${res.risk} risk`}
-            </span>
+            {res.skillsUsed?.length ? (
+              <span className="inline-flex items-center gap-1 rounded-full border border-[#d6e4ff] bg-[#f0f5ff] px-2 py-0.5 text-[11px] font-semibold text-[#0052CC]">
+                {res.skillsUsed[0]}
+              </span>
+            ) : null}
+            {isDiagnosticTurn ? (
+              <span
+                className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+                  /HIGH|CRITICAL/i.test(res.risk)
+                    ? "bg-amber-100 text-amber-900"
+                    : "bg-[#dcfce7] text-[#166534]"
+                }`}
+              >
+                <CheckCircle2 size={11} />
+                {res.risk === "LOW" || res.risk === "LEVEL_1_READ" ? "Read-only check" : `${res.risk} risk`}
+              </span>
+            ) : null}
           </div>
           <button
             type="button"
@@ -271,29 +292,7 @@ function AssistantMessageCard({
           />
         </div>
 
-        {res.steps && res.steps.length > 0 ? (
-          <div className="flex flex-col gap-2.5 py-0.5">
-            {res.steps.slice(0, 6).map((s, idx) => {
-              const stRaw = String(s.status || "").toUpperCase();
-              const isFail = stRaw.includes("FAIL") || stRaw.includes("ERR");
-              const isWait = stRaw.includes("WARN") || stRaw.includes("STOP") || stRaw.includes("WAIT") || stRaw.includes("PENDING");
-              return (
-                <div key={`${s.label}-${idx}`} className="flex items-start gap-3 text-[14.5px]">
-                  {isFail ? (
-                    <AlertTriangle size={18} className="mt-0.5 shrink-0 text-[#dc2626]" />
-                  ) : isWait ? (
-                    <Clock size={18} className="mt-0.5 shrink-0 text-[#eab308]" />
-                  ) : (
-                    <CheckCircle2 size={18} className="mt-0.5 shrink-0 text-[#2D7F4A]" />
-                  )}
-                  <span className="font-medium text-[#64748b] leading-snug">{toFriendlyText(s.label)}</span>
-                </div>
-              );
-            })}
-          </div>
-        ) : null}
-
-        {hasDiagnosticSummary && (!res.summary || Boolean(res.previewTable?.rows?.length)) ? (
+        {isDiagnosticTurn && hasDiagnosticSummary && !res.previewTable?.rows?.length ? (
           <div className="bg-[#f0f5ff] border border-[#d6e4ff] rounded-2xl p-4 md:p-5 shadow-xs">
             <div className="space-y-3 md:space-y-3.5">
               {res.whatHappened ? (
@@ -366,28 +365,28 @@ function AssistantMessageCard({
           </div>
         ) : null}
 
-        {res.nextStep || res.whatHappened ? (
+        {isDiagnosticTurn && (res.nextStep || hasStepFailures) ? (
           <div className="flex flex-wrap items-center gap-2.5 pt-1">
             {res.nextStep ? (
               <button
                 type="button"
-                className="min-h-[44px] px-5 py-2.5 bg-[#0052CC] border border-transparent rounded-xl text-[14.5px] font-medium text-white hover:bg-[#003d99] shadow-xs transition-all flex items-center justify-center gap-2 cursor-pointer"
+                className="min-h-[42px] px-4 py-2 bg-[#0052CC] border border-transparent rounded-xl text-[13.5px] font-medium text-white hover:bg-[#003d99] shadow-xs transition-all flex items-center justify-center gap-2 cursor-pointer"
                 onClick={() => onFollowUp(`Prepare a safe fix for: ${res.nextStep}`, "FIX")}
               >
-                <Wrench size={15} />
+                <Wrench size={14} />
                 Fix Safely
               </button>
             ) : null}
             <button
               type="button"
-              className="min-h-[44px] px-5 py-2.5 bg-white border border-[#cbd5e1] rounded-xl text-[14.5px] font-medium text-[#334155] hover:bg-[#f8fafc] hover:border-[#94a3b8] hover:text-[#0052CC] transition-all flex items-center justify-center cursor-pointer"
+              className="min-h-[42px] px-4 py-2 bg-white border border-[#cbd5e1] rounded-xl text-[13.5px] font-medium text-[#334155] hover:bg-[#f8fafc] hover:border-[#94a3b8] hover:text-[#0052CC] transition-all flex items-center justify-center cursor-pointer"
               onClick={() => onFollowUp(`Diagnose deeper root cause for: ${res.summary}`, "DIAGNOSE")}
             >
               Diagnose
             </button>
             <button
               type="button"
-              className="min-h-[44px] px-5 py-2.5 bg-white border border-[#cbd5e1] rounded-xl text-[14.5px] font-medium text-[#334155] hover:bg-[#f8fafc] hover:border-[#94a3b8] hover:text-[#0052CC] transition-all flex items-center justify-center cursor-pointer"
+              className="min-h-[42px] px-4 py-2 bg-white border border-[#cbd5e1] rounded-xl text-[13.5px] font-medium text-[#334155] hover:bg-[#f8fafc] hover:border-[#94a3b8] hover:text-[#0052CC] transition-all flex items-center justify-center cursor-pointer"
               onClick={() => onFollowUp(`Explain clearly what this means for our team: ${res.summary}`, "EXPLAIN")}
             >
               Explain
@@ -398,106 +397,132 @@ function AssistantMessageCard({
         {res.proposedApprovals.map((apr) => {
           const isHighRisk = /HIGH|CRITICAL|FINANCIAL|LEVEL_3|LEVEL_4|DESTRUCTIVE/i.test(String(apr.risk || ""));
           const confirming = confirmAprId === apr.approvalId;
+          const isExecuted = apr.status === "EXECUTED";
+          const isCancelled = apr.status === "CANCELLED" || apr.status === "ROLLED_BACK";
           return (
-            <div key={apr.approvalId} className="rounded-2xl border border-amber-300 bg-amber-50 p-4">
-              <div className="text-xs font-bold uppercase tracking-wide text-amber-900">
-                Review Change • {apr.risk} Risk
+            <div
+              key={apr.approvalId}
+              className={`rounded-2xl border p-4 ${
+                isExecuted
+                  ? "border-[#86EFAC] bg-[#DCFCE7]"
+                  : isCancelled
+                    ? "border-[#E8E6E3] bg-[#faf9f7]"
+                    : "border-amber-300 bg-amber-50"
+              }`}
+            >
+              <div
+                className={`text-xs font-bold uppercase tracking-wide ${
+                  isExecuted ? "text-[#166534]" : isCancelled ? "text-[#64748b]" : "text-amber-900"
+                }`}
+              >
+                {isExecuted
+                  ? "Executed & Verified"
+                  : isCancelled
+                    ? apr.status
+                    : `Review Change • ${apr.risk} Risk`}
               </div>
               <div className="mt-1 text-sm font-bold text-[#1A1F2E]">{apr.title}</div>
               <div className="mt-2 space-y-1 text-xs text-slate-800">
                 <div><strong>Where:</strong> {toFriendlyText(apr.where)}</div>
                 <div><strong>Before:</strong> {apr.oldValue} → <strong>After:</strong> {apr.newValue}</div>
                 <div><strong>Rollback:</strong> {apr.rollbackMethod}</div>
+                {apr.executionResult ? (
+                  <div><strong>Outcome:</strong> {apr.executionResult}</div>
+                ) : null}
               </div>
-              {confirming ? (
-                <div className="mt-3 rounded-xl border border-amber-400 bg-white p-3 text-xs text-amber-950">
-                  <div className="font-bold">Confirm {apr.risk} execution?</div>
-                  <div className="mt-2 flex flex-wrap gap-2">
-                    <button
-                      type="button"
-                      className="min-h-[44px] rounded-xl border-0 bg-[#0052CC] px-4 text-xs font-semibold text-white hover:bg-[#003d99] cursor-pointer"
-                      disabled={busyKey === apr.approvalId}
-                      onClick={async () => {
-                        setConfirmAprId(null);
-                        await onDecideApproval(apr, "APPROVE");
-                      }}
-                    >
-                      Confirm &amp; Execute
-                    </button>
+              {apr.status === "PENDING" ? (
+                confirming ? (
+                  <div className="mt-3 rounded-xl border border-amber-400 bg-white p-3 text-xs text-amber-950">
+                    <div className="font-bold">Confirm {apr.risk} execution?</div>
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        className="min-h-[44px] rounded-xl border-0 bg-[#0052CC] px-4 text-xs font-semibold text-white hover:bg-[#003d99] cursor-pointer"
+                        disabled={busyKey === apr.approvalId}
+                        onClick={async () => {
+                          setConfirmAprId(null);
+                          await onDecideApproval(apr, "APPROVE");
+                        }}
+                      >
+                        Confirm &amp; Execute
+                      </button>
+                      <button
+                        type="button"
+                        className="min-h-[44px] rounded-xl border border-[#cbd5e1] bg-white px-4 text-xs font-semibold text-[#334155] cursor-pointer"
+                        onClick={() => setConfirmAprId(null)}
+                      >
+                        Go Back
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="mt-3 flex flex-wrap gap-2">
                     <button
                       type="button"
                       className="min-h-[44px] rounded-xl border border-[#cbd5e1] bg-white px-4 text-xs font-semibold text-[#334155] cursor-pointer"
-                      onClick={() => setConfirmAprId(null)}
+                      disabled={busyKey === apr.approvalId}
+                      onClick={() => void onDecideApproval(apr, "CANCEL")}
                     >
-                      Go Back
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border-0 bg-[#0052CC] px-4 text-xs font-semibold text-white hover:bg-[#003d99] cursor-pointer"
+                      disabled={busyKey === apr.approvalId}
+                      onClick={() => (isHighRisk ? setConfirmAprId(apr.approvalId) : void onDecideApproval(apr, "APPROVE"))}
+                    >
+                      <CheckCircle2 size={14} /> Approve &amp; Execute
                     </button>
                   </div>
-                </div>
-              ) : (
-                <div className="mt-3 flex flex-wrap gap-2">
-                  <button
-                    type="button"
-                    className="min-h-[44px] rounded-xl border border-[#cbd5e1] bg-white px-4 text-xs font-semibold text-[#334155] cursor-pointer"
-                    disabled={busyKey === apr.approvalId}
-                    onClick={() => void onDecideApproval(apr, "CANCEL")}
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="button"
-                    className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border-0 bg-[#0052CC] px-4 text-xs font-semibold text-white hover:bg-[#003d99] cursor-pointer"
-                    disabled={busyKey === apr.approvalId}
-                    onClick={() => (isHighRisk ? setConfirmAprId(apr.approvalId) : void onDecideApproval(apr, "APPROVE"))}
-                  >
-                    <CheckCircle2 size={14} /> Approve &amp; Execute
-                  </button>
-                </div>
-              )}
+                )
+              ) : null}
             </div>
           );
         })}
 
         {toolCalls.length > 0 ? <ToolCallsSection toolCalls={toolCalls} /> : null}
 
-        <div className="pt-1">
-          <button
-            type="button"
-            aria-expanded={techOpen}
-            className="inline-flex min-h-[38px] cursor-pointer items-center gap-1 border-0 bg-transparent p-0 text-xs font-semibold text-[#64748b] hover:text-[#1A1F2E]"
-            onClick={() => setTechOpen((v) => !v)}
-          >
-            {techOpen ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
-            Technical details
-          </button>
+        {!isChatTurn && (res.technicalExplanation || res.readyPrompt) ? (
+          <div className="pt-1">
+            <button
+              type="button"
+              aria-expanded={techOpen}
+              className="inline-flex min-h-[38px] cursor-pointer items-center gap-1 border-0 bg-transparent p-0 text-xs font-semibold text-[#64748b] hover:text-[#1A1F2E]"
+              onClick={() => setTechOpen((v) => !v)}
+            >
+              {techOpen ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+              Technical details
+            </button>
 
-          {techOpen ? (
-            <div className="mt-2 space-y-2 rounded-2xl border border-[#E8E6E3] bg-white p-3.5 text-xs text-[#64748b]">
-              <div className="text-[#1A1F2E]"><strong>Request ID:</strong> {res.agentRequestId}</div>
-              <div className="text-[#1A1F2E]"><strong>Model:</strong> {res.providerUsed} • {res.modelUsed}</div>
-              {res.technicalExplanation ? (
-                <div className="whitespace-pre-wrap leading-relaxed text-[#64748b]">{res.technicalExplanation}</div>
-              ) : null}
-              {res.readyPrompt ? (
-                <div className="mt-2 rounded-xl border border-[#E8E6E3] bg-[#faf9f7] p-2.5">
-                  <div className="mb-1 flex items-center justify-between gap-2 text-[#1A1F2E]">
-                    <strong>Prompt for {res.readyPrompt.targetTool}</strong>
-                    <button
-                      type="button"
-                      className="inline-flex min-h-[30px] items-center gap-1 rounded-lg border border-[#cbd5e1] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#1A1F2E] cursor-pointer"
-                      onClick={() => {
-                        void navigator.clipboard.writeText(res.readyPrompt!.promptText);
-                        onCopySuccess("Copied prompt.");
-                      }}
-                    >
-                      <Copy size={12} /> Copy
-                    </button>
+            {techOpen ? (
+              <div className="mt-2 space-y-2 rounded-2xl border border-[#E8E6E3] bg-white p-3.5 text-xs text-[#64748b]">
+                <div className="text-[#1A1F2E]"><strong>Request ID:</strong> {res.agentRequestId}</div>
+                <div className="text-[#1A1F2E]"><strong>Model:</strong> {res.providerUsed} • {res.modelUsed}</div>
+                {res.technicalExplanation ? (
+                  <div className="whitespace-pre-wrap leading-relaxed text-[#64748b]">{res.technicalExplanation}</div>
+                ) : null}
+                {res.readyPrompt ? (
+                  <div className="mt-2 rounded-xl border border-[#E8E6E3] bg-[#faf9f7] p-2.5">
+                    <div className="mb-1 flex items-center justify-between gap-2 text-[#1A1F2E]">
+                      <strong>Prompt for {res.readyPrompt.targetTool}</strong>
+                      <button
+                        type="button"
+                        className="inline-flex min-h-[30px] items-center gap-1 rounded-lg border border-[#cbd5e1] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#1A1F2E] cursor-pointer"
+                        onClick={() => {
+                          void navigator.clipboard.writeText(res.readyPrompt!.promptText);
+                          onCopySuccess("Copied prompt.");
+                        }}
+                      >
+                        <Copy size={12} /> Copy
+                      </button>
+                    </div>
+                    <pre className="m-0 whitespace-pre-wrap text-[11.5px] text-[#64748b]">{res.readyPrompt.promptText}</pre>
                   </div>
-                  <pre className="m-0 whitespace-pre-wrap text-[11.5px] text-[#64748b]">{res.readyPrompt.promptText}</pre>
-                </div>
-              ) : null}
-            </div>
-          ) : null}
-        </div>
+                ) : null}
+              </div>
+            ) : null}
+          </div>
+        ) : null}
       </div>
     </div>
   );
@@ -660,6 +685,20 @@ export function AiOperationsView() {
     setErr("");
     try {
       const res = await aiOpsWebApi.decideApproval(approval.approvalId, decision);
+      setConversation((prev) =>
+        prev.map((turn) => {
+          if (!turn.result?.proposedApprovals?.length) return turn;
+          return {
+            ...turn,
+            result: {
+              ...turn.result,
+              proposedApprovals: turn.result.proposedApprovals.map((a) =>
+                a.approvalId === approval.approvalId ? res.approval : a
+              ),
+            },
+          };
+        })
+      );
       setNotice(`${res.approval.title}: ${res.approval.status}`);
       await reloadOverview();
     } catch (e) {

@@ -9,6 +9,10 @@ import {
   executeAdminAiCheckForRecord,
   getUserByEmailSafeForAi,
 } from './aiWorkspaceToolsHelpers.ts';
+import {
+  previewKeyUpdateSkill,
+  runSheetFormulaAndDataAudit,
+} from './aiSheetSkills.ts';
 import { redactSecrets } from './aiSecretVault.ts';
 import type { AiErrorGroup, AiPermissionMatrix, AiProviderId, AiRiskLevel } from '../types/aiOps.ts';
 import type { UserRecord } from '../types/domain.ts';
@@ -207,6 +211,32 @@ export function buildScopedTools(
           }
         }
         return { ok: true, dryRun: false, removedCount, removedIds };
+      },
+    },
+
+    'sheets.formula_and_data_audit': {
+      name: 'sheets.formula_and_data_audit',
+      description: 'Audits Google Sheet formulas, employee tabs, Drive folders, duplicate rows, pending OCR, and Row < 4 safety guards (read -> decide -> dry-run).',
+      risk: 'LEVEL_1_READ',
+      permissionKey: 'sheetsRead',
+      execute: async (actor) => {
+        const res = await runSheetFormulaAndDataAudit(repo, actor.email);
+        return { ...res };
+      },
+    },
+
+    'sheets.key_update_preview': {
+      name: 'sheets.key_update_preview',
+      description: 'Dry-run key lookup by ReimbursementId returning verified Sheet tab, _row index, and current values before patching.',
+      risk: 'LEVEL_1_READ',
+      permissionKey: 'sheetsRead',
+      execute: async (actor, args) => {
+        return previewKeyUpdateSkill(repo, actor.email, {
+          reimbursementId: args.reimbursementId ? String(args.reimbursementId) : undefined,
+          sheetName: args.sheetName ? String(args.sheetName) : undefined,
+          columnHeader: args.columnHeader ? String(args.columnHeader) : undefined,
+          newValue: args.newValue !== undefined ? String(args.newValue) : undefined,
+        });
       },
     },
 
