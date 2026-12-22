@@ -552,7 +552,17 @@ function doPost(e) {
     const actor = resolveBridgeActor_(body.actorEmail, runtime, ss);
 
     if (action === 'bootstrap') {
-      const listsMeta = typeof readListRowsWithMeta_ === 'function' ? readListRowsWithMeta_(ss, false) : [];
+      let listsMeta = typeof readListRowsWithMeta_ === 'function' ? readListRowsWithMeta_(ss, false) : [];
+      if (typeof importDropdownsSheetIntoLists_ === 'function') {
+        const hasCci = listsMeta.some(function(x) { return String(x.field || '').toLowerCase().indexOf('cci') !== -1; });
+        if (!listsMeta.length || !hasCci) {
+          try {
+            if (importDropdownsSheetIntoLists_(ss) > 0) {
+              listsMeta = readListRowsWithMeta_(ss, false);
+            }
+          } catch (ignore) {}
+        }
+      }
       const userWithLinks = Object.assign({}, actor, {
         userId: actor.email,
         sheetUrl: actor.sheetName && typeof buildEmployeeSheetRowUrl_ === 'function'
@@ -613,7 +623,17 @@ function doPost(e) {
 
     if (action === 'listDropdowns') {
       const includeInactive = Boolean(payload.includeInactive) && isAdmin_(actor, runtime);
-      const all = readListRowsWithMeta_(ss, includeInactive);
+      let all = readListRowsWithMeta_(ss, includeInactive);
+      if (typeof importDropdownsSheetIntoLists_ === 'function') {
+        const hasCci = all.some(function(x) { return String(x.field || '').toLowerCase().indexOf('cci') !== -1; });
+        if (!all.length || !hasCci) {
+          try {
+            if (importDropdownsSheetIntoLists_(ss) > 0) {
+              all = readListRowsWithMeta_(ss, includeInactive);
+            }
+          } catch (ignore) {}
+        }
+      }
       return bridgeJsonResponse_({
         ok: true,
         data: includeInactive ? all : all.filter(function(x) { return x.active; })
@@ -649,10 +669,29 @@ function doPost(e) {
       requireBridgeAdmin_(actor, runtime);
       const patch = payload.patch || payload;
       return withScriptLock_(function() {
+        let targetSs = ss;
+        if (patch.workspaceSpreadsheetId !== undefined && String(patch.workspaceSpreadsheetId || '').trim()) {
+          const newSsId = extractDriveId_(patch.workspaceSpreadsheetId || '', false);
+          if (newSsId && newSsId !== ss.getId()) {
+            targetSs = SpreadsheetApp.openById(newSsId);
+            if (typeof setConfigProperty_ === 'function') {
+              setConfigProperty_(CONFIG_KEYS.SPREADSHEET_ID, newSsId);
+            }
+            if (typeof setupSnapNPay === 'function') {
+              setupSnapNPay(targetSs);
+            }
+            if (typeof upsertUserRecord_ === 'function' && actor && actor.email) {
+              const existingInTarget = typeof getUserRecordByEmail_ === 'function' ? getUserRecordByEmail_(actor.email, targetSs) : null;
+              if (!existingInTarget) {
+                upsertUserRecord_(actor.email, Object.assign({}, actor, { active: true }), targetSs);
+              }
+            }
+          }
+        }
         const getOrCreateKeyValueSheet_ = function(sheetName) {
-          let sh = ss.getSheetByName(sheetName);
+          let sh = targetSs.getSheetByName(sheetName);
           if (!sh) {
-            sh = ss.insertSheet(sheetName);
+            sh = targetSs.insertSheet(sheetName);
             sh.getRange(1, 1, 1, 4).setValues([['Key', 'Value', 'UpdatedAt', 'UpdatedBy']]);
             sh.getRange(1, 1, 1, 4).setFontWeight('bold');
           }
@@ -724,10 +763,10 @@ function doPost(e) {
             upsertKeyValueSheet_(intSheet, intUpdates, function() { return { UpdatedAt: nowIso_(), UpdatedBy: actor.email }; });
           }
         }
-        const nextVer = bumpConfigVersion_(ss, actor.email);
+        const nextVer = bumpConfigVersion_(targetSs, actor.email);
         if (typeof invalidateAllSnapNPayCaches_ === 'function') invalidateAllSnapNPayCaches_();
-        appendAudit_('SYSTEM-CONFIG', actor.email, 'BRANDING_UPDATED', '', nextVer, 'Updated via bridge API', ss);
-        return bridgeJsonResponse_({ ok: true, data: getPublicBootstrapConfig_(getRuntimeSettings_(ss, true)) });
+        appendAudit_('SYSTEM-CONFIG', actor.email, 'BRANDING_UPDATED', '', nextVer, 'Updated via bridge API', targetSs);
+        return bridgeJsonResponse_({ ok: true, data: getPublicBootstrapConfig_(getRuntimeSettings_(targetSs, true)) });
       });
     }
 

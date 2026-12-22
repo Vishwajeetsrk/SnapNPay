@@ -230,17 +230,23 @@ async function verifyFirebaseIdToken(idToken, env) {
   }
   return verifyFirebaseTokenWithPublicCerts(idToken, projectId);
 }
-async function syncFirebaseAuthUser(env, email, name, active, _role) {
+async function syncFirebaseAuthUser(env, email, name, active, _role, password) {
   const hasAdmin = await ensureFirebaseAdmin(env);
-  if (!hasAdmin || !firebaseAdminAuth) return { synced: false };
+  if (!hasAdmin || !firebaseAdminAuth) {
+    if (password) {
+      throw new Error("Firebase Admin SDK is not configured on the server to set user passwords. Use Reset Password email or configure FIREBASE_SERVICE_ACCOUNT_JSON.");
+    }
+    return { synced: false };
+  }
   try {
     try {
       const existing = await firebaseAdminAuth.getUserByEmail(email);
       await firebaseAdminAuth.updateUser(existing.uid, {
         displayName: name,
-        disabled: !active
+        disabled: !active,
+        ...password ? { password, emailVerified: true } : {}
       });
-      return { synced: true, uid: existing.uid };
+      return { synced: true, uid: existing.uid, passwordUpdated: Boolean(password) };
     } catch (lookupErr) {
       const code = lookupErr?.code || "";
       if (code === "auth/user-not-found") {
@@ -248,15 +254,20 @@ async function syncFirebaseAuthUser(env, email, name, active, _role) {
           email,
           displayName: name,
           disabled: !active,
-          emailVerified: false
+          emailVerified: Boolean(password),
+          ...password ? { password } : {}
         });
-        return { synced: true, uid: created.uid };
+        return { synced: true, uid: created.uid, passwordUpdated: Boolean(password) };
       }
       throw lookupErr;
     }
   } catch (err) {
-    console.warn("[firebase] syncFirebaseAuthUser skipped:", err instanceof Error ? err.message : err);
-    return { synced: false };
+    const msg = err instanceof Error ? err.message : String(err);
+    if (password) {
+      throw new Error(`Unable to set Firebase password: ${msg}`);
+    }
+    console.warn("[firebase] syncFirebaseAuthUser skipped:", msg);
+    return { synced: false, error: msg };
   }
 }
 async function generateFirebasePasswordResetLink(env, email, name, role) {
@@ -1954,9 +1965,26 @@ var AdminService = class {
       throw new ValidationError(`Invalid role "${roleRaw}".`);
     }
     const active = parseBoolInput(payload.active, true);
+    const rawPassword = typeof payload.password === "string" ? payload.password : "";
+    if (rawPassword && rawPassword.length < 6) {
+      throw new ValidationError("Password must be at least 6 characters.");
+    }
     const existing = await this.repo.findUserByEmail(email);
     if (this.env) {
-      await syncFirebaseAuthUser(this.env, email, name, active, roleRaw);
+      try {
+        await syncFirebaseAuthUser(
+          this.env,
+          email,
+          name,
+          active,
+          roleRaw,
+          rawPassword || void 0
+        );
+      } catch (pwErr) {
+        if (rawPassword) {
+          throw new ValidationError(pwErr instanceof Error ? pwErr.message : "Unable to set password.");
+        }
+      }
     }
     const saved = await this.repo.upsertUser({
       userId: existing?.userId || email,

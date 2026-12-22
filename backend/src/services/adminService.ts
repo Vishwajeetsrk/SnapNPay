@@ -56,10 +56,27 @@ export class AdminService {
       throw new ValidationError(`Invalid role "${roleRaw}".`);
     }
     const active = parseBoolInput(payload.active, true);
+    const rawPassword = typeof payload.password === 'string' ? payload.password : '';
+    if (rawPassword && rawPassword.length < 6) {
+      throw new ValidationError('Password must be at least 6 characters.');
+    }
 
     const existing = await this.repo.findUserByEmail(email);
     if (this.env) {
-      await syncFirebaseAuthUser(this.env, email, name, active, roleRaw as UserRole);
+      try {
+        await syncFirebaseAuthUser(
+          this.env,
+          email,
+          name,
+          active,
+          roleRaw as UserRole,
+          rawPassword || undefined
+        );
+      } catch (pwErr) {
+        if (rawPassword) {
+          throw new ValidationError(pwErr instanceof Error ? pwErr.message : 'Unable to set password.');
+        }
+      }
     }
 
     const saved = await this.repo.upsertUser({

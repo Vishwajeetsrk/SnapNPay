@@ -133,8 +133,20 @@ function getOptionsForFieldMobile(
     if (Array.isArray(byFieldMap[fieldName]) && byFieldMap[fieldName].length > 0) {
       return byFieldMap[fieldName];
     }
+    const norm = (s: string) => String(s || '').trim().toLowerCase().replace(/[^a-z0-9]+/g, '');
+    const targetNorm = norm(fieldName);
+    const aliasGroup =
+      targetNorm.includes('cci')
+        ? ['cciname', 'nameofcci', 'cci', 'ccis']
+        : targetNorm.includes('type') || targetNorm.includes('expense')
+          ? ['typeofexpense', 'expensetype', 'type']
+          : targetNorm.includes('transport')
+            ? ['modeoftransport', 'transport', 'transportmode']
+            : targetNorm.includes('project')
+              ? ['projectadmin', 'project']
+              : [targetNorm];
     for (const k of Object.keys(byFieldMap)) {
-      if (k.trim().toLowerCase() === target && Array.isArray(byFieldMap[k]) && byFieldMap[k].length > 0) {
+      if ((k.trim().toLowerCase() === target || aliasGroup.includes(norm(k))) && Array.isArray(byFieldMap[k]) && byFieldMap[k].length > 0) {
         return byFieldMap[k];
       }
     }

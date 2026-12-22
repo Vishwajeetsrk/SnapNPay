@@ -73,9 +73,8 @@ const LIST_HEADERS = [
   'Notes'
 ];
 
-function setupSnapNPay() {
-  assertConfigured_();
-  const ss = getMainSpreadsheet_();
+function setupSnapNPay(targetSs) {
+  const ss = targetSs || (assertConfigured_(), getMainSpreadsheet_());
 
   ensureSheetWithHeaders_(ss, SHEETS.USERS, USER_HEADERS);
   ensureSheetWithHeaders_(ss, SHEETS.REGISTRY, REGISTRY_HEADERS);
@@ -104,44 +103,159 @@ function setupSnapNPay() {
   };
 }
 
-function importDropdownsSheetIntoLists_(ss) {
-  const listsSh = ss.getSheetByName(SHEETS.LISTS);
-  const ddSh = ss.getSheetByName('SnapNPay_Dropdowns');
-  if (!listsSh || !ddSh || listsSh.getLastRow() > 1 || ddSh.getLastRow() < 2) return 0;
+function canonicalListFieldName_(rawField) {
+  const clean = String(rawField || '').trim();
+  const norm = clean.toLowerCase().replace(/[^a-z0-9]+/g, '');
+  if (!norm) return '';
+  if (norm === 'cciname' || norm === 'nameofcci' || norm === 'cci' || norm === 'ccis') return 'CCI Name';
+  if (norm === 'typeofexpense' || norm === 'expensetype' || norm === 'type') return 'Type of expense';
+  if (norm === 'location' || norm === 'locations' || norm === 'city') return 'Location';
+  if (norm === 'modeoftransport' || norm === 'transport' || norm === 'transportmode') return 'Mode of transport';
+  if (norm === 'projectadmin' || norm === 'project') return 'Project/Admin';
+  return clean;
+}
 
-  const lastCol = Math.max(1, ddSh.getLastColumn());
-  const headers = ddSh.getRange(1, 1, 1, lastCol).getValues()[0];
-  const values = ddSh.getRange(2, 1, ddSh.getLastRow() - 1, lastCol).getValues();
-  const rowsToWrite = [];
-  const now = nowIso_();
+function collectSheetDropdownFallbackOptions_(ss) {
+  const collected = {};
+  const addVal = function(fieldName, val) {
+    const canon = canonicalListFieldName_(fieldName);
+    const v = String(val || '').trim();
+    if (!canon || !v || v.length > 140) return;
+    if (!collected[canon]) collected[canon] = [];
+    if (collected[canon].indexOf(v) === -1) collected[canon].push(v);
+  };
+  if (!ss || typeof ss.getSheets !== 'function') return collected;
 
-  for (let c = 0; c < headers.length; c++) {
-    const fieldName = String(headers[c] || '').trim();
-    if (!fieldName) continue;
-    let sort = 1;
-    for (let r = 0; r < values.length; r++) {
-      const val = String(values[r][c] || '').trim();
-      if (!val) continue;
-      const id = 'LST-' + Date.now().toString(36).toUpperCase() + '-' + rowsToWrite.length;
-      rowsToWrite.push([
-        fieldName,
-        val,
-        true,
-        'IMPORT',
-        id,
-        val,
-        sort++,
-        now,
-        now,
-        'setupSnapNPay',
-        'setupSnapNPay',
-        false,
-        ''
-      ]);
+  const sheets = ss.getSheets();
+  const candidates = [];
+  for (let i = 0; i < sheets.length; i++) {
+    const name = String(sheets[i].getName() || '');
+    if (name.indexOf('SnapNPay_') === 0) continue;
+    if (/template/i.test(name)) candidates.unshift(sheets[i]);
+    else candidates.push(sheets[i]);
+  }
+
+  for (let sIdx = 0; sIdx < Math.min(candidates.length, 6); sIdx++) {
+    const sh = candidates[sIdx];
+    const lastRow = sh.getLastRow();
+    const lastCol = Math.max(1, sh.getLastColumn());
+    if (lastRow < 2) continue;
+    const hdrInfo = typeof normalizeHeaderMap_ === 'function' ? normalizeHeaderMap_(sh) : { headerRow: 2, row1Map: {}, map: {} };
+    const hRow = Math.min(lastRow, Math.max(1, hdrInfo.headerRow || 2));
+    const hdrs = sh.getRange(hRow, 1, 1, lastCol).getValues()[0] || [];
+
+    // 1. Check row 4 DataValidation rules on primary columns
+    const dvRow = Math.min(lastRow, hRow + 2);
+    if (dvRow >= hRow + 1) {
+      try {
+        const dvs = sh.getRange(dvRow, 1, 1, Math.min(15, lastCol)).getDataValidations()[0] || [];
+        for (let c = 0; c < dvs.length; c++) {
+          const dv = dvs[c];
+          if (!dv || typeof dv.getCriteriaType !== 'function') continue;
+          const canon = canonicalListFieldName_(hdrs[c] || '');
+          if (!canon) continue;
+          const crit = String(dv.getCriteriaType());
+          const vals = dv.getCriteriaValues ? dv.getCriteriaValues() : [];
+          if (crit === 'VALUE_IN_LIST' && Array.isArray(vals[0])) {
+            vals[0].forEach(function(item) { addVal(canon, item); });
+          } else if (crit === 'VALUE_IN_RANGE' && vals[0] && typeof vals[0].getValues === 'function') {
+            vals[0].getValues().forEach(function(rowArr) { addVal(canon, rowArr[0]); });
+          }
+        }
+      } catch (ignore) {}
+    }
+
+    // 2. Check side-table headers in the sheet (e.g. "Name of CCI" in col U)
+    for (let c = 0; c < hdrs.length; c++) {
+      const hText = String(hdrs[c] || '').trim();
+      if (!/^(name\s+of\s+cci|cci\s*name|ccis?)$/i.test(hText)) continue;
+      if (c < 11) continue; // Only side lookup columns, not main transaction column
+      const maxLookupRows = Math.min(lastRow - hRow, 120);
+      if (maxLookupRows <= 0) continue;
+      const colVals = sh.getRange(hRow + 1, c + 1, maxLookupRows, 1).getValues();
+      colVals.forEach(function(rArr) {
+        const val = String(rArr[0] || '').trim();
+        if (val && !/^(side table|total|raised on)/i.test(val)) {
+          addVal('CCI Name', val);
+        }
+      });
     }
   }
+  return collected;
+}
+
+function importDropdownsSheetIntoLists_(ss) {
+  const listsSh = ss.getSheetByName(SHEETS.LISTS);
+  if (!listsSh) return 0;
+
+  const existingSet = {};
+  const existingFields = {};
+  const existingMeta = typeof readListRowsWithMeta_ === 'function' ? readListRowsWithMeta_(ss, false) : [];
+  existingMeta.forEach(function(item) {
+    const fCanon = canonicalListFieldName_(item.field);
+    existingFields[fCanon] = true;
+    existingSet[fCanon.toLowerCase() + '||' + String(item.value || '').trim().toLowerCase()] = true;
+  });
+
+  const rowsToWrite = [];
+  const now = nowIso_();
+  let sortBase = existingMeta.length + 1;
+  const pushMissing = function(fieldName, val, sourceTag) {
+    const fCanon = canonicalListFieldName_(fieldName);
+    const vClean = String(val || '').trim();
+    if (!fCanon || !vClean) return;
+    const key = fCanon.toLowerCase() + '||' + vClean.toLowerCase();
+    if (existingSet[key]) return;
+    existingSet[key] = true;
+    existingFields[fCanon] = true;
+    const id = 'LST-' + Date.now().toString(36).toUpperCase() + '-' + (sortBase + rowsToWrite.length);
+    rowsToWrite.push([
+      fCanon,
+      vClean,
+      true,
+      sourceTag || 'IMPORT',
+      id,
+      vClean,
+      sortBase++,
+      now,
+      now,
+      'setupSnapNPay',
+      'setupSnapNPay',
+      false,
+      ''
+    ]);
+  };
+
+  const ddSh = ss.getSheetByName('SnapNPay_Dropdowns');
+  if (ddSh && ddSh.getLastRow() >= 2) {
+    const lastCol = Math.max(1, ddSh.getLastColumn());
+    const headers = ddSh.getRange(1, 1, 1, lastCol).getValues()[0];
+    const values = ddSh.getRange(2, 1, ddSh.getLastRow() - 1, lastCol).getValues();
+    for (let c = 0; c < headers.length; c++) {
+      const fieldName = canonicalListFieldName_(headers[c] || '');
+      if (!fieldName) continue;
+      for (let r = 0; r < values.length; r++) {
+        pushMissing(fieldName, values[r][c], 'IMPORT');
+      }
+    }
+  }
+
+  // Fallback for sheets that use DataValidation or side lookup tables instead of SnapNPay_Dropdowns
+  const coreFields = ['Type of expense', 'Location', 'CCI Name', 'Mode of transport', 'Project/Admin'];
+  const missingCore = coreFields.some(function(f) { return !existingFields[f]; });
+  if (missingCore) {
+    const fallbackMap = collectSheetDropdownFallbackOptions_(ss);
+    Object.keys(fallbackMap).forEach(function(fName) {
+      if (existingFields[fName]) return;
+      (fallbackMap[fName] || []).forEach(function(val) {
+        pushMissing(fName, val, 'IMPORT');
+      });
+    });
+  }
+
   if (rowsToWrite.length > 0) {
-    listsSh.getRange(2, 1, rowsToWrite.length, LIST_HEADERS.length).setValues(rowsToWrite);
+    const startRow = Math.max(2, listsSh.getLastRow() + 1);
+    listsSh.getRange(startRow, 1, rowsToWrite.length, LIST_HEADERS.length).setValues(rowsToWrite);
     if (typeof cacheRemove_ === 'function') cacheRemove_(CACHE_KEYS_.LISTS);
   }
   return rowsToWrite.length;
@@ -412,13 +526,17 @@ function readListRowsWithMeta_(ss, includeUsage) {
   const values = sh.getRange(2, 1, sh.getLastRow() - 1, lastCol).getValues();
   const usageMap = includeUsage ? computeListUsageCounts_(ss) : {};
 
-  const idxOf = function(name, fallback) {
-    return hMap[name] !== undefined ? hMap[name] : fallback;
+  const idxOf = function(names, fallback) {
+    const arr = Array.isArray(names) ? names : [names];
+    for (let i = 0; i < arr.length; i++) {
+      if (hMap[arr[i]] !== undefined) return hMap[arr[i]];
+    }
+    return fallback;
   };
-  const cField = idxOf('field', 0);
-  const cValue = idxOf('value', 1);
-  const cActive = idxOf('active', 2);
-  const cSource = idxOf('source', 3);
+  const cField = idxOf(['field', 'category', 'listname', 'fieldname'], 0);
+  const cValue = idxOf(['value', 'label', 'option', 'name'], 1);
+  const cActive = idxOf(['active', 'enabled', 'status'], 2);
+  const cSource = idxOf(['source'], 3);
   const cId = hMap['id'];
   const cLabel = hMap['displaylabel'];
   const cSort = hMap['sortorder'];

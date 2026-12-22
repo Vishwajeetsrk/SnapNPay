@@ -6,6 +6,8 @@ import {
   Bot,
   CheckCircle2,
   ExternalLink,
+  Eye,
+  EyeOff,
   FolderOpen,
   HeartPulse,
   ListChecks,
@@ -178,6 +180,8 @@ export function AdminConsole({
   const [uFolder, setUFolder] = useState('');
   const [uNotesFolder, setUNotesFolder] = useState('');
   const [uProject, setUProject] = useState('');
+  const [uPassword, setUPassword] = useState('');
+  const [showUPassword, setShowUPassword] = useState(false);
   const [uActive, setUActive] = useState(true);
   const [provReport, setProvReport] = useState<Awaited<ReturnType<typeof webApi.adminProvisionWorkspace>>['result'] | null>(null);
 
@@ -592,6 +596,31 @@ export function AdminConsole({
             <div className="field"><label>Bills Drive Folder ID (or URL)</label><input className="input" value={uFolder} onChange={(e) => setUFolder(e.target.value)} placeholder="Paste Bills folder ID or link" /></div>
             <div className="field"><label>GPay / Notes Folder ID (or URL)</label><input className="input" value={uNotesFolder} onChange={(e) => setUNotesFolder(e.target.value)} placeholder="Paste Notes folder ID or link" /></div>
             <div className="field"><label>Default Project (Autofill)</label><input className="input" value={uProject} onChange={(e) => setUProject(e.target.value)} placeholder="Optional project default" /></div>
+            <div className="field">
+              <label>Sign-In Password (Optional • min 6 chars)</label>
+              <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                <input
+                  type={showUPassword ? 'text' : 'password'}
+                  className="input"
+                  value={uPassword}
+                  onChange={(e) => setUPassword(e.target.value)}
+                  placeholder="Leave blank to keep unchanged / use Reset Password"
+                  autoComplete="new-password"
+                />
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  style={{ minHeight: 40, padding: '0 10px' }}
+                  aria-label={showUPassword ? 'Hide password' : 'Show password'}
+                  onClick={() => setShowUPassword((v) => !v)}
+                >
+                  {showUPassword ? <EyeOff size={15} /> : <Eye size={15} />}
+                </button>
+              </div>
+              <div className="muted" style={{ fontSize: 11.5, marginTop: 4 }}>
+                Stored securely in Firebase Authentication only (never written to Google Sheet).
+              </div>
+            </div>
             <div className="toggle-row">
               <span>Account Active (can sign in &amp; sync)</span>
               <input type="checkbox" checked={uActive} onChange={(e) => setUActive(e.target.checked)} />
@@ -610,6 +639,10 @@ export function AdminConsole({
                   setErr('Enter Full Name before saving.');
                   return;
                 }
+                if (uPassword && uPassword.length < 6) {
+                  setErr('Password must be at least 6 characters.');
+                  return;
+                }
                 setBusyAction('save_user');
                 try {
                   await webApi.adminSaveUser({
@@ -621,8 +654,10 @@ export function AdminConsole({
                     driveFolderId: uFolder,
                     notesFolderId: uNotesFolder,
                     defaultProject: uProject,
+                    ...(uPassword ? { password: uPassword } : {}),
                     active: uActive,
                   });
+                  const hadPassword = Boolean(uPassword);
                   setUEmail('');
                   setEditingOldEmail('');
                   setUName('');
@@ -630,8 +665,13 @@ export function AdminConsole({
                   setUFolder('');
                   setUNotesFolder('');
                   setUProject('');
+                  setUPassword('');
                   setUActive(true);
-                  setMsg('User saved & synced across Web, Android, and iOS.');
+                  setMsg(
+                    hadPassword
+                      ? 'User & password saved in Firebase Auth and synced across Web, Android, and iOS.'
+                      : 'User saved & synced across Web, Android, and iOS.'
+                  );
                   await refreshTab('USERS');
                   onConfigMutated();
                 } catch (e) {

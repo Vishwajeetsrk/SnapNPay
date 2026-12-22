@@ -22,8 +22,17 @@ let firebaseAppInitialized = false;
 let firebaseAdminAuth: {
   verifyIdToken(token: string, checkRevoked?: boolean): Promise<Record<string, unknown>>;
   getUserByEmail(email: string): Promise<{ uid: string; disabled: boolean }>;
-  createUser(props: { email: string; displayName?: string; disabled?: boolean; emailVerified?: boolean }): Promise<{ uid: string }>;
-  updateUser(uid: string, props: { displayName?: string; disabled?: boolean }): Promise<unknown>;
+  createUser(props: {
+    email: string;
+    displayName?: string;
+    password?: string;
+    disabled?: boolean;
+    emailVerified?: boolean;
+  }): Promise<{ uid: string }>;
+  updateUser(
+    uid: string,
+    props: { displayName?: string; password?: string; disabled?: boolean; emailVerified?: boolean }
+  ): Promise<unknown>;
   generatePasswordResetLink(email: string): Promise<string>;
 } | null = null;
 let firebaseAdminMessaging: {
@@ -208,10 +217,16 @@ export async function syncFirebaseAuthUser(
   email: string,
   name: string,
   active: boolean,
-  _role: UserRole
-): Promise<{ synced: boolean; uid?: string }> {
+  _role: UserRole,
+  password?: string
+): Promise<{ synced: boolean; uid?: string; passwordUpdated?: boolean; error?: string }> {
   const hasAdmin = await ensureFirebaseAdmin(env);
-  if (!hasAdmin || !firebaseAdminAuth) return { synced: false };
+  if (!hasAdmin || !firebaseAdminAuth) {
+    if (password) {
+      throw new Error('Firebase Admin SDK is not configured on the server to set user passwords. Use Reset Password email or configure FIREBASE_SERVICE_ACCOUNT_JSON.');
+    }
+    return { synced: false };
+  }
 
   try {
     try {
@@ -219,8 +234,9 @@ export async function syncFirebaseAuthUser(
       await firebaseAdminAuth.updateUser(existing.uid, {
         displayName: name,
         disabled: !active,
+        ...(password ? { password, emailVerified: true } : {}),
       });
-      return { synced: true, uid: existing.uid };
+      return { synced: true, uid: existing.uid, passwordUpdated: Boolean(password) };
     } catch (lookupErr) {
       const code = (lookupErr as { code?: string })?.code || '';
       if (code === 'auth/user-not-found') {
@@ -228,15 +244,20 @@ export async function syncFirebaseAuthUser(
           email,
           displayName: name,
           disabled: !active,
-          emailVerified: false,
+          emailVerified: Boolean(password),
+          ...(password ? { password } : {}),
         });
-        return { synced: true, uid: created.uid };
+        return { synced: true, uid: created.uid, passwordUpdated: Boolean(password) };
       }
       throw lookupErr;
     }
   } catch (err) {
-    console.warn('[firebase] syncFirebaseAuthUser skipped:', err instanceof Error ? err.message : err);
-    return { synced: false };
+    const msg = err instanceof Error ? err.message : String(err);
+    if (password) {
+      throw new Error(`Unable to set Firebase password: ${msg}`);
+    }
+    console.warn('[firebase] syncFirebaseAuthUser skipped:', msg);
+    return { synced: false, error: msg };
   }
 }
 
