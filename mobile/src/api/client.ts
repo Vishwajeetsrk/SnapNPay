@@ -276,4 +276,9 @@ export const mobileApi = {
     apiRequest<{
       report: { totalRecords: number; totalAmount: number; byCategory: Record<string, { count: number; amount: number }> };
     }>('/api/reports'),
+  getAuthConfig: () =>
+    apiRequest<{
+      ok?: boolean;
+      googleClientId?: string;
+    }>('/api/auth/config', {}, 15000),
 };

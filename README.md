@@ -403,7 +403,7 @@ Before any production launch, live verification is still required for Firebase A
 | **Backend API (`backend/` + `web/api/index.mjs`)** | `tsc --noEmit` + test suites (`npm --prefix backend run verify`) | Bundled via `esbuild` into `web/api/index.mjs`; multi-provider Vision OCR, deterministic INR sums, authenticated `GET /api/documents/file/:fileId` Drive preview proxy & 5s / `?refresh=1` Sheet deletion cache |
 | **Web Portal (`web/`)** | `tsc --noEmit` + `vite build` + 2 test suites (`npm --prefix web run verify`) | Live on `https://websnapnpay.vercel.app/` & `https://snapnpay-web.vishwajeetsrk.workers.dev/`; authenticated Receipt/Proof/Comment-Photo thumbnails & zoom lightbox, SVG provider logos, live model catalog & batch `AI Check Pending` |
 | **Android App (`mobile/`)** | `tsc --noEmit` + test suites + Gradle `assembleRelease` | Employee-only standalone `app-release.apk` (admin/AI ops removed for speed, 4 bottom tabs + top-right Profile, 90s smart config check, zero Metro runtime dependency, authenticated bill previews) |
-| **iOS App (`mobile/ios/`)** | Updated `ios/main.jsbundle` | Employee-only bundle; requires macOS Xcode (`pod install` + archive) or [`.github/workflows/ci-and-ios.yml`](./.github/workflows/ci-and-ios.yml) |
+| **iOS App (`mobile/ios/`)** | Updated `project.yml` (`iOS 16.0`, `v3.4.14`), `Info.plist` (`GIDClientID`, export compliance), runtime `/api/auth/config` Google OAuth fallback | Builds both Simulator `.app` and physical-device `SnapNPay-iOS-Device-Unsigned-IPA` via [`.github/workflows/ci-and-ios.yml`](./.github/workflows/ci-and-ios.yml); see [`docs/IOS_INSTALL_AND_USE_GUIDE.md`](./docs/IOS_INSTALL_AND_USE_GUIDE.md) |
 | **Admin AI Operations Center (Web Only)** | Verified in backend `aiOps.test.ts` & Apps Script Test 60 | Role-locked to `ADMIN`; lazy-loaded web chunk; BYOK keys AES-256-GCM encrypted; `SAFE_WRITE_BLOCKED` on totals/formulas |
 
 Detailed improvement, upgrade, and PRD requirements are maintained in [`docs/PRODUCT_ROADMAP_PRD.md`](./docs/PRODUCT_ROADMAP_PRD.md).
@@ -416,6 +416,7 @@ Detailed improvement, upgrade, and PRD requirements are maintained in [`docs/PRO
 - [`USER_GUIDE.md`](./USER_GUIDE.md) — Employee Step-by-Step Guide (Sign-in, 11-step Expense Submission, Bills, Edits, Statuses)
 - [`docs/ARCHITECTURE.md`](./docs/ARCHITECTURE.md) — Multi-platform system boundaries & trust model
 - [`docs/MOBILE_SETUP.md`](./docs/MOBILE_SETUP.md) — Bare React Native CLI Android & iOS setup & release builds
+- [`docs/IOS_INSTALL_AND_USE_GUIDE.md`](./docs/IOS_INSTALL_AND_USE_GUIDE.md) — Step-by-step iOS installation from Windows (Sideloadly/AltStore IPA) or Mac (TestFlight), iPhone usage & `xtool` explanation
 - [`docs/WEB_SETUP.md`](./docs/WEB_SETUP.md) — Independent React + Vite web portal setup
 - [`docs/BACKEND_SETUP.md`](./docs/BACKEND_SETUP.md) — Node.js API & Firebase Admin configuration
 - [`docs/DEPLOYMENT.md`](./docs/DEPLOYMENT.md) — Separate Backend Vercel + Cloudflare Web + Apps Script deployment

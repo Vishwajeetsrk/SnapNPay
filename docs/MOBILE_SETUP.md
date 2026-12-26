@@ -56,9 +56,11 @@ cd mobile\android
 # Or AAB: .\gradlew.bat bundleRelease
 ```
 
-### iOS Archive / Cloud Simulator Build (macOS or GitHub Actions)
+### iOS Archive / Cloud Device IPA Build (macOS or GitHub Actions)
 
-`mobile/ios/project.yml` generates `SnapNPay.xcodeproj` via **XcodeGen**, or triggers automatically on GitHub Actions (`macos-latest`) via [ci-and-ios.yml](../.github/workflows/ci-and-ios.yml):
+See [`docs/IOS_INSTALL_AND_USE_GUIDE.md`](./IOS_INSTALL_AND_USE_GUIDE.md) for the complete Windows iPhone sideloading (Sideloadly/AltStore), TestFlight, and `xtool` notes.
+
+`mobile/ios/project.yml` generates `SnapNPay.xcodeproj` via **XcodeGen**, or triggers automatically on GitHub Actions (`macos-latest`) via [ci-and-ios.yml](../.github/workflows/ci-and-ios.yml) (producing both `SnapNPay-iOS-Simulator-App` and `SnapNPay-iOS-Device-Unsigned-IPA`):
 
 ```bash
 npm --prefix mobile run bundle:ios

@@ -31,12 +31,38 @@ type Props = NativeStackScreenProps<AuthStackParamList, 'Login'> & {
 };
 
 export function LoginScreen({ navigation, onAuthenticated }: Props) {
-  const authConfig = useMemo(() => buildGoogleAuthConfig(), []);
+  const baseAuthConfig = useMemo(() => buildGoogleAuthConfig(), []);
+  const [runtimeWebClientId, setRuntimeWebClientId] = useState<string | undefined>(baseAuthConfig.webClientId);
+  const authConfig = useMemo(
+    () => ({
+      ...baseAuthConfig,
+      webClientId: runtimeWebClientId || baseAuthConfig.webClientId,
+      iosClientId:
+        baseAuthConfig.iosClientId ||
+        '465799364385-up7f9lah33d92p64ht63a2k2vpbvttfu.apps.googleusercontent.com',
+      googleConfigured: Boolean(runtimeWebClientId || baseAuthConfig.webClientId),
+    }),
+    [baseAuthConfig, runtimeWebClientId]
+  );
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [authError, setAuthError] = useState<StructuredAuthError | null>(null);
+
+  useEffect(() => {
+    if (!runtimeWebClientId) {
+      void mobileApi
+        .getAuthConfig()
+        .then((cfg) => {
+          const cid = String(cfg?.googleClientId || '').trim();
+          if (cid && cid.includes('.apps.googleusercontent.com')) {
+            setRuntimeWebClientId(cid);
+          }
+        })
+        .catch(() => {});
+    }
+  }, [runtimeWebClientId]);
 
   useEffect(() => {
     configureNativeGoogleSignIn(authConfig);

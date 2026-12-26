@@ -92,3 +92,40 @@ jobs:
           name: SnapNPay-iOS-Simulator-App
           path: mobile/ios/build/Build/Products/Release-iphonesimulator/SnapNPay.app
           if-no-files-found: warn
+
+      - name: Build iOS Physical Device Unsigned IPA (for Sideloadly / AltStore / Mac Signing)
+        run: |
+          set -o pipefail
+          cd mobile/ios
+          xcodebuild \
+            -workspace SnapNPay.xcworkspace \
+            -scheme SnapNPay \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build-device \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build | xcpretty || xcodebuild \
+            -workspace SnapNPay.xcworkspace \
+            -scheme SnapNPay \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build-device \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build
+          mkdir -p dist/Payload
+          cp -R build-device/Build/Products/Release-iphoneos/SnapNPay.app dist/Payload/
+          cd dist
+          zip -r SnapNPay-iOS-unsigned.ipa Payload
+
+      - name: Upload Built iOS Physical Device Unsigned IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: SnapNPay-iOS-Device-Unsigned-IPA
+          path: mobile/ios/dist/SnapNPay-iOS-unsigned.ipa
+          if-no-files-found: warn

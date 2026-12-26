@@ -1,3 +1,4 @@
+import { Platform } from 'react-native';
 import auth, { type FirebaseAuthTypes } from '@react-native-firebase/auth';
 import { GoogleSignin, isErrorWithCode, statusCodes } from '@react-native-google-signin/google-signin';
 import { NativeOAuthError } from './authErrors';
@@ -65,7 +66,9 @@ export async function signInWithGoogleViaFirebase(
   }
   configureGoogleSignIn(webClientId, iosClientId);
   try {
-    await GoogleSignin.hasPlayServices({ showPlayServicesUpdateDialog: true });
+    if (Platform.OS === 'android') {
+      await GoogleSignin.hasPlayServices({ showPlayServicesUpdateDialog: true });
+    }
     const res = await GoogleSignin.signIn();
     if (res.type === 'cancelled') {
       throw new NativeOAuthError('SNP-OAUTH-003', 'Google sign-in was cancelled.');
